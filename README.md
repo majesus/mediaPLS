@@ -10,13 +10,16 @@ Abra index.html a través del servidor. GitHub Pages puede servir los mismos
 archivos publicando la rama main y la raíz del repositorio.
 
 El ejemplo TAM es **sintético**, no una investigación real. Seleccione datos,
-especifique constructos y trayectorias, documente la teoría y ejecute en R.
-En un equipo sin R, WebR descarga R y los paquetes WebAssembly en el navegador.
+especifique constructos y trayectorias en las matrices y estime el modelo.
+El motor automático utiliza Pyodide para modelos reflectivos y WebR para
+modelos con bloques formativos. No hay que instalar R ni Python.
 No se envían los datos a un servidor de cálculo. El primer uso necesita
 conexión a Internet y puede consumir mucha memoria. La disponibilidad de
-binarios y las versiones se comprueban en ejecución. Si falta un paquete,
-la aplicación no sustituye sus resultados por otro estimador: descargue el
-script y el CSV preparado para ejecutarlos en R de escritorio.
+binarios y las versiones se comprueban en ejecución. El motor local reutiliza
+los archivos originales versionados PLS-PM 1.2.0 y NCA 1.0.0 de la skill
+aportada (CC BY 4.0, Manuel J. Sánchez-Franco / OpenAI), sin modificar sus
+algoritmos. No equivale a SEMinR ni al paquete R NCA. Mode B y CR-FDH
+requieren WebR/los paquetes R o R de escritorio; no se simulan.
 
 ## Decisiones metodológicas
 
@@ -29,8 +32,8 @@ script y el CSV preparado para ejecutarlos en R de escritorio.
   completos exige elección explícita y se registra.
 - No se reportan alfa, AVE, fiabilidad o HTMT de bloques formativos.
 - NCA utiliza los scores del mismo modelo PLS; requiere confirmación
-  explícita de la revisión de medida e hipótesis independiente. Se usa el
-  paquete R NCA, con CE-FDH o CR-FDH, scope empírico y permutaciones.
+  explícita de la revisión de medida. En WebR se usa el paquete R NCA
+  (CE-FDH o CR-FDH); en el motor local, CE-FDH bivariante con permutaciones.
 - Las cifras se exportan con versiones, especificación, semilla y tamaño
   muestral. No se generan conclusiones causales ni certificados de calidad.
 
