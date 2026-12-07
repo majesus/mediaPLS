@@ -1,0 +1,27 @@
+// Browser-only adapter for the supplied versioned Python engines.
+let py;
+async function initialize(){
+  if(py)return py;
+  const indexURL="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
+  importScripts(indexURL+"pyodide.js");
+  const instance=await loadPyodide({indexURL});
+  await instance.loadPackage(["numpy","pandas","pyyaml"]);
+  for(const name of ["plspm_fallback.py","nca_fallback.py","bridge.py"]){
+    const r=await fetch(new URL("assets/py/"+name,self.location.href));
+    if(!r.ok)throw Error("No se pudo cargar "+name);
+    instance.FS.writeFile(name,await r.text());
+  }
+  await instance.runPythonAsync("import sys\nsys.path.insert(0, '.')\nfrom bridge import dispatch");
+  py=instance;
+  return py;
+}
+self.onmessage=async e=>{
+  try{
+    const p=await initialize();
+    p.globals.set("payload_json",JSON.stringify(e.data.payload));
+    const raw=await p.runPythonAsync("dispatch(payload_json)");
+    self.postMessage({id:e.data.id,result:JSON.parse(raw)});
+  }catch(err){
+    self.postMessage({id:e.data.id,error:String(err.message||err)});
+  }
+};
