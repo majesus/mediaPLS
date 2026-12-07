@@ -18,7 +18,9 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   const {code,prep}=w.api.makeR();
   assert.match(code,/estimate_pls/);
   assert.match(code,/mode_A/);
-  fs.writeFileSync("/tmp/mediapls-test/analysis_data.csv",prep.data);
-  fs.writeFileSync("/tmp/mediapls-test/demo.R",code);
+  const dir=process.env.MEDIAPLS_TEST_DIR||"/tmp/mediapls-test";
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(dir+"/analysis_data.csv",prep.data);
+  fs.writeFileSync(dir+"/demo.R",code);
   console.log("PASS: synthetic data, 9 allocations, 3 paths, CSV validation, cyclic-model rejection, R script");
 })().catch(e=>{console.error(e);process.exitCode=1;});
