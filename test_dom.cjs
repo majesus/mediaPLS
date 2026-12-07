@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
-const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only"});
+const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true});
 const w=dom.window;
 w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,parseCSV,demo,tab,prepared,topo,graph};");
 (async()=>{
@@ -13,7 +13,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   assert.equal(w.api.prepared().n,240);
   const doc=w.document;
   assert.equal(doc.querySelectorAll("#graph [data-edge]").length,3);
-  assert.equal(doc.querySelectorAll("#graph-modal [data-edge]").length,3);
+  assert.equal(doc.querySelectorAll("#graph-zoom [data-edge]").length,3);
   const direct=doc.querySelector('#graph [data-edge="C1-C3"] path');
   assert.match(direct.getAttribute("d"),/ V .* H .* V /);
   w.api.graph(true);
@@ -25,6 +25,17 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   doc.getElementById("open-measure").click();
   assert.equal(doc.getElementById("measure-dialog").open,true);
   assert.equal(doc.querySelectorAll("[data-why]").length,0);
+  assert.equal(doc.querySelectorAll("#grid input").length,54);
+  const choose=(label,checked)=>{
+    const b=[...doc.querySelectorAll("#grid input")].find(x=>x.getAttribute("aria-label")===label);
+    b.checked=checked;b.dispatchEvent(new w.Event("change",{bubbles:true}));
+  };
+  choose("FAC1 → Facilidad · F",true);
+  assert.equal(w.api.state.constructs[0].type,"F");
+  assert.equal(doc.querySelectorAll("#grid .mode-f input:checked").length,3);
+  choose("FAC1 → Facilidad · R",true);
+  assert.equal(w.api.state.constructs[0].type,"R");
+  assert.equal(doc.querySelectorAll("#grid input:checked").length,9);
   doc.querySelector('[data-close="measure"]').click();
   doc.getElementById("open-structure").click();
   assert.equal(doc.getElementById("structure-dialog").open,true);
@@ -41,8 +52,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   assert.equal(w.api.state.paths.length,3);
   assert.equal(doc.getElementById("structure-error").hidden,false);
   doc.querySelector('[data-close="structure"]').click();
-  doc.getElementById("objective").value="";
-  doc.getElementById("design").value="";
+  assert.equal(doc.getElementById("objective"),null);
+  assert.equal(doc.getElementById("design"),null);
   w.api.state.constructs.forEach(c=>c.why="");
   assert.equal(w.api.prepared().n,240);
   assert.throws(()=>w.api.parseCSV("a,a\n1,2"));
@@ -56,5 +67,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(dir+"/analysis_data.csv",prep.data);
   fs.writeFileSync(dir+"/demo.R",code);
+  fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
+  w.eval(fs.readFileSync(__dirname+"/assets/js/selectores.js","utf8"));
+  assert.equal(doc.querySelectorAll("details.ssel").length,doc.querySelectorAll("select").length);
   console.log("PASS: data, optional metadata, modals, path matrix add/remove, all SVG edges, cycle rejection, R script");
 })().catch(e=>{console.error(e);process.exitCode=1;});
