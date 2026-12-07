@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const state={headers:[],rows:[],name:"",constructs:[],paths:[],result:null,nca:null,hash:"",serial:0};
 let runtime, busy=false;
-function status(s,error=false){$("status").textContent=s;$("status").classList.toggle("err",error);for(const n of ["measure","structure"]){const el=$(n+"-error");el.hidden=!(error&&$(n+"-dialog").open);el.textContent=error?s:"";}}
+function status(s,error=false){$("status").textContent=s;$("status").classList.toggle("err",error);for(const n of ["estimate","nca"]){const local=$(n+"-status");if(local&&!$(n).hidden){local.textContent=s;local.hidden=!s;local.classList.toggle("err",error);}}for(const n of ["measure","structure"]){const el=$(n+"-error");el.hidden=!(error&&$(n+"-dialog").open);el.textContent=error?s:"";}}
 function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="graph")status("");if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");}
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
