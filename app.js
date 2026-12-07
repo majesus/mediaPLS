@@ -55,7 +55,7 @@ function renderPathMatrix(){
    b.onchange=()=>{if(busy)return;try{togglePath(x.id,y.id,b.checked);}catch(e){b.checked=!b.checked;status(e.message,true);}};cell.replaceChildren(b);
  }));
 }
-function graph(){
+function graph(vertical=window.matchMedia?.("(max-width: 560px)").matches||false){
  const c=state.constructs, targets=["graph","graph-modal","graph-zoom"];
  $("graph-count").textContent=state.paths.length+" relaciones";
  const legend=state.paths.length?table(["Trayectoria","Origen","Destino"],state.paths.map((p,i)=>["H"+(i+1),label(p[0]),label(p[1])])):'<p class="hint">Todavía no hay trayectorias.</p>';
@@ -64,8 +64,11 @@ function graph(){
  const levels={};for(const id of topo())levels[id]=Math.max(0,...state.paths.filter(p=>p[1]===id).map(p=>levels[p[0]]+1));
  const groups=Array.from({length:Math.max(...Object.values(levels))+1},(_,i)=>c.filter(x=>levels[x.id]===i));
  const longPaths=state.paths.map((p,i)=>({p,i})).filter(({p})=>levels[p[1]]-levels[p[0]]>1);
- const NW=154,NH=64,GAP=Math.max(110,longPaths.length*9+40),pitch=NW+GAP,top=40+longPaths.length*26;
- const W=Math.max(350,48+NW+(groups.length-1)*pitch),H=top+Math.max(100,...groups.map(g=>g.length*100))+28,coords={};
+ const NW=vertical?64:154,NH=vertical?154:64,GAP=Math.max(vertical?68:110,longPaths.length*9+40),pitch=NW+GAP,top=40+longPaths.length*26,spread=vertical?174:100;
+ const W=Math.max(vertical?180:350,48+NW+(groups.length-1)*pitch),H=top+Math.max(spread,...groups.map(g=>g.length*spread))+28,coords={};
+ const point=(x,y)=>vertical?[y,x]:[x,y],xy=(x,y)=>point(x,y).join(" ");
+ const horizontal=x=> (vertical?" V ":" H ")+x, perpendicular=y=>(vertical?" H ":" V ")+y;
+ const [viewW,viewH]=point(W,H);
  groups.forEach((g,i)=>g.forEach((x,j)=>coords[x.id]=[24+NW/2+i*pitch,top+(j+.5)*(H-top-28)/g.length]));
  const ports=(id,other,side,i)=>{const arr=state.paths.map((p,k)=>({p,k})).filter(({p})=>p[side===0?0:1]===id).sort((a,b)=>coords[a.p[1-side]][1]-coords[b.p[1-side]][1]||a.k-b.k);return (arr.findIndex(x=>x.k===i)-(arr.length-1)/2)*Math.min(11,44/Math.max(1,arr.length-1));};
  for(const target of targets){
@@ -73,16 +76,18 @@ function graph(){
   const lines=state.paths.map(([a,b],i)=>{
     const [xa,ya]=coords[a],[xb,yb]=coords[b],x1=xa+NW/2,y1=ya+ports(a,b,0,i),x2=xb-NW/2,y2=yb+ports(b,a,1,i);
     let d,lx,ly;const lane=longPaths.findIndex(x=>x.i===i);
-    if(lane>=0){const y=25+lane*26,offset=12+lane*8;d="M "+x1+" "+y1+" H "+(x1+offset)+" V "+y+" H "+(x2-offset)+" V "+y2+" H "+x2;lx=(x1+x2)/2;ly=y-5;}
-    else{const mid=(x1+x2)/2;d="M "+x1+" "+y1+" C "+mid+" "+y1+", "+mid+" "+y2+", "+x2+" "+y2;lx=mid;ly=(y1+y2)/2-5;}
+    if(lane>=0){const y=25+lane*26,offset=12+lane*8;d="M "+xy(x1,y1)+horizontal(x1+offset)+perpendicular(y)+horizontal(x2-offset)+perpendicular(y2)+horizontal(x2);lx=(x1+x2)/2;ly=y-5;}
+    else{const mid=(x1+x2)/2;d="M "+xy(x1,y1)+" C "+xy(mid,y1)+", "+xy(mid,y2)+", "+xy(x2,y2);lx=mid;ly=(y1+y2)/2-5;}
+    [lx,ly]=point(lx,ly);
     return '<g data-edge="'+a+'-'+b+'"><title>'+esc(label(a)+" → "+label(b))+'</title><path d="'+d+'" fill="none" stroke="#C8102E" stroke-width="2" marker-end="url(#'+arrow+')"/><text x="'+lx+'" y="'+ly+'" fill="#C8102E" font-size="12" font-weight="800" text-anchor="middle" paint-order="stroke" stroke="#FAF9F6" stroke-width="4">H'+(i+1)+'</text></g>';
   }).join("");
-  const nodes=c.map(x=>{const [cx,cy]=coords[x.id],name=x.name.length>21?x.name.slice(0,20)+"…":x.name;
-   return '<g data-node="'+x.id+'"><title>'+esc(x.name)+'</title><rect x="'+(cx-NW/2)+'" y="'+(cy-NH/2)+'" width="'+NW+'" height="'+NH+'" fill="#F5F0E8" stroke="#1A1A1A" stroke-width="1.5"/><text x="'+cx+'" y="'+(cy-3)+'" font-size="13" font-weight="800" text-anchor="middle">'+esc(name)+'</text><text x="'+cx+'" y="'+(cy+17)+'" font-size="11" fill="#3F4A5A" text-anchor="middle">'+x.type+' · '+x.items.length+' ítems</text></g>';
+  const nodes=c.map(x=>{const [cx,cy]=point(...coords[x.id]),[nw,nh]=point(NW,NH),name=x.name.length>21?x.name.slice(0,20)+"…":x.name;
+   return '<g data-node="'+x.id+'"><title>'+esc(x.name)+'</title><rect x="'+(cx-nw/2)+'" y="'+(cy-nh/2)+'" width="'+nw+'" height="'+nh+'" fill="#F5F0E8" stroke="#1A1A1A" stroke-width="1.5"/><text x="'+cx+'" y="'+(cy-3)+'" font-size="13" font-weight="800" text-anchor="middle">'+esc(name)+'</text><text x="'+cx+'" y="'+(cy+17)+'" font-size="11" fill="#3F4A5A" text-anchor="middle">'+x.type+' · '+x.items.length+' ítems</text></g>';
   }).join("");
-  $(target).innerHTML='<svg class="graph" role="img" aria-label="Modelo estructural con '+state.paths.length+' trayectorias" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'"><defs><marker id="'+arrow+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#C8102E"/></marker></defs>'+lines+nodes+'</svg>';
+  $(target).innerHTML='<svg class="graph" role="img" aria-label="Modelo estructural con '+state.paths.length+' trayectorias" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><defs><marker id="'+arrow+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#C8102E"/></marker></defs>'+lines+nodes+'</svg>';
  }
 }
+window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph());
 function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
 $("outcome").onchange=()=>{conditions();invalidateNCA();};
 function invalidateNCA(){state.nca=null;$("nca-results").innerHTML="";audit();}
