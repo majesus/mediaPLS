@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,parseCSV,demo,tab,prepared,topo};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,parseCSV,demo,tab,prepared,topo,graph};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -16,6 +16,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   assert.equal(doc.querySelectorAll("#graph-modal [data-edge]").length,3);
   const direct=doc.querySelector('#graph [data-edge="C1-C3"] path');
   assert.match(direct.getAttribute("d"),/ V .* H .* V /);
+  w.api.graph(true);
+  const mobile=doc.querySelector("#graph svg");
+  assert.ok(+mobile.getAttribute("width")<=300);
+  assert.equal(mobile.querySelectorAll("[data-edge]").length,3);
+  assert.match(mobile.querySelector('[data-edge="C1-C3"] path').getAttribute("d"),/ H .* V .* H /);
+  w.api.graph(false);
   doc.getElementById("open-measure").click();
   assert.equal(doc.getElementById("measure-dialog").open,true);
   assert.equal(doc.querySelectorAll("[data-why]").length,0);
