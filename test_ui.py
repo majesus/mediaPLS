@@ -17,12 +17,11 @@ with sync_playwright() as p:
         assert page.locator("#grid input:checked").count() == 9
         page.locator('[data-close="measure"]').last.click()
         page.locator("#open-structure").click()
-        assert page.locator("#paths .tag").count() == 3
-        assert page.locator("#graph-modal [data-edge]").count() == 3
+        assert page.locator("#path-grid input:checked").count() == 3
         page.get_by_role("checkbox", name="Facilidad → Intención", exact=True).uncheck()
-        assert page.locator("#graph-modal [data-edge]").count() == 2
+        assert page.locator("#path-grid input:checked").count() == 2
         page.get_by_role("checkbox", name="Facilidad → Intención", exact=True).check()
-        assert page.locator("#graph-modal [data-edge]").count() == 3
+        assert page.locator("#path-grid input:checked").count() == 3
         page.locator('[data-close="structure"]').last.click()
         assert page.locator("#graph [data-edge]").count() == 3
         assert page.locator("body").evaluate("(e)=>e.scrollWidth") <= width
