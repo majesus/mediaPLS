@@ -14,6 +14,11 @@ jobs:
           node-version: '22'
       - run: npm install --no-save jsdom
       - run: node --check app.js && node test_dom.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy pandas pyyaml
+      - run: python test_python.py
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
