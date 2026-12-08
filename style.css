@@ -161,3 +161,6 @@ footer.pie .ai-credit{flex:none;font-size:11px;line-height:1.5;opacity:.7;letter
 @media(max-width:560px){
   .wrap > h1{font-size:clamp(30px,9vw,44px);overflow-wrap:anywhere}
 }
+.desc-panel .modhead{margin-top:14px}
+.desc-panel .nca-figures{margin-top:8px}
+.legend-tail{white-space:normal}

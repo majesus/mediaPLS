@@ -281,6 +281,13 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
       assert.equal(new Set([...cargas.matchAll(/<rect x="\d+" y="[\d.]+" width="[\d.]+" height="12" fill="(#[0-9A-F]+)"/g)].map(m=>m[1])).size>=3,true);
       assert.equal(w.document.querySelectorAll("#estimate .rep-md,#nca .rep-md,#advanced .rep-md").length,3);
       w.eval("reportState()");
+      w.eval("renderDescriptive()");
+      assert.match(w.document.getElementById("descriptive").innerHTML,/Distribución de los indicadores/);
+      assert.equal(w.document.querySelectorAll("#descriptive details.reading").length,1);
+      assert.equal(w.document.querySelectorAll("#descriptive details.reading[open]").length,0);
+      assert.equal(w.document.querySelectorAll("#descriptive svg").length>=1,true);
+      assert.match(w.api.buildReport(),/Estadísticos descriptivos de los indicadores/);
+      if(process.env.PREVIEW2)fs.writeFileSync(process.env.PREVIEW2,'<link rel="stylesheet" href="assets/css/consola.css"><link rel="stylesheet" href="style.css"><body><div class="page">'+w.document.getElementById("descriptive").innerHTML+'</div></body>');
       assert.equal([...w.document.querySelectorAll(".rep-md,.rep-qmd")].every(b=>b.disabled===false),true);
       assert.match(w.document.querySelector("#nca .rep-scope").textContent,/NCA \(aún no ejecutado\)/);
       if(process.env.PREVIEW)fs.writeFileSync(process.env.PREVIEW,'<link rel="stylesheet" href="assets/css/consola.css"><link rel="stylesheet" href="style.css"><body><div class="page"><div class="panel">'+html+'</div></div>'+w.document.querySelector("footer.pie").outerHTML+'</body>');
