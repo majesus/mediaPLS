@@ -24,5 +24,6 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          packages: any::seminr, any::NCA, any::jsonlite
+          packages: any::seminr, any::NCA, any::jsonlite, any::cSEM
       - run: cp test_R.R /tmp/mediapls-test/ && cd /tmp/mediapls-test && Rscript test_R.R
+      - run: Rscript test_advanced.R
