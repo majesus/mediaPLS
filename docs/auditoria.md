@@ -57,6 +57,22 @@ Se leyeron `SKILL.md`, los módulos `references/` aplicables y la política del 
 | NCA: power pre-estudio, auditoría de transformaciones, inspección visual y de atípicos con ID, plan a priori inmutable | **No implementado** |
 | Contrato de análisis (`analysis_contract.yml`), entrevista, Method/Results, SCoRe, panel multiagente | **Fuera del alcance de una aplicación interactiva**; la app exporta ficha técnica y modelo en JSON pero no sustituye estos flujos |
 
+## Contraste con la skill `review-academic-nca-pls` (v2.1)
+
+Es una skill de revisión por pares multiagente (EIC, tres revisores y abogado del diablo) que delega en `academic-paper-reviewer-plssem` (PLS-Score, 48 ítems) y en el módulo AI-SCoRe de NCA (42 ítems). Está pensada para revisar manuscritos, no software; se usó su `references/statistical_reporting_standards.md` (banderas rojas de PLS-SEM, CVPAT, MICOM/MGA, NCA e IPMA) como lista de comprobación de lo que la app muestra. No se ha ejecutado el pipeline de revisión completo.
+
+| Estándar de la skill | Estado |
+|---|---|
+| HTMT < 0,90 y su IC superior; ρA en [0,70; 0,95]; VIF estructural tabulado | Cumple (HTMT puntual «revisar»; IC con el 1 «no cumple») |
+| Bootstrap: n.º de remuestras, bilateral, tipo de IC declarados | Declarado (percentil, bilateral); por defecto 1000 «preliminar»; la skill pide ≥ 5000 para entrega final |
+| CVPAT: IA y LM, nivel global y por constructo, k-folds y repeticiones declarados; no sobreafirmar si LM p > 0,05 | Cumple; **añadido** aviso de que superar IA no equivale a validez predictiva fuerte |
+| IPMA: efectos totales, desempeño 0-100, marco exploratorio | Cumple; **añadido** el aviso de herramienta exploratoria. No integra BIPMA (necesidad NCA × importancia PLS) |
+| MICOM: pasos 1-3; paso 2 con c, media de permutación, cuantil y p; paso 3 con diferencias y p; «parcial» solo con paso 3 ejecutado | Cumple; **añadida** la media de permutación y el aviso de carácter exploratorio si falla el paso 3. El tipo de MGA (permutación, Chin–Dibbern) se declara |
+| NCA: d con 2 decimales, p con 3 decimales, nunca «0,000», sin asteriscos, alcance declarado | **Corregido** el formato de d y p; ya cumplía sin asteriscos y con alcance |
+| NCA: gráficos XY de todas las relaciones; cuellos de botella solo en condiciones no rechazadas | Cumple |
+| NCA: robustez completa (ceiling alternativo, alcance, d, p, atípicos, objetivo) | Parcial (solo umbrales d y p) |
+| NCA: tres preguntas causales por condición; NCA no presentado como chequeo de robustez de PLS | La app presenta NCA como lógica distinta; **no recoge** las tres preguntas (solo un campo libre de hipótesis) |
+
 ### ¿Supera la app a las skills?
 
 **Sí, en estos aspectos:** funciona sin instalar R ni Python; cubre IPMA, CVPAT, FIMIX-PLS, mediación moderada con IC y MICOM local, que el fallback de la skill excluye; marca visualmente cada tabla frente a umbrales y añade lectura sencilla para no técnicos; las skills no producen una interfaz.

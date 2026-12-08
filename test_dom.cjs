@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,renderNca,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -194,6 +194,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");
   // NCA: veredicto y cuellos de botella solo para condiciones respaldadas
   w.api.state.nca=null;
   w.api.renderNca({conditions:[],engine:"NCA",version:"1",ceiling:"ce_fdh",permutations:1000,outcome:"C3",

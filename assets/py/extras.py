@@ -190,6 +190,7 @@ def ipma(data, spec, target, nboot=0, seed=1):
                           "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
     lectura = []
     pr = [r["construct"] for r in rows if r["prioridad"] == "Prioridad de mejora"]
+    lectura.append("El IPMA es una herramienta exploratoria de gestión: sus conclusiones no son inferencia confirmatoria ni sustituyen al modelo estructural.")
     lectura.append("Importancia: cuánto cambia el resultado cuando el constructo sube una unidad. Desempeño: nivel medio del constructo en una escala 0-100.")
     lectura.append(("Conviene priorizar: " + ", ".join(pr) + " (importancia superior a la media y desempeño inferior a la media).") if pr
                    else "Ningún constructo combina importancia superior a la media y desempeño inferior a la media.")
@@ -288,8 +289,12 @@ def cvpat(data, spec, folds=10, seed=20260712):
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
         else:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p = {r['p_one']:.3f}).")
-    return {"cvpat": rows, "folds": folds, "lectura": lectura[:14],
-            "nota": "p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: promedio de los indicadores de los antecedentes directos."}
+    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["p_one"] < .05]
+    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["p_one"] >= .05]
+    if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
+        lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
+    return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
+            "nota": "Validación cruzada con 1 repetición. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: promedio de los indicadores de los antecedentes directos."}
 
 # ---------------------------------------------------------------- moderated mediation
 
@@ -514,10 +519,10 @@ def micom(data, spec, groups, perms, seed, progress=None):
         if c in multi and perm_c[c]:
             pcs = np.array(perm_c[c])
             q = float(np.quantile(pcs, .05))
-            r.update({"c_corr": obs[c], "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
+            r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
                       "paso2": bool(obs[c] >= q)})
         else:
-            r.update({"c_corr": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"), "paso2": True})
+            r.update({"c_corr": float("nan"), "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"), "paso2": True})
         lo, hi = np.quantile(pm[c], [.025, .975]); vlo, vhi = np.quantile(pv[c], [.025, .975])
         r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi),
                   "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
@@ -534,6 +539,8 @@ def micom(data, spec, groups, perms, seed, progress=None):
         lectura.append("Paso 2 no superado en: " + ", ".join(bad) + ". No compare trayectorias entre grupos con estos constructos.")
     else:
         lectura.append("Paso 2 superado en todos los constructos: se puede comparar trayectorias entre grupos (invariancia parcial).")
+    if any(r["paso2"] and not (r["paso3_media"] and r["paso3_var"]) for r in rows):
+        lectura.append("Paso 3 no superado en algún constructo: la invariancia es solo parcial. Compare trayectorias, pero no medias ni datos agrupados, y trate las diferencias entre grupos como exploratorias salvo que el contraste formal las confirme.")
     if all(r["resultado"] == "Invariancia total" for r in rows):
         lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),

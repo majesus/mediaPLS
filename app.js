@@ -241,6 +241,8 @@ const countColumns=new Set(["No.","Missing","missing_count","n_peers","permutati
 const resultLabel=key=>Object.hasOwn(resultLabels,key)?resultLabels[key]:pretty(key);
 function resultCell(value,key) {
   if(typeof value==="boolean")return value?"Sí":"No";
+  if(key==="d"&&typeof value==="number"&&Number.isFinite(value))return resultNumber.format(Math.round(value*100)/100).replace(/0$/,"");
+  if(key==="p_value"&&value===0)return "< 0,001";
   if(typeof value==="number"&&Number.isFinite(value)) {
     if(countColumns.has(key))return String(value);
     if(value!==0&&Math.abs(value)<.001)return value.toExponential(2).replace(".",",");
@@ -1056,7 +1058,7 @@ function renderExtra(kind,result,request) {
   } else if(kind==="indirect") {
     const eff=result.effects.map(r=>({...r,from:label(r.from),to:label(r.to),path:r.path.split(" → ").map(label).join(" → ")}));
     head=resultCard("Cadenas de mediación",String(result.effects.filter(r=>r.path!=="Total indirecto").length),result.effects.filter(r=>r.significativo).length+" con intervalo bootstrap sin el cero");
-    body=output("Efectos indirectos específicos",eff.map(({from,to,...r})=>r),"Percentiles bootstrap al 95 %; t y p con "+(result.n_boot_valid-1)+" g. l.",{open:true});
+    body=output("Efectos indirectos específicos",eff.map(({from,to,...r})=>r),"Percentiles bootstrap al 95 % (bilateral); t y p con "+(result.n_boot_valid-1)+" g. l.",{open:true});
   } else if(kind==="modmed") {
     const idx=result.index[0];
     head=resultCard("Índice de mediación moderada","IMM = "+pretty(idx.estimate),"IC 95 % ["+pretty(idx["ci2.5"])+"; "+pretty(idx["ci97.5"])+"]");
