@@ -42,6 +42,14 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(w.document.getElementById("advanced").hidden,false);
   w.api.tab("data");
   await w.document.getElementById("demo").onclick();
+  w.api.tab("estimate");
+  assert.match(w.document.getElementById("engine-note").textContent,/motor local \(Python\), porque todos los constructos son reflectivos/);
+  const est=w.document.getElementById("estimator");est.value="plsc";est.dispatchEvent(new w.Event("change"));
+  assert.match(w.document.getElementById("engine-note").textContent,/SEMinR \(R\), porque ha elegido el estimador PLSc/);
+  const eng=w.document.getElementById("engine");eng.value="python";eng.dispatchEvent(new w.Event("change"));
+  assert.match(w.document.getElementById("engine-note").textContent,/No aplicable/);
+  eng.value="auto";eng.dispatchEvent(new w.Event("change"));est.value="pls";est.dispatchEvent(new w.Event("change"));
+  w.api.tab("data");
   assert.equal(w.document.getElementById("data").hidden,false);
   assert.equal(w.document.getElementById("model").hidden,true);
   assert.match(w.document.getElementById("descriptive").innerHTML,/Distribución de los indicadores/);

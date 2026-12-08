@@ -35,7 +35,7 @@ with sync_playwright() as p:
             page.locator("#code").click()
         assert dl.value.suggested_filename in ("analysis_data.csv", "mediaPLS.R")
         for panel, fields in [
-            ("estimate", [("engine", "SEMinR · R en navegador · Modo A y B"), ("boot", "200 (prueba)")]),
+            ("estimate", [("engine", "Completo · SEMinR (R) · reflectivos, formativos y PLSc"), ("boot", "200 (prueba)")]),
             ("advanced", [("mod-path", "Facilidad → Intención"), ("mod-w", "Utilidad"), ("mod-reps", "200 · Prueba"),
                           ("mga-var", "Selecciona una columna de grupos"), ("mga-reps", "199 · Prueba")]),
             ("nca", [("ceiling", "CR-FDH · techo lineal")]),
