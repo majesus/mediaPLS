@@ -1,6 +1,6 @@
 # Compara python_results.json (motor local de mediaPLS) con SEMinR, cSEM y NCA nativos.
 # Uso:  python3 validation/run_python.py && Rscript validation/validate_native.R
-suppressMessages({library(seminr); library(cSEM); library(NCA); library(jsonlite)})
+suppressMessages({library(seminr); library(cSEM); library(NCA); library(jsonlite); library(seminrExtras)})
 args <- commandArgs(FALSE)
 here <- tryCatch(dirname(normalizePath(sub("--file=", "", grep("--file=", args, value = TRUE)[1]))), error = function(e) ".")
 P <- fromJSON(file.path(here, "python_results.json"), simplifyVector = TRUE)
@@ -97,9 +97,45 @@ if (file.exists(src)) {
   chk("R1", "robustness.R: d CE-FDH coincide con NCA nativo", rrr$d_ce_fdh[match(rb$construct, rrr$construct)], as.numeric(dn), 5e-4)
 }
 
+
+## 9. seminrExtras (CRAN, GPL-3; Ray y Danks): IPMA, cIPMA, CVPAT y FIMIX
+ipn <- assess_ipma(fit, "C3", scale_min = 1, scale_max = 7)
+ip <- P$ipma$ipma
+chk("X1", "IPMA: importancia no estandarizada vs seminrExtras::assess_ipma", ip$importance, ipn$importance_unstd[ip$construct], 1e-3,
+    note = "Difiere en el 4.º decimal: seminrExtras normaliza los pesos estandarizados; mediaPLS los divide antes por la desviación típica del indicador.")
+chk("X2", "IPMA: desempeño 0-100 vs seminrExtras::assess_ipma", ip$performance, ipn$performance[ip$construct], 0.05)
+cip <- assess_cipma(fit, "C3", scale_min = 1, scale_max = 7, nca_test.rep = 500, seed = 1)
+bp <- P$bipma$bipma
+dn2 <- cip$nca$effect_sizes[bp$construct, "ce_fdh"]
+chk("X3", "BIPMA: d de NCA (CE-FDH) vs seminrExtras::assess_cipma", bp$d, as.numeric(dn2), 5e-3,
+    note = "Puntuaciones 0-100 con la escala 1-7 declarada en ambos.")
+chk("X4", "BIPMA: constructos con necesidad respaldada coinciden con cIPMA", as.integer(bp$necesidad == "Respaldada"),
+    as.integer(bp$construct %in% cip$nca$necessary_predictors), 0)
+cvx <- assess_cvpat(fit, nboot = 1000, seed = 1, noFolds = 10, reps = 1)
+cvp <- P$cvpat$cvpat
+for (b in list(list(lab = "Modelo lineal (LM)", tab = cvx$CVPAT_compare_LM, col = "LM Loss", id = "CV1"),
+               list(lab = "Media de indicadores (IA)", tab = cvx$CVPAT_compare_IA, col = "IA Loss", id = "CV2"))) {
+  r <- cvp[cvp$benchmark == b$lab & cvp$construct %in% rownames(b$tab), ]
+  chk(b$id, paste0("CVPAT: pérdida de PLS y del benchmark ", b$lab, " vs seminrExtras (10 pliegues)"),
+      c(r$loss_PLS, r$loss_benchmark), c(b$tab[r$construct, "PLS Loss"], b$tab[r$construct, b$col]), 0.06,
+      note = "Particiones distintas; tolerancia 0,06 en pérdida cuadrática media.")
+  pn <- b$tab[r$construct, "Boot P Value"]; gray <- (r$p_value >= .01 & r$p_value <= .10) | (pn >= .01 & pn <= .10)
+  chk(paste0(b$id, "b"), paste0("CVPAT: decisión (PLS mejor, p<0,05) frente a ", b$lab, " coincide con seminrExtras, salvo zona gris"),
+      as.integer(r$p_value < .05 & r$diferencia < 0)[!gray], as.integer(pn < .05 & b$tab[r$construct, "Diff"] < 0)[!gray], 0,
+      note = paste0("Nuestro contraste es una t emparejada; el de seminrExtras, un bootstrap, con particiones distintas. Se excluyen de la comparación los casos con p entre 0,01 y 0,10 en alguno (",
+                    sum(gray), " de ", length(gray), "): ahí la decisión depende del contraste y no es comparable. Constructos excluidos: ", paste(r$construct[gray], collapse = ", "), "."))
+}
+fxn <- assess_fimix(fit, K = 2, nstart = 10, seed = 1)
+fxc <- P$fimix$criteria; fx2 <- fxc[fxc$K == 2, ]
+chk("FX1", "FIMIX K=2: logL, AIC y BIC vs seminrExtras::assess_fimix", c(fx2$logL, fx2$AIC, fx2$BIC),
+    c(fxn$info_criteria["lnL"], fxn$info_criteria["AIC"], fxn$info_criteria["BIC"]), 1.5,
+    note = "Ambos son EM con inicios aleatorios sobre las puntuaciones PLS; convergen a óptimos locales vecinos y la diferencia depende de la semilla (0,06 a 0,9 unidades de log-verosimilitud en las pruebas). Tolerancia 1,5.")
+chk("FX2", "FIMIX K=2: tamaño de los segmentos (ordenado) vs seminrExtras", sort(P$fimix$segments$n), sort(as.numeric(fxn$segment_sizes)), 3)
+chk("FX3", "FIMIX K=2: entropía normalizada vs seminrExtras", fx2$EN, fxn$info_criteria["EN"], 0.02)
+
 res <- do.call(rbind, rows)
 print(res[, c("id","quantity","max_diff","tolerance","result")], row.names = FALSE, right = FALSE)
 write.csv(res, file.path(here, "resultados_validacion.csv"), row.names = FALSE)
 cat(sprintf("\n%d PASS, %d FAIL\n", sum(res$result == "PASS"), sum(res$result == "FAIL")))
-cat("Versiones:", paste(c("seminr","cSEM","NCA"), sapply(c("seminr","cSEM","NCA"), function(p) as.character(packageVersion(p))), collapse = ", "), "\n")
+cat("Versiones:", paste(c("seminr","cSEM","NCA","seminrExtras"), sapply(c("seminr","cSEM","NCA","seminrExtras"), function(p) as.character(packageVersion(p))), collapse = ", "), "\n")
 quit(status = if (any(res$result == "FAIL")) 1 else 0)

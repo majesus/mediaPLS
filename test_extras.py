@@ -50,7 +50,7 @@ assert len(r["metrics"]) == 6 and all(m["PLS_MAPE"] > 0 for m in r["metrics"]) a
 
 r = call("cvpat", folds=5)
 glob = [e for e in r["cvpat"] if e["construct"] == "Global"]
-assert len(glob) == 3 and all(0 <= e["p_one"] <= 1 for e in glob)
+assert len(glob) == 2 and all(0 <= e["p_one"] <= 1 for e in glob)
 
 r = call("modmed", x="C1", m="C2", y="C3", w="C4", stage="first", reps=150)
 assert r["n_boot_valid"] > 100 and len(r["conditional"]) == 3
@@ -109,4 +109,10 @@ rp = call_power(sizes=[30, 150], effects=[0.2, 0.5], rep=60, test_rep=60)
 pw = {(x["n"], x["d_objetivo"]): x["potencia"] for x in rp["power"]}
 assert pw[(150, 0.5)] >= pw[(30, 0.5)] and pw[(150, 0.5)] >= pw[(150, 0.2)] and pw[(150, 0.5)] > .8
 assert all(x["adecuada"] == (x["potencia"] >= .8) for x in rp["power"])
+# CVPAT: IA is the training mean of each indicator (seminrExtras definition); no duplicate "Media muestral" benchmark
+rc = call("cvpat", folds=5)
+assert {x["benchmark"] for x in rc["cvpat"]} == {"Media de indicadores (IA)", "Modelo lineal (LM)"}
+# IPMA with a declared scale: performance moves when the declared range is wider than the observed one
+r1 = call("ipma", target="C3"); r2 = call("ipma", target="C3", scale_min=0, scale_max=10)
+assert r2["ipma"][0]["performance"] != r1["ipma"][0]["performance"] and "0 a 10" in r2["nota"]
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

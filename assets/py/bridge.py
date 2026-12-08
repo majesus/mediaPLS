@@ -98,14 +98,14 @@ def extra(payload, progress):
     data,spec,cfg,groups=build(payload)
     seed=cfg["seed"]
     if a=="indirect": return extras.specific_indirect(data,spec,o["reps"],seed,progress)
-    if a=="ipma": return extras.ipma(data,spec,o["target"])
+    sc=(o["scale_min"],o["scale_max"]) if o.get("scale_min") is not None and o.get("scale_max") is not None else None
+    if a=="ipma": return extras.ipma(data,spec,o["target"],scale=sc)
     if a=="predict": return extras.plspredict_full(data,spec,o["folds"],o.get("repetitions",1),seed)
     if a=="cvpat": return extras.cvpat(data,spec,o["folds"],seed)
     if a=="modmed": return extras.moderated_mediation(data,spec,o["x"],o["m"],o["y"],o["w"],o["stage"],o["reps"],seed,progress)
     if a=="fimix": return extras.fimix(data,spec,o["kmax"],o.get("starts",10),seed,o.get("k"),progress)
-    if a=="bipma": return extras.bipma(data,spec,o["target"],o["perms"],seed,o.get("level",80))
+    if a=="bipma": return extras.bipma(data,spec,o["target"],o["perms"],seed,o.get("level",80),sc)
     if a=="ncarob":
-        sc=(o["scale_min"],o["scale_max"]) if o.get("scale_min") is not None and o.get("scale_max") is not None else None
         return extras.nca_robustness(data,spec,o["outcome"],o["perms"],seed,sc)
     if a=="micom":
         if groups is None: raise ValueError("Falta la variable de grupo.")

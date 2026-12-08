@@ -15,6 +15,7 @@ mediaPLS es © 2026 Manuel Jesús Sánchez Franco y se distribuye bajo licencia 
 | Software | Autoría (según su `DESCRIPTION` o repositorio) | Licencia | Uso |
 |---|---|---|---|
 | **seminr** 2.6.0 | Soumya Ray, Nicholas Patrick Danks, André Calero Valdez (autores); colaboradores: Juan Manuel Velasquez Estrada, James Uanhoro, Johannes Nakayama, Lilian Koyan, Laura Burbach, Arturo Heynar Cano Bejar, Susanne Adler | GPL-3 | Estimación PLS-SEM en WebR y validación nativa |
+| **seminrExtras** 1.0.4 | Soumya Ray, Nicholas Patrick Danks | GPL-3 | Solo en la validación nativa (IPMA, cIPMA, CVPAT, FIMIX); no se redistribuye |
 | **cSEM** 0.7.1 | Manuel E. Rademaker, Florian Schuberth (autores); colaboradores: Tamara Schamberger, Michael Klesel, Huu Phuc Nguyen, Theo K. Dijkstra, Jörg Henseler, Gloria Pietropolli, Kjell S. Slupphaug, Jason J. Berger | GPL-3 | Análisis multigrupo y MICOM en WebR; validación nativa |
 | **NCA** 5.1.0 | Jan Dul (autor), Govert Buijs (mantenedor) | GPL (≥ 3) | Análisis de condiciones necesarias en WebR; validación nativa |
 | **jsonlite** 1.8.8 | Jeroen Ooms; Duncan Temple Lang; Lloyd Hilaiel (titular de derechos) | MIT + file LICENSE | Intercambio de resultados en WebR |

@@ -1,12 +1,12 @@
 # Validación contra R nativo
 
-Fecha de la ejecución: 2026-12-08. Entorno: R 4.3.3, **seminr 2.6.0**, **cSEM 0.7.1**, **NCA 5.1.0**; motor local PLS-PM 1.2.0 y NCA 1.0.0 (Python). Datos: `validation/data_validation.csv` (n = 300, 12 indicadores, 4 constructos, generados de forma determinista con semilla 731). Reproducción: `python3 validation/run_python.py && Rscript validation/validate_native.R`; el resultado queda en `validation/resultados_validacion.csv` y se ejecuta en CI.
+Fecha de la ejecución: 2026-12-08. Entorno: R 4.3.3, **seminr 2.6.0**, **cSEM 0.7.1**, **NCA 5.1.0**, **seminrExtras 1.0.4**; motor local PLS-PM 1.2.0 y NCA 1.0.0 (Python). Datos: `validation/data_validation.csv` (n = 300, 12 indicadores, 4 constructos, generados de forma determinista con semilla 731). Reproducción: `python3 validation/run_python.py && Rscript validation/validate_native.R`; el resultado queda en `validation/resultados_validacion.csv` y se ejecuta en CI.
 
 ## Alcance y límites
 
 La validación demuestra que, **con estos datos y este modelo** (Mode A, un mediador, un moderador, 5 trayectorias), el motor local reproduce los paquetes nativos dentro de las tolerancias indicadas. No demuestra validez general: no cubre constructos formativos, muestras pequeñas, datos reales ni modelos con ciclos. Los datos son sintéticos, de modo que no hay un criterio externo de verdad, solo concordancia entre implementaciones.
 
-## Resultados: 21 de 21 comparaciones dentro de tolerancia
+## Resultados: 21 de 21 comparaciones dentro de tolerancia (primera ronda; la ronda con seminrExtras figura más abajo)
 
 | Análisis | Referencia nativa | Diferencia máxima | Tolerancia |
 |---|---|---|---|
@@ -27,13 +27,26 @@ La validación demuestra que, **con estos datos y este modelo** (Mode A, un medi
 2. **PLSpredict y CVPAT, benchmark LM.** El motor original usa solo los indicadores de los constructos exógenos (esquema EA) para el modelo lineal, mientras que la app evalúa PLS con antecedentes directos (DA). En un modelo con mediador, esto penalizaba al modelo lineal para los indicadores del constructo final y favorecía artificialmente a PLS (RMSE del LM 1,224 frente a 1,130 en SEMinR para el indicador I6). El LM usa ahora los indicadores de los antecedentes directos, igual que `predict_DA` de seminr. El archivo `plspm_fallback.py` permanece sin modificar; el cambio se aplica en `extras.py`.
 3. Falsos positivos propios del arnés (modelo con una trayectoria omitida, comparación contra la desviación del bootstrap en lugar de la media) se detectaron y corrigieron antes de la ejecución final; no afectaron al código de la app.
 
-## Sin equivalente nativo: no se declara validado
+## Validación adicional con seminrExtras (CRAN, GPL-3; Ray y Danks)
 
-- **FIMIX-PLS.** Ni seminr ni cSEM lo implementan. Se prueba con recuperación por simulación (`test_extras.py`) y su salida es exploratoria. No se ha comparado con SmartPLS ni con el paquete `plspm` o `matrixpls`.
-- **IPMA.** Solo se valida el componente de importancia (efectos totales). El desempeño 0-100 y la clasificación en cuadrantes siguen la definición de Ringle y Sarstedt (2016), sin referencia nativa.
-- **CVPAT con el benchmark IA.** `cSEM::testCVPAT` compara dos modelos entre sí, no contra la media de los indicadores; el benchmark IA y el contraste con la prueba t emparejada no pudieron cotejarse con SmartPLS.
+Tras la primera versión de este informe se localizó **seminrExtras 1.0.4**, que implementa `assess_ipma`, `assess_cipma`, `assess_cvpat` y `assess_fimix`. Se añadieron al arnés 11 comparaciones (32 en total; ejecutadas en CI):
+
+| Análisis | Referencia | Resultado |
+|---|---|---|
+| IPMA: importancia estandarizada | recomputación matricial y `assess_ipma` | coincide hasta 1e-8 |
+| IPMA: importancia no estandarizada y desempeño (escala 1–7) | `assess_ipma` | diferencia ≤ 2,3e-4 y ≤ 0,01 puntos; seminrExtras normaliza los pesos estandarizados, mediaPLS los divide antes por la desviación típica del indicador. Tolerancias 1e-3 y 0,05 |
+| BIPMA: d de NCA y constructos necesarios | `assess_cipma` | d idéntica (≤ 5e-5); mismos constructos necesarios |
+| CVPAT: pérdidas de PLS, LM e IA | `assess_cvpat` (10 pliegues) | ≤ 0,025 (particiones distintas); tolerancia 0,06 |
+| CVPAT: decisión frente a LM e IA | `assess_cvpat` | coincide **salvo en la zona gris** (p entre 0,01 y 0,10): C3 frente a LM da p = 0,058 con nuestra t emparejada y 0,037 con el bootstrap de seminrExtras. Las dos pruebas son distintas y con particiones distintas; en el límite de 0,05 la conclusión depende de la prueba |
+| FIMIX K = 2: logL, AIC, BIC, entropía, tamaños | `assess_fimix` | diferencia de 0,06 a 0,9 unidades de logL según la semilla (óptimos locales vecinos), segmentos de 26/274 frente a 27/273 |
+
+**Corrección derivada:** el benchmark IA de CVPAT de la primera versión (promedio de los indicadores de los antecedentes) no coincidía con la definición de seminrExtras (media de entrenamiento de cada indicador endógeno); se sustituyó y se eliminó el benchmark duplicado de la media muestral. Tampoco se ha contrastado con el texto original de Liengaard et al. (2021).
+
+## Sin equivalente nativo o con equivalencia parcial
+
+- **FIMIX-PLS.** Contrastado con seminrExtras en un solo conjunto de datos; no con SmartPLS. Es una implementación exploratoria sobre las puntuaciones; la selección de K y la interpretación de segmentos exigen criterio.
 - **Índice de mediación moderada (Hayes, 2015).** Solo se verifica que sea el producto a₃·b y que los coeficientes coincidan con seminr. Su intervalo bootstrap no tiene referencia nativa.
-- **Potencia NCA y BIPMA.** El d y el p de NCA coinciden con NCA 5.1.0; la simulación de potencia es un port propio del algoritmo de `NCA::nca_power` (error de Monte Carlo ≈ ±0,10 con 100 réplicas) y no se contrastó contra la función nativa.
+- **Potencia NCA.** El d y el p de NCA coinciden con NCA 5.1.0; la simulación de potencia es un port propio del algoritmo de `NCA::nca_power` (error de Monte Carlo ≈ ±0,10 con 100 réplicas) y no se contrastó contra la función nativa.
 - **Robustez NCA.** Los controles 1 (CR-FDH) y 5 (atípicos) los calcula el paquete NCA de R, no el motor local. Con solo el motor local se ejecutan como máximo 4 de 6.
 
 ## Cuándo ampliar la validación

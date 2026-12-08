@@ -36,9 +36,11 @@ R["cvpat"] = call("cvpat", folds=10)
 grp = df.copy(); grp["GROUP"] = ["A", "B"] * (len(df) // 2)
 payload = {"action": "micom", "csv": grp.to_csv(index=False), "contract": cfg, "options": {"perms": 199 if quick else 499}}
 R["micom"] = json.loads(bridge.dispatch(json.dumps(payload)))
-R["ipma"] = call("ipma", target="C3")
+R["ipma"] = call("ipma", target="C3", scale_min=1, scale_max=7)
 R["modmed_first"] = call("modmed", x="C1", m="C2", y="C3", w="C4", stage="first", reps=200 if quick else 1000)
 R["modmed_second"] = call("modmed", x="C1", m="C2", y="C3", w="C4", stage="second", reps=200 if quick else 1000)
+R["fimix"] = call("fimix", kmax=3, starts=10, k=2)
+R["bipma"] = call("bipma", target="C3", perms=500 if quick else 1000, level=80, scale_min=1, scale_max=7)
 # NCA on the 0-100 scores the app uses for BIPMA and robustness
 rob = call("ncarob", outcome="C3", perms=500 if quick else 1000)
 R["ncarob"] = {k: v for k, v in rob.items() if k != "scores_csv"}

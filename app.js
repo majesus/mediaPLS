@@ -588,7 +588,7 @@ let pyWorker,pyRequest=0;
 function pythonCall(payload,job){
  job.backend="python";
  job.stage(pyWorker?"Enviando datos al motor local":"Cargando motor local PLS-PM");
- if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=5",document.baseURI));
+ if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=6",document.baseURI));
  const w=pyWorker,id=++pyRequest;
  return new Promise((resolve,reject)=>{
   const finish=()=>{clearTimeout(timer);w.removeEventListener("message",onMessage);w.removeEventListener("error",onError);job.signal.removeEventListener("abort",onAbort);};
@@ -996,6 +996,8 @@ const XINTRO={
 function xOptions(id,list,fallback=""){selectAdvanced(id,list,fallback);}
 function xSel(id,caption,html){return '<div class="ctl"><label class="select-caption" for="'+id+'">'+caption+'</label><select id="'+id+'">'+(html||"")+'</select></div>';}
 function xOpts(values){return values.map(([v,t,sel])=>'<option value="'+v+'"'+(sel?" selected":"")+'>'+t+'</option>').join("");}
+const SCALE_SEL=xSel("x-scale","Escala declarada de los indicadores",xOpts([["","No declarada (mínimo y máximo observados)",1],["1,5","1 a 5"],["1,7","1 a 7"],["1,10","1 a 10"],["0,100","0 a 100"]]));
+function xScale(){const v=$("x-scale")?.value;return v?v.split(",").map(Number):null;}
 function renderExtraControls() {
   if(!$("x-kind"))return;
   const kind=$("x-kind").value;if(!kind)return;
@@ -1003,7 +1005,7 @@ function renderExtraControls() {
   const reps=xSel("x-reps","Remuestras bootstrap",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[5000,"5000"]]));
   const folds=xSel("x-folds","Pliegues (k)",xOpts([[5,"5"],[10,"10",1]]));
   const html={
-    ipma:xSel("x-target","Constructo objetivo"),
+    ipma:xSel("x-target","Constructo objetivo")+SCALE_SEL,
     predict:folds+xSel("x-rep","Repeticiones",xOpts([[1,"1",1],[5,"5"],[10,"10"]])),
     cvpat:folds,
     indirect:reps,
@@ -1011,7 +1013,7 @@ function renderExtraControls() {
       xSel("x-stage","Etapa moderada",xOpts([["first","Primera etapa (X → M)",1],["second","Segunda etapa (M → Y)"]]))+reps,
     fimix:xSel("x-kmax","Máximo de segmentos",xOpts([[3,"3"],[4,"4",1],[5,"5"]]))+xSel("x-k","Solución mostrada",xOpts([["","Automática (menor BIC)",1],[2,"2"],[3,"3"],[4,"4"],[5,"5"]]))+
       xSel("x-starts","Inicios aleatorios",xOpts([[5,"5"],[10,"10",1],[20,"20"]])),
-    bipma:xSel("x-target","Constructo objetivo")+xSel("x-level","Nivel objetivo del resultado",xOpts([[50,"50 % del rango"],[70,"70 %"],[80,"80 %",1],[90,"90 %"]]))+
+    bipma:xSel("x-target","Constructo objetivo")+SCALE_SEL+xSel("x-level","Nivel objetivo del resultado",xOpts([[50,"50 % del rango"],[70,"70 %"],[80,"80 %",1],[90,"90 %"]]))+
       xSel("x-perms","Permutaciones",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[10000,"10 000"]])),
     ncarob:xSel("x-target","Resultado")+xSel("x-perms","Permutaciones",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[10000,"10 000"]]))+
       xSel("x-scale","Escala declarada de los indicadores",xOpts([["","No declarada (alcance empírico)",1],["1,5","1 a 5"],["1,7","1 a 7"],["1,10","1 a 10"],["0,100","0 a 100"]]))+
@@ -1046,7 +1048,7 @@ function xPrepare(kind) {
 }
 function xRequest(kind) {
   const num=id=>+$(id).value;
-  if(kind==="ipma")return {prep:xPrepare(kind),options:{target:$("x-target").value}};
+  if(kind==="ipma"){const sc=xScale();return {prep:xPrepare(kind),options:{target:$("x-target").value,scale_min:sc?sc[0]:null,scale_max:sc?sc[1]:null}};}
   if(kind==="predict")return {prep:xPrepare(kind),options:{folds:num("x-folds"),repetitions:num("x-rep")}};
   if(kind==="cvpat")return {prep:xPrepare(kind),options:{folds:num("x-folds")}};
   if(kind==="indirect")return {prep:xPrepare(kind),options:{reps:num("x-reps")}};
@@ -1057,7 +1059,7 @@ function xRequest(kind) {
       throw Error("El modelo debe incluir las trayectorias X → M y M → Y.");
     return {prep:xPrepare(kind),options:o};
   }
-  if(kind==="bipma")return {prep:xPrepare(kind),options:{target:$("x-target").value,level:num("x-level"),perms:num("x-perms")}};
+  if(kind==="bipma"){const sc=xScale();return {prep:xPrepare(kind),options:{target:$("x-target").value,level:num("x-level"),perms:num("x-perms"),scale_min:sc?sc[0]:null,scale_max:sc?sc[1]:null}};}
   if(kind==="ncarob") {
     const sc=$("x-scale").value?$("x-scale").value.split(",").map(Number):null;
     return {prep:xPrepare(kind),options:{outcome:$("x-target").value,perms:num("x-perms"),scale_min:sc?sc[0]:null,scale_max:sc?sc[1]:null},rComplete:$("x-rcomplete").checked};
@@ -1521,7 +1523,7 @@ function buildReport(opts={}){
   out.push("## Limitaciones y declaración de integridad","",
     "- Los resultados son estimaciones puntuales de una muestra; las conclusiones causales requieren diseño y teoría que esta aplicación no puede aportar.",
     "- Los umbrales son referencias orientativas y no constituyen veredictos.",
-    "- "+(local?"El motor local no es una ejecución de SEMinR/cSEM; repita el análisis con R nativo antes de publicar. ":"")+"FIMIX, el IPMA, el benchmark IA de CVPAT y el índice de mediación moderada no tienen equivalente nativo en SEMinR ni en cSEM.",
+    "- "+(local?"El motor local no es una ejecución de SEMinR/cSEM; repita el análisis con R nativo antes de publicar. ":"")+"IPMA, BIPMA, CVPAT y FIMIX se contrastaron con seminrExtras sobre un conjunto sintético (docs/validacion-r-nativo.md); el índice de mediación moderada no tiene función equivalente en SEMinR, cSEM ni seminrExtras.",
     "- Cite el software con el `CITATION.cff` de mediaPLS y, además, cada paquete y método empleado (autoría y licencias en `NOTICE.md`; en R, `citation(\"seminr\")`, `citation(\"NCA\")`, `citation(\"cSEM\")`).",
     "- Este informe es un borrador técnico: no sustituye la revisión metodológica independiente ni el juicio de la persona autora.","",
     "## Referencias","",...[...refs].map(k=>"- "+REFS[k]),"","*Compruebe cada referencia antes de publicar.*","");
