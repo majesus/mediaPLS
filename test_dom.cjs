@@ -293,10 +293,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
       w.eval("reportState()");
       w.eval("renderDescriptive()");
       assert.match(w.document.getElementById("descriptive").innerHTML,/Distribución de los indicadores/);
-      assert.equal(w.document.querySelectorAll("#descriptive details.reading").length,1);
+      assert.equal(w.document.querySelectorAll("#descriptive details.reading").length>=4,true);
       assert.equal(w.document.querySelectorAll("#descriptive details.reading[open]").length,0);
       assert.equal(w.document.querySelectorAll("#descriptive svg").length>=1,true);
       assert.match(w.api.buildReport(),/Estadísticos descriptivos de los indicadores/);
+      // Diagnósticos: valores de referencia calculados con R nativo (mahalanobis, Mardia manual, solve(cor), NCA::nca_analysis CE-FDH) sobre el ejemplo sintético
+      w.eval("window.__d={g:diagTargets()}");
+      const dg=w.eval("(()=>{const g=diagTargets(),it=[...new Set(g.flatMap(x=>x.items))],cc=completeCases(it).rows,d2=mahalanobisD2(cc),m=mardiaTest(cc),v=vifBlock(g[0].items),n=diagNca(g);return {n:cc.length,s:d2.reduce((a,b)=>a+b,0),mx:Math.max(...d2),b1:m.b1,b2:m.b2,kp:m.kurtP,sp:m.skewP,v:v[0],d:n.map(q=>q.c.d)}})()");
+      const near=(x,y,t)=>assert.equal(Math.abs(x-y)<t,true,x+" vs "+y);
+      assert.equal(dg.n,240);near(dg.s,239*9,1e-6);near(dg.mx,23.34588,1e-4);near(dg.b1,4.109941,1e-5);near(dg.b2,96.56699,1e-4);near(dg.kp,0.1804637,1e-6);near(dg.sp,0.4985953,1e-6);near(dg.v,2.256329,1e-5);
+      near(dg.d[0],0.2973856,1e-6);near(dg.d[1],0.2525952,1e-6);near(dg.d[2],0.2385621,1e-6);
+      assert.match(w.document.getElementById("descriptive").textContent,/Diagnóstico previo/);
+      assert.match(w.api.buildReport(),/Normalidad multivariante \(Mardia\)/);assert.match(w.api.buildReport(),/NCA preliminar/);
       if(process.env.PREVIEW2)fs.writeFileSync(process.env.PREVIEW2,'<link rel="stylesheet" href="assets/css/consola.css"><link rel="stylesheet" href="style.css"><body><div class="page">'+w.document.getElementById("descriptive").innerHTML+'</div></body>');
       assert.equal([...w.document.querySelectorAll(".rep-md,.rep-qmd")].every(b=>b.disabled===false),true);
       assert.match(w.document.querySelector("#nca .rep-scope").textContent,/NCA \(aún no ejecutado\)/);

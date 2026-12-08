@@ -1593,6 +1593,7 @@ function buildReport(opts={}){
   T("Especificación del modelo de medida",cfgRows,"Constructos, modo de medida e indicadores.");
   T("Trayectorias especificadas",state.paths.map(([a,b])=>({origen:label(a),destino:label(b)})),"Relaciones del modelo estructural.");
   T("Estadísticos descriptivos de los indicadores",descReport(),"Calculados sobre todos los casos cargados antes de la estimación; asimetría y curtosis (exceso) con momentos muestrales.");
+  for(const d of diagReport())T(d.t,d.rows,d.note);
   out.push("### 1.3 Estimación y remuestreo","",
     "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+"), con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+". "+
     (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
@@ -1779,11 +1780,211 @@ function renderDescriptive(){
   el.innerHTML='<div class="panel d desc-panel"><div class="overline">Descriptivo · antes de estimar</div><h2>Distribución de los indicadores</h2>'+
     '<p class="hint">Estadísticos calculados solo con los datos cargados'+(t.assigned?', agrupados por constructo con un color por constructo.':'. Asigne indicadores en Medida para agruparlos por constructo.')+' Asimetría y curtosis (exceso) con momentos muestrales; los avisos son orientativos, no veredictos.</p>'+
     descTable(rows)+readingBlock(descSummary(rows))+
-    '<div class="modhead"><div class="legend-line"><b>Histogramas</b><span class="legend-tail">una barra por valor, o diez intervalos si hay más de doce valores</span></div></div><div class="nca-figures">'+figs+'</div>'+corrTable+'<div class="actionbar"><button type="button" class="btn primary run-main" id="to-measure">Continuar a Medida</button></div></div>';
+    '<div class="modhead"><div class="legend-line"><b>Histogramas</b><span class="legend-tail">una barra por valor, o diez intervalos si hay más de doce valores</span></div></div><div class="nca-figures">'+figs+'</div>'+corrTable+diagnosticsHtml()+'<div class="actionbar"><button type="button" class="btn primary run-main" id="to-measure">Continuar a Medida</button></div></div>';
 }
 document.addEventListener("click",e=>{if(e.target?.closest?.("#to-measure")){const b=stages.find(x=>x.dataset.tab==="model"&&x.dataset.editor==="measure");if(b)openStage(b,true);}});
 function descReport(){
   const {rows}=descRows();return rows.map(r=>({indicador:r.header,constructo:r.group.id==="_"?"":r.group.name,n:r.x.n,ausentes:r.x.miss,media:r.x.mean,dt:r.x.sd,minimo:r.x.min,maximo:r.x.max,asimetria:r.x.skew,curtosis_exceso:r.x.kurt,pct_en_minimo:r.x.pmin,pct_en_maximo:r.x.pmax}));
+}
+
+/* ---------------------------------- Diagnósticos previos a la estimación ---------------------------------- */
+function lgammaFn(z){
+  const c=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(z<.5)return Math.log(Math.PI/Math.sin(Math.PI*z))-lgammaFn(1-z);
+  z-=1;let x=c[0];for(let i=1;i<9;i++)x+=c[i]/(z+i);const t=z+7.5;
+  return .5*Math.log(2*Math.PI)+(z+.5)*Math.log(t)-t+Math.log(x);
+}
+function gammaQ(a,x){
+  if(x<=0)return 1;
+  if(x<a+1){let sum=1/a,term=sum;for(let n=1;n<500;n++){term*=x/(a+n);sum+=term;if(Math.abs(term)<Math.abs(sum)*1e-14)break;}
+    return 1-sum*Math.exp(-x+a*Math.log(x)-lgammaFn(a));}
+  let b=x+1-a,c=1e300,d=1/b,h=d;
+  for(let i=1;i<500;i++){const an=-i*(i-a);b+=2;d=an*d+b;if(Math.abs(d)<1e-300)d=1e-300;c=b+an/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<1e-14)break;}
+  return Math.exp(-x+a*Math.log(x)-lgammaFn(a))*h;
+}
+const chi2Sf=(x,k)=>gammaQ(k/2,x/2);
+const normSf2=z=>gammaQ(.5,z*z/2);                 /* P(|Z| > |z|) */
+function invertMatrix(M){
+  const n=M.length,A=M.map((r,i)=>[...r,...Array.from({length:n},(_,j)=>i===j?1:0)]);
+  for(let c=0;c<n;c++){
+    let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+    if(Math.abs(A[p][c])<1e-12)return null;
+    [A[c],A[p]]=[A[p],A[c]];const pv=A[c][c];for(let j=0;j<2*n;j++)A[c][j]/=pv;
+    for(let r=0;r<n;r++)if(r!==c){const f=A[r][c];if(f)for(let j=0;j<2*n;j++)A[r][j]-=f*A[c][j];}
+  }
+  return A.map(r=>r.slice(n));
+}
+function completeCases(items){
+  const rows=[],idx=[];
+  state.rows.forEach((r,k)=>{const v=items.map(i=>numeric(r[i]));if(v.every(x=>x!==null&&!Number.isNaN(x))){rows.push(v);idx.push(k);}});
+  return {rows,idx};
+}
+function covMatrix(X,ddof){
+  const n=X.length,p=X[0].length,mu=Array.from({length:p},(_,j)=>X.reduce((s,r)=>s+r[j],0)/n);
+  const S=Array.from({length:p},()=>Array(p).fill(0));
+  for(const r of X)for(let a=0;a<p;a++)for(let b=a;b<p;b++)S[a][b]+=(r[a]-mu[a])*(r[b]-mu[b]);
+  for(let a=0;a<p;a++)for(let b=a;b<p;b++){S[a][b]/=n-ddof;S[b][a]=S[a][b];}
+  return {mu,S};
+}
+function mahalanobisD2(X){
+  const {mu,S}=covMatrix(X,1),Si=invertMatrix(S);if(!Si)return null;
+  return X.map(r=>{const z=r.map((v,j)=>v-mu[j]);let d=0;for(let a=0;a<z.length;a++)for(let b=0;b<z.length;b++)d+=z[a]*Si[a][b]*z[b];return d;});
+}
+function mardiaTest(X){
+  const n=X.length,p=X[0].length,{mu,S}=covMatrix(X,0),Si=invertMatrix(S);if(!Si||n<p+2)return null;
+  const Z=X.map(r=>r.map((v,j)=>v-mu[j])),W=Z.map(z=>Si.map(row=>row.reduce((s,v,b)=>s+v*z[b],0)));
+  let b2=0;for(let i=0;i<n;i++){let m=0;for(let a=0;a<p;a++)m+=W[i][a]*Z[i][a];b2+=m*m;}
+  b2/=n;
+  let b1=null;
+  if(n<=3000){b1=0;for(let i=0;i<n;i++)for(let j=0;j<n;j++){let m=0;for(let a=0;a<p;a++)m+=W[i][a]*Z[j][a];b1+=m*m*m;}b1/=n*n;}
+  const df=p*(p+1)*(p+2)/6,zk=(b2-p*(p+2))/Math.sqrt(8*p*(p+2)/n);
+  return {n,p,b1,b2,skewStat:b1===null?null:n*b1/6,df,skewP:b1===null?null:chi2Sf(n*b1/6,df),kurtZ:zk,kurtP:normSf2(zk)};
+}
+function vifBlock(items){
+  const {rows}=completeCases(items);if(rows.length<items.length+2||items.length<2)return null;
+  const {S}=covMatrix(rows,1),sd=S.map((r,i)=>Math.sqrt(r[i]));
+  const R=S.map((r,i)=>r.map((v,j)=>v/(sd[i]*sd[j]))),Ri=invertMatrix(R);
+  return Ri?Ri.map((r,i)=>r[i]):null;
+}
+const FILL={ok:"ok",warn:"warn",bad:"bad"};
+function fillTable(cols,rows,label){
+  const head=cols.map(([k,t,num])=>'<th scope="col"'+(num?' class="result-number"':'')+'>'+esc(t)+'</th>').join("");
+  const body=rows.map(r=>'<tr>'+cols.map(([k,,num])=>{const f=r._f?.[k];return '<td'+(num||f?' class="'+(num?'result-number':'')+(f&&f!=="ok"?' fl fl-'+f:'')+'"':'')+'>'+esc(r[k])+'</td>';}).join("")+'</tr>').join("");
+  return '<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table class="res"><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+function diagSection(title,note,tables,summary){
+  return '<details class="result-section"><summary>'+esc(title)+'</summary><p class="hint">'+note+'</p>'+tables+readingBlock(summary)+'</details>';
+}
+const pct1=v=>dnum(v,1)+" %";
+const pval=p=>p===null||!Number.isFinite(p)?"—":p<.001?"< 0,001":dnum(p,3);
+function diagTargets(){
+  const t=descTargets();return t.assigned?t.groups:[];
+}
+function diagMissing(groups){
+  const items=[...new Set(groups.flatMap(g=>g.items))];if(!items.length)return null;
+  const N=state.rows.length,per=state.rows.map(r=>items.filter(i=>{const v=numeric(r[i]);return v===null||Number.isNaN(v);}));
+  const complete=per.filter(m=>!m.length).length,over15=per.filter(m=>m.length/items.length>.15).length;
+  const pat=new Map();per.forEach(m=>{if(m.length){const k=m.map(i=>state.headers[i]).join(", ");pat.set(k,(pat.get(k)||0)+1);}});
+  const patterns=[...pat.entries()].sort((a,b)=>b[1]-a[1]).slice(0,8).map(([k,v])=>({patron:"Ausentes: "+k,casos:v,porcentaje:pct1(100*v/N)}));
+  const rows=[{medida:"Casos completos en los indicadores del modelo",casos:complete,porcentaje:pct1(100*complete/N),_f:{porcentaje:complete===N?"ok":complete/N<.9?"bad":"warn"}},
+    {medida:"Casos con más del 15 % de indicadores ausentes",casos:over15,porcentaje:pct1(100*over15/N),_f:{porcentaje:over15?"warn":"ok"}}];
+  return {N,rows,patterns,complete,over15,items:items.length};
+}
+function sampleSizeRows(n){
+  return [.10,.15,.20,.25,.30].map(p=>{const need=Math.ceil((2.486/p)**2);return {pmin:dnum(p,2),n_minimo:need,n_disponible:n,veredicto:n>=need?"Suficiente":"Insuficiente",_f:{veredicto:n>=need?"ok":"bad"}};});
+}
+function diagStraight(groups){
+  const rows=[];
+  for(const g of groups){if(g.items.length<3)continue;const {rows:X}=completeCases(g.items);if(!X.length)continue;
+    const s=X.filter(r=>r.every(v=>v===r[0])).length,p=100*s/X.length;
+    rows.push({constructo:g.name,indicadores:g.items.length,casos_evaluados:X.length,en_linea_recta:s,porcentaje:pct1(p),_f:{porcentaje:p>10?"bad":p>5?"warn":"ok"}});}
+  return rows;
+}
+function diagMultivariate(groups){
+  const items=[...new Set(groups.flatMap(g=>g.items))];
+  if(items.length<2)return {note:"Se necesitan al menos dos indicadores asignados."};
+  const {rows:X,idx}=completeCases(items);
+  if(X.length<items.length+5)return {note:"Pocos casos completos para el cálculo multivariante."};
+  const d2=mahalanobisD2(X);if(!d2)return {note:"La matriz de covarianza es singular (indicadores linealmente dependientes o sin varianza); no se calculó Mahalanobis."};
+  const p=items.length,pv=d2.map(d=>chi2Sf(d,p)),flag=[];pv.forEach((q,k)=>{if(q<.001)flag.push(k);});
+  const top=[...d2.keys()].sort((a,b)=>d2[b]-d2[a]).slice(0,5).map(k=>({fila_en_el_archivo:idx[k]+2,D2:dnum(d2[k]),p:pval(pv[k]),_f:{p:pv[k]<.001?"warn":"ok"}}));
+  const m=mardiaTest(X);
+  return {items:p,n:X.length,flagged:flag.length,pct:100*flag.length/X.length,top,mardia:m};
+}
+function ceFdh(x,y){
+  const pts=x.map((v,i)=>[v,y[i]]).sort((a,b)=>a[0]-b[0]),xs=[...new Set(pts.map(q=>q[0]))];
+  const xmin=xs[0],xmax=xs[xs.length-1],ymin=Math.min(...y),ymax=Math.max(...y);
+  if(xmax===xmin||ymax===ymin)return null;
+  let cur=-Infinity,steps=[],area=0;
+  xs.forEach((v,k)=>{for(const q of pts)if(q[0]===v&&q[1]>cur)cur=q[1];steps.push([v,cur]);
+    if(k<xs.length-1)area+=(xs[k+1]-v)*(ymax-cur);});
+  return {d:area/((xmax-xmin)*(ymax-ymin)),area,steps,xmin,xmax,ymin,ymax};
+}
+function diagNca(groups){
+  const out=[],byId=Object.fromEntries(groups.map(g=>[g.id,g]));
+  for(const [a,b] of state.paths){const A=byId[a],B=byId[b];if(!A||!B)continue;
+    const {rows}=completeCases([...A.items,...B.items]);if(rows.length<10)continue;
+    const x=rows.map(r=>r.slice(0,A.items.length).reduce((s,v)=>s+v,0)/A.items.length),y=rows.map(r=>r.slice(A.items.length).reduce((s,v)=>s+v,0)/B.items.length);
+    const c=ceFdh(x,y);if(c)out.push({A,B,x,y,c,n:rows.length});}
+  return out;
+}
+function ncaPairSvg(q){
+  const W=340,H=250,l=44,t=26,w=W-l-14,h=H-t-40,{c}=q;
+  const sx=v=>l+(v-c.xmin)/(c.xmax-c.xmin)*w,sy=v=>t+h-(v-c.ymin)/(c.ymax-c.ymin)*h;
+  let zone="M"+sx(c.xmin)+" "+sy(c.ymax);
+  c.steps.forEach(([v,m],k)=>{zone+="H"+sx(v)+"V"+sy(m);});
+  zone="M"+sx(c.xmin)+" "+sy(c.ymax)+c.steps.map(([v,m],k)=>"H"+sx(v)+"V"+sy(m)).join("")+"H"+sx(c.xmax)+"V"+sy(c.ymax)+"Z";
+  let line="M"+sx(c.steps[0][0])+" "+sy(c.steps[0][1])+c.steps.slice(1).map(([v,m])=>"H"+sx(v)+"V"+sy(m)).join("");
+  const dots=q.x.map((v,i)=>'<circle cx="'+sx(v)+'" cy="'+sy(q.y[i])+'" r="2.6" fill="'+q.A.color+'" fill-opacity=".35"/>').join("");
+  const inner='<text x="12" y="16" font-weight="800">'+esc(q.A.name)+' → '+esc(q.B.name)+'</text>'+
+    '<path d="'+zone+'" fill="'+COL.bad+'" fill-opacity=".10"/>'+dots+'<path d="'+line+'" fill="none" stroke="'+COL.bad+'" stroke-width="1.6"/>'+
+    '<path d="M'+l+' '+t+'V'+(t+h)+'H'+(l+w)+'" fill="none" stroke="'+COL.ink+'"/>'+
+    '<text x="'+(l+w/2)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="'+COL.mute+'">Condición: media de «'+esc(q.A.name)+'» ('+dnum(c.xmin)+' a '+dnum(c.xmax)+')</text>'+
+    '<text x="12" y="'+(t+h/2)+'" font-size="10" fill="'+COL.mute+'" transform="rotate(-90 12 '+(t+h/2)+')" text-anchor="middle">Resultado ('+dnum(c.ymin)+' a '+dnum(c.ymax)+')</text>'+
+    '<text x="'+(l+w)+'" y="16" text-anchor="end" font-size="10" fill="'+COL.mute+'">d prelim. = '+dnum(c.d,3)+'</text>';
+  return svgDoc(W,H,inner,"Espacio vacío preliminar "+q.A.name+" → "+q.B.name);
+}
+function diagnosticsHtml(){
+  const groups=diagTargets();
+  if(!groups.length)return '<div class="modhead"><div class="legend-line"><b>Diagnóstico previo</b><span class="legend-tail">Asigne indicadores en Medida para activarlo.</span></div></div>';
+  const parts=[];
+  const mi=diagMissing(groups);
+  if(mi){
+    const ss=sampleSizeRows(mi.complete);
+    const sumM=[{text:mi.complete===mi.N?"Todos los casos están completos en los indicadores del modelo.":mi.complete+" de "+mi.N+" casos están completos; "+mi.over15+" superan el 15 % de ausentes.",
+      plain:"El patrón y la cantidad de ausentes condicionan cómo tratarlos. Con estos datos no puede establecerse el mecanismo (completamente al azar, al azar o no al azar); la prueba de Little no se incluye.",worst:mi.complete===mi.N?"ok":mi.over15||mi.complete/mi.N<.9?"bad":"warn"},
+      {text:ss.every(r=>r._f.veredicto==="ok")?"Los "+mi.complete+" casos completos bastan para detectar coeficientes de 0,10 o más.":"Los "+mi.complete+" casos completos no bastan para los coeficientes mínimos marcados en rojo.",
+        plain:"Método de la raíz cuadrada inversa: n ≥ (2,486 / |p mínimo|)², con 5 % de significación y 80 % de potencia. Es una guía para el coeficiente más pequeño que desea detectar.",worst:ss.some(r=>r._f.veredicto==="bad")?(ss[2]._f.veredicto==="bad"?"bad":"warn"):"ok"}];
+    parts.push(diagSection("Datos ausentes y tamaño muestral",
+      "Indicadores del modelo. Casos con más del 15 % de ausentes: convención habitual (p. ej., Hair et al., 2022). Tamaño mínimo: método de la raíz cuadrada inversa (Kock y Hadaya, 2018), con 5 % de significación y 80 % de potencia.",
+      fillTable([["medida","Medida"],["casos","Casos",1],["porcentaje","%",1]],mi.rows,"Casos completos")+
+      (mi.patterns.length?fillTable([["patron","Patrón de ausentes más frecuente"],["casos","Casos",1],["porcentaje","%",1]],mi.patterns,"Patrones de ausentes"):"")+
+      fillTable([["pmin","Coeficiente mínimo a detectar",1],["n_minimo","n mínimo",1],["n_disponible","Casos completos",1],["veredicto","Veredicto"]],ss,"Tamaño muestral mínimo"),sumM));
+  }
+  const st=diagStraight(groups);
+  if(st.length){const w=st.filter(r=>r._f.porcentaje!=="ok");
+    parts.push(diagSection("Respuestas en línea recta (straightlining)","Casos con el mismo valor en todos los indicadores de un constructo (mínimo tres indicadores). No existe un umbral canónico: más del 5 % revisar y más del 10 % no cumple son criterios orientativos propios. En un constructo con ítems invertidos, la línea recta es especialmente sospechosa.",
+      fillTable([["constructo","Constructo"],["indicadores","Indicadores",1],["casos_evaluados","Casos evaluados",1],["en_linea_recta","En línea recta",1],["porcentaje","%",1]],st,"Straightlining"),
+      [{text:w.length?w.length+" de "+st.length+" constructos superan el 5 % de respuestas en línea recta: "+w.map(r=>r.constructo).join(", ")+".":"Ningún constructo supera el 5 % de respuestas en línea recta.",plain:"Una respuesta uniforme puede indicar falta de atención y suele inflar las correlaciones entre los indicadores del constructo.",worst:st.some(r=>r._f.porcentaje==="bad")?"bad":w.length?"warn":"ok"}]));}
+  const mv=diagMultivariate(groups);
+  if(mv.note)parts.push(diagSection("Valores atípicos y normalidad multivariante","",'<p class="hint">'+esc(mv.note)+'</p>',[]));
+  else{const m=mv.mardia;
+    const rowsM=m?[{prueba:"Asimetría multivariante de Mardia",estadistico:m.skewStat===null?"no calculada (n > 3000)":dnum(m.skewStat,2)+" (gl = "+m.df+")",p:pval(m.skewP),_f:{p:m.skewP!==null&&m.skewP<.05?"warn":"ok"}},
+      {prueba:"Curtosis multivariante de Mardia",estadistico:"z = "+dnum(m.kurtZ,2),p:pval(m.kurtP),_f:{p:m.kurtP<.05?"warn":"ok"}}]:[];
+    parts.push(diagSection("Valores atípicos y normalidad multivariante",
+      "Sobre los "+mv.n+" casos completos y los "+mv.items+" indicadores del modelo. Atípicos: distancia de Mahalanobis (D²) con p < 0,001 frente a χ² con "+mv.items+" gl (Tabachnick y Fidell). Normalidad: pruebas de Mardia (1970); el marcado indica rechazo con p < 0,05. PLS-SEM no exige normalidad; esta información justifica el uso de bootstrap no paramétrico y no sustituye la revisión de cada caso.",
+      '<p class="hint">Cinco casos con mayor distancia (la fila es la del archivo, contando la cabecera como fila 1).</p>'+
+      fillTable([["fila_en_el_archivo","Fila",1],["D2","D²",1],["p","p",1]],mv.top,"Mahalanobis")+
+      (rowsM.length?fillTable([["prueba","Prueba"],["estadistico","Estadístico",1],["p","p",1]],rowsM,"Mardia"):""),
+      [{text:mv.flagged+" de "+mv.n+" casos ("+pct1(mv.pct)+") son atípicos multivariantes (p < 0,001).",plain:"Un atípico no es un error: puede ser un caso legítimo pero distinto. Revíselo antes de excluirlo y documente la decisión.",worst:mv.pct>5?"bad":mv.flagged?"warn":"ok"},
+       ...(m?[{text:(m.skewP!==null&&m.skewP<.05)||m.kurtP<.05?"Se rechaza la normalidad multivariante (p < 0,05).":"No se rechaza la normalidad multivariante.",plain:"Con muestras grandes el rechazo es casi automático; en PLS-SEM es una descripción, no un requisito.",worst:(m.skewP!==null&&m.skewP<.05)||m.kurtP<.05?"warn":"ok"}]:[])]));}
+  const vrows=[];
+  for(const g of groups){const v=vifBlock(g.items);if(v)g.items.forEach((i,k)=>vrows.push({constructo:g.name,indicador:state.headers[i],VIF:dnum(v[k],2),_f:{VIF:v[k]>=5?"bad":v[k]>=3?"warn":"ok"}}));}
+  if(vrows.length)parts.push(diagSection("Colinealidad entre indicadores del mismo constructo","VIF calculado con los casos completos de cada bloque. Umbrales habituales para indicadores formativos (Hair et al., 2022): VIF ≥ 3 revisar y VIF ≥ 5 no cumple. En constructos reflectivos la correlación alta entre indicadores es esperable; el aviso indica redundancia, no un fallo.",
+    fillTable([["constructo","Constructo"],["indicador","Indicador"],["VIF","VIF",1]],vrows,"VIF"),
+    [{text:vrows.filter(r=>r._f.VIF!=="ok").length?vrows.filter(r=>r._f.VIF!=="ok").length+" de "+vrows.length+" indicadores superan VIF = 3.":"Ningún indicador supera VIF = 3.",plain:"Un VIF alto significa que el indicador se explica casi por completo por los demás de su bloque.",worst:vrows.some(r=>r._f.VIF==="bad")?"bad":vrows.some(r=>r._f.VIF==="warn")?"warn":"ok"}]));
+  const nc=diagNca(groups);
+  if(nc.length){const rows=nc.map(q=>({condicion:q.A.name,resultado:q.B.name,n:q.n,d_preliminar:dnum(q.c.d,3),_f:{d_preliminar:q.c.d>=.1?"warn":"ok"}}));
+    parts.push(diagSection("NCA preliminar: espacio vacío por relación","Para cada trayectoria del modelo, media de los indicadores de cada constructo y techo CE-FDH. Son puntuaciones preliminares, no las del modelo estimado: el análisis NCA definitivo usa estas últimas. Un espacio vacío con d ≥ 0,10 (relleno ámbar) merece examinarse en NCA; no demuestra necesidad.",
+      fillTable([["condicion","Condición"],["resultado","Resultado"],["n","Casos",1],["d_preliminar","d preliminar",1]],rows,"NCA preliminar")+
+      '<div class="nca-figures">'+nc.map((q,k)=>{const key="desc-nca"+k,svg=ncaPairSvg(q);descFigs[key]=svg;return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("")+'</div>',
+      [{text:rows.filter(r=>r._f.d_preliminar!=="ok").length+" de "+rows.length+" relaciones muestran un espacio vacío con d ≥ 0,10.",plain:"El techo se calcula con medias de indicadores, sin ponderar. Es una pista, no un resultado NCA.",worst:"ok"}]));}
+  return '<div class="modhead"><div class="legend-line"><b>Diagnóstico previo</b><span class="legend-tail">calculado con los datos cargados; umbrales orientativos declarados en cada bloque</span></div></div>'+parts.join("");
+}
+function diagReport(){
+  const groups=diagTargets(),out=[];if(!groups.length)return out;
+  const mi=diagMissing(groups);
+  if(mi){out.push({t:"Casos completos y ausentes por caso",rows:mi.rows.map(({_f,...r})=>r),note:"Indicadores del modelo; se marcan casos con más del 15 % de ausentes (convención habitual)."});
+    if(mi.patterns.length)out.push({t:"Patrones de ausentes más frecuentes",rows:mi.patterns,note:"El mecanismo de ausencia no puede establecerse solo con estos datos."});
+    out.push({t:"Tamaño muestral mínimo (raíz cuadrada inversa)",rows:sampleSizeRows(mi.complete).map(({_f,...r})=>r),note:"n ≥ (2,486 / |p mínimo|)², 5 % de significación y 80 % de potencia (Kock y Hadaya, 2018)."});}
+  const st=diagStraight(groups);if(st.length)out.push({t:"Respuestas en línea recta por constructo",rows:st.map(({_f,...r})=>r),note:"Criterio orientativo propio: más del 5 % revisar, más del 10 % no cumple."});
+  const mv=diagMultivariate(groups);
+  if(!mv.note){out.push({t:"Atípicos multivariantes (Mahalanobis)",rows:[{casos_completos:mv.n,indicadores:mv.items,atipicos_p001:mv.flagged,porcentaje:mv.pct}],note:"D² frente a χ² con "+mv.items+" gl; atípico si p < 0,001 (Tabachnick y Fidell)."});
+    if(mv.mardia){const m=mv.mardia;out.push({t:"Normalidad multivariante (Mardia)",rows:[{prueba:"Asimetría",estadistico:m.skewStat,gl:m.df,p:m.skewP},{prueba:"Curtosis (z)",estadistico:m.kurtZ,gl:null,p:m.kurtP}],note:"Informativa: PLS-SEM no exige normalidad."});}}
+  const v=[];for(const g of groups){const x=vifBlock(g.items);if(x)g.items.forEach((i,k)=>v.push({constructo:g.name,indicador:state.headers[i],VIF:x[k]}));}
+  if(v.length)out.push({t:"VIF entre indicadores del mismo constructo",rows:v,note:"VIF ≥ 3 revisar y ≥ 5 no cumple (Hair et al., 2022); en constructos reflectivos indica redundancia."});
+  const nc=diagNca(groups);if(nc.length)out.push({t:"NCA preliminar: espacio vacío CE-FDH por relación",rows:nc.map(q=>({condicion:q.A.name,resultado:q.B.name,n:q.n,d_preliminar:q.c.d})),note:"Medias de indicadores, no puntuaciones del modelo; el NCA definitivo se informa en su sección."});
+  return out;
 }
 
 render();

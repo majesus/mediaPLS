@@ -52,3 +52,7 @@ Tras la primera versión de este informe se localizó **seminrExtras 1.0.4**, qu
 ## Cuándo ampliar la validación
 
 Antes de presentar la app como instrumento de publicación: repetir con datos empíricos reales, modelos con constructos formativos o de orden superior, muestras de 50 a 150 casos, comparación con SmartPLS para FIMIX, IPMA y CVPAT, y revisión metodológica independiente.
+
+## Diagnósticos descriptivos previos (JavaScript frente a R nativo)
+
+Sobre el ejemplo sintético (240 casos, 9 indicadores) se compararon con R 4.3.3: la distancia de Mahalanobis (`mahalanobis`), la asimetría y la curtosis multivariantes de Mardia (cálculo matricial directo), el VIF (`diag(solve(cor))`) y el tamaño del efecto d de CE-FDH sobre las medias de los indicadores (`NCA::nca_analysis`). Los valores coinciden: D² máximo 23,34588; b₁ = 4,109941; b₂ = 96,56699; p de asimetría 0,4985953; p de curtosis 0,1804637; VIF = 2,256329; d = 0,2973856, 0,2525952 y 0,2385621. La prueba `test_dom.cjs` conserva estos valores de referencia. Los umbrales de aviso (p < 0,001 en Mahalanobis, VIF 3 y 5, 15 % de ausentes, raíz cuadrada inversa con 2,486) son convenciones citadas en la interfaz; el 5 % y el 10 % de respuestas en línea recta son criterios orientativos propios.
