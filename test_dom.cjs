@@ -305,6 +305,19 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
       assert.equal(dg.d.length,3);near(dg.d[0],0.2973856,1e-6);near(dg.d[1],0.2525952,1e-6);near(dg.d[2],0.2385621,1e-6);
       assert.match(w.document.getElementById("descriptive").textContent,/Diagnóstico previo/);
       assert.match(w.api.buildReport(),/Normalidad multivariante \(Mardia\)/);assert.match(w.api.buildReport(),/NCA preliminar/);
+      // Linealidad: referencias de R nativo (lm + anova para RESET; lm con término cuadrático) sobre puntuaciones sintéticas con semilla fija
+      {
+        let sd=12345;const rnd=()=>{sd|=0;sd=sd+0x6D2B79F5|0;let t=Math.imul(sd^sd>>>15,1|sd);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+        const nrm=()=>Math.sqrt(-2*Math.log(rnd()+1e-12))*Math.cos(2*Math.PI*rnd());
+        const n=200,A=[],B=[],C=[];for(let i=0;i<n;i++){const a=nrm();A.push(a);B.push(.5*a+.3*a*a+.7*nrm());}for(let i=0;i<n;i++)C.push(.4*A[i]+.3*B[i]+.8*nrm());
+        const rr={paths:[{from:"A",to:"B"},{from:"A",to:"C"},{from:"B",to:"C"}],scores:{A,B,C}};
+        w.window.__lin=rr;const ld=w.eval("linearityData(window.__lin)");
+        const nr=(x,y,t)=>assert.equal(Math.abs(x-y)<t,true,x+" vs "+y);
+        nr(ld[0].reset.F,19.89376,1e-4);nr(ld[0].reset.p,1.361612e-8,1e-12);nr(ld[0].quad[0].b,0.223121,1e-5);nr(ld[0].quad[0].t,6.197655,1e-5);nr(ld[0].quad[0].p,3.290691e-9,1e-13);nr(ld[0].quad[0].dR2,0.09608336,1e-7);
+        nr(ld[1].reset.F,0.7631662,1e-6);nr(ld[1].reset.p,0.4675753,1e-6);nr(ld[1].quad[0].t,-0.9095429,1e-6);nr(ld[1].quad[1].p,0.5659877,1e-6);nr(ld[1].quad[1].dR2,0.0009809838,1e-8);
+        const html=w.eval("linearityHtml(window.__lin)");assert.match(html,/Linealidad de las trayectorias/);assert.doesNotMatch(html,/<details class="result-section" open/);assert.match(html,/class="rfig"/);
+        {const R0=w.api.state.result.results,sv={scores:R0.scores,paths:R0.paths};R0.scores=rr.scores;R0.paths=rr.paths;assert.match(w.api.buildReport(),/Linealidad de las trayectorias \(RESET/);R0.scores=sv.scores;R0.paths=sv.paths;}
+      }
       if(process.env.PREVIEW2)fs.writeFileSync(process.env.PREVIEW2,'<link rel="stylesheet" href="assets/css/consola.css"><link rel="stylesheet" href="style.css"><body><div class="page">'+w.document.getElementById("descriptive").innerHTML+'</div></body>');
       assert.equal([...w.document.querySelectorAll(".rep-md,.rep-qmd")].every(b=>b.disabled===false),true);
       assert.match(w.document.querySelector("#nca .rep-scope").textContent,/NCA \(aún no ejecutado\)/);
