@@ -67,19 +67,34 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(dir+"/analysis_data.csv",prep.data);
   fs.writeFileSync(dir+"/demo.R",code);
+  w.api.state.constructs[0].type="F";
+  fs.writeFileSync(dir+"/demo_formative.R",w.api.makeR().code);
+  w.api.state.constructs[0].type="R";
   fs.writeFileSync(dir+"/demo_nca.R",w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712));
   fs.writeFileSync(dir+"/demo_nca_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712));
   doc.getElementById("boot").value="200";
   fs.writeFileSync(dir+"/demo_boot.R",w.api.makeR().code);
-  w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}]},prep);
+  w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}],
+    formative_VIF:[{construct:"C1",indicator:"I0",VIF:2.1}],
+    inner_VIF:[{outcome:"C3",predictor:"C2",VIF:1.6}],
+    item_descriptives:[{Termino:"I0",Mean:4.01,Median:4}],
+    item_correlations:[{Termino:"I0",I0:1,I1:.6}],
+    information_criteria:[{section:"AIC",rows:[{metric:"C3",value:20}]}]},prep);
   assert.equal(doc.querySelectorAll("#results .headline").length,2);
   assert.match(doc.querySelector("#results .headline").textContent, /Facilidad → Utilidad/);
+  assert.equal(doc.querySelectorAll("#results pre").length,0);
+  assert.equal(doc.querySelectorAll('#results [role="region"] table').length,8);
+  assert.match(doc.querySelector('[aria-label="VIF formativo"]').textContent,/ConstructoIndicadorVIFFacilidadFAC12,100/);
+  assert.equal(doc.querySelector('[aria-label="Valores ausentes"] tbody tr').cells[1].textContent,"0");
   w.api.renderNca({conditions:["C1"],outcome:"C3",engine:"NCA",version:"fixture",ceiling:"ce_fdh",permutations:100,
-    effects:[{condition:"C1",d:.1,p_value:.02}],
+    effects:[{condition:"C1",d:.1,p_value:.02}],raw:"$salida R",
+    diagnostics:[{condition:"C1",metric:"Fit",value:90}],
     bottlenecks:{C1:[{outcome_level_pct:20,required_condition_pct:"NN"},{outcome_level_pct:80,required_condition_pct:40}]},
     plots:{C1:{scope:[0,1,0,1],points:[[0,.4],[1,1]],ceiling:[[0,.4],[1,.4],[1,1]]}}});
   assert.equal(doc.querySelectorAll("#nca-results .headline").length,1);
   assert.equal(doc.querySelectorAll("#nca-results figure svg").length,2);
+  assert.equal(doc.querySelectorAll("#nca-results pre").length,0);
+  assert.ok(doc.querySelector('[aria-label="Diagnósticos de NCA"] table'));
   assert.equal(doc.querySelectorAll("#nca-results figure:last-child circle").length,1);
   assert.doesNotMatch(doc.querySelector("#nca-results").innerHTML,/NaN/);
   fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
