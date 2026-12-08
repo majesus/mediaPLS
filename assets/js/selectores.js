@@ -10,6 +10,12 @@
   function build(sel) {
     var d = document.createElement('details'); d.className = 'ssel';
     d.innerHTML = '<summary><span class="ms-sum"></span></summary><div class="ms-pop"></div>';
+    var caption = sel.labels[0];
+    if (caption && caption.id && sel.id) {
+      var selected = d.querySelector('.ms-sum');
+      selected.id = sel.id + '-selected';
+      d.querySelector('summary').setAttribute('aria-labelledby', caption.id + ' ' + selected.id);
+    }
     sel.parentNode.insertBefore(d, sel.nextSibling);
     sel.classList.add('ssel-native'); sel.setAttribute('tabindex', '-1'); sel.setAttribute('aria-hidden', 'true');
     d._sel = sel; sel._ssel = d; refresh(d);
