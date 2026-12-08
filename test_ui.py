@@ -35,12 +35,14 @@ with sync_playwright() as p:
             page.locator("#code").click()
         assert dl.value.suggested_filename in ("analysis_data.csv", "mediaPLS.R")
         for panel, fields in [
-            ("estimate", [("engine", "Completo · SEMinR (R) · reflectivos, formativos y PLSc"), ("boot", "200 (prueba)")]),
+            ("estimate", [("engine", "SEMinR (R) · PLS-SEM clásico, formativos y PLSc"), ("boot", "200 (prueba)")]),
             ("advanced", [("mod-path", "Facilidad → Intención"), ("mod-w", "Utilidad"), ("mod-reps", "200 · Prueba"),
                           ("mga-var", "Selecciona una columna de grupos"), ("mga-reps", "199 · Prueba")]),
             ("nca", [("ceiling", "CR-FDH · techo lineal")]),
         ]:
             page.locator(f'[data-tab="{panel}"]').click()
+            if panel == "estimate":
+                page.locator(".adv-engine > summary").click()
             for field, name in fields:
                 details = page.locator(f"#{field} + details.ssel")
                 summary = details.locator("summary")

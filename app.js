@@ -169,12 +169,13 @@ for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
-function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value;
-  const why=hasF&&plsc?"hay constructos formativos (Modo B) y ha elegido PLSc":hasF?"hay constructos formativos (Modo B)":plsc?"ha elegido el estimador PLSc":"todos los constructos son reflectivos (Modo A) y el estimador es PLS-SEM clásico";
-  let t;if(req==="auto")t=(hasF||plsc)?"Con su modelo actual se usará <b>SEMinR (R)</b>, porque "+why+".":"Con su modelo actual se usará el <b>motor local (Python)</b>, porque "+why+".";
-  else if(req==="python")t=(hasF||plsc)?"<b>No aplicable:</b> el motor local no admite este modelo porque "+why+". Elija Automático o SEMinR.":"Se usará el <b>motor local (Python)</b>.";
-  else t="Se usará <b>SEMinR (R)</b>; la primera carga puede tardar unos segundos.";
-  el.innerHTML=t;el.classList.toggle("warn",req==="python"&&(hasF||plsc));}
+function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc;
+  const tech=plsc?(hasF?"PLSc (PLS consistente) para los reflectivos y compuestos en Modo B para los formativos":"PLSc (PLS consistente), con los constructos reflectivos como factores comunes"):hasF?"PLS-SEM clásico, con constructos reflectivos en Modo A y formativos en Modo B":"PLS-SEM clásico, con todos los constructos reflectivos en Modo A";
+  const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
+  if(req==="auto")t="<b>Técnica aplicada:</b> "+tech+". El cálculo se realiza automáticamente con "+prog+".";
+  else if(req==="python")t=needR?"<b>No aplicable:</b> esta técnica ("+tech+") no puede calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con el motor local (Python).";
+  else t="<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con SEMinR (R); la primera carga puede tardar unos segundos.";
+  el.innerHTML=t;el.classList.toggle("warn",req==="python"&&needR);}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
 function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
   return Number.isFinite(v)?Math.min(100000,Math.max(100,v)):1000;}
