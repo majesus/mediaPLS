@@ -46,9 +46,25 @@ def necessity(payload):
         raise ValueError("El motor NCA local solo admite CE-FDH.")
     data=pd.DataFrame(payload["scores"])
     result=nca.run_nca(data,payload["outcome"],payload["conditions"],"empirical",{},payload["perms"],payload["seed"],10)
+    plots = {}
+    y = data[payload["outcome"]].to_numpy(dtype=float)
+    for condition in payload["conditions"]:
+        x = data[condition].to_numpy(dtype=float)
+        bounds = nca._empirical_bounds(x, y)
+        _, _, _, peers = nca.effect_size_ce_fdh(x, y, bounds)
+        ceiling = [peers[0]]
+        for px, py in peers[1:]:
+            ceiling.extend(((px, ceiling[-1][1]), (px, py)))
+        ceiling.append((bounds.x_max, ceiling[-1][1]))
+        plots[condition] = {
+            "points": list(zip(x.tolist(), y.tolist())),
+            "ceiling": ceiling,
+            "scope": [bounds.x_min, bounds.x_max, bounds.y_min, bounds.y_max],
+        }
     return {"version":result["engine"]["version"],"engineMetadata":result["engine"],
             "effects":records(result["effect_sizes"]),
-            "bottlenecks":{k:records(v) for k,v in result["bottlenecks"].items()}}
+            "bottlenecks":{k:records(v) for k,v in result["bottlenecks"].items()},
+            "plots":plots}
 
 def dispatch(raw):
     payload=json.loads(raw)
