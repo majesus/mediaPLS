@@ -6,13 +6,25 @@ stopifnot(is.list(out), is.data.frame(out$paths), nrow(out$paths)>0,
           nrow(fit$construct_scores)==240)
 stopifnot(nrow(out$pathHighlights)==3, all(is.finite(out$pathHighlights$beta)),
           !is.null(out$cross_loadings), !is.null(out$fornell_larcker))
+reference <- jsonlite::fromJSON("python_reference.json")
+common_paths <- merge(out$pathHighlights,reference$paths,by=c("from","to"),suffixes=c("_seminr","_local"))
+stopifnot(nrow(common_paths)==3L)
+print(transform(common_paths, difference=beta_seminr-beta_local))
 for (file in c("demo_nca.R", "demo_nca_cr.R")) {
   source(file)
   result <- jsonlite::fromJSON("nca.json", simplifyVector=FALSE)
   stopifnot(length(result$effects)==2, all(vapply(result$effects,function(x) is.numeric(x$d), logical(1))),
             length(result$bottlenecks$C1)==11, length(result$plots$C1$points)==240,
-            length(result$plots$C1$ceiling)>=2)
+            length(result$plots$C1$ceiling)>=2, nchar(result$raw)>100)
 }
+same_scores <- NCA::nca_analysis(as.data.frame(reference$scores),c("C1","C2"),"C3",
+  ceilings="ce_fdh",test.rep=0)
+nca_comparison <- reference$nca[,c("condition","d")]
+names(nca_comparison)[2] <- "d_local"
+nca_comparison$d_R <- vapply(nca_comparison$condition,function(condition) {
+  as.numeric(NCA::nca_extract(same_scores, x=condition,ceiling="ce_fdh",param="Effect size"))
+},numeric(1))
+print(transform(nca_comparison,difference=d_R-d_local))
 source("demo_boot.R")
 stopifnot(!is.null(out$boot_paths), !is.null(out$boot_total), !is.null(out$boot_indirect),
           !is.null(out$boot_htmt), nrow(out$boot_htmt)>0)
