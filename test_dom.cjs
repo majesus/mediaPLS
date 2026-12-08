@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;},getR};");
 (async()=>{
   const footer=w.document.querySelector(".pipeline-page");
   const previous=footer.querySelector('[data-pipeline="previous"]');
@@ -412,7 +412,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   w.api.state.result=localFit;
   const checkedPackages=[],writes=[],scripts=[];
   w.api.setRuntime({
-    evalRBoolean(code){checkedPackages.push(code);return true;},
+    evalRBoolean(){return true;},evalRString(code){checkedPackages.push(code);return "";},
     evalRVoid(code){scripts.push(code);},
     FS:{
       writeFile(file,data){writes.push([file,new TextDecoder().decode(data)]);},
@@ -434,10 +434,23 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   fs.writeFileSync(dir+"/demo_nca_cr_scores.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712,true));
 
   w.api.state.nca=null;
-  w.api.setRuntime({evalRBoolean(){return false;},installPackages(){throw Error("Paquete no disponible");}});
+  w.api.setRuntime({evalRBoolean(){return false;},evalRString(){return "there is no package called 'quadprog'";},installPackages(){throw Error("Paquete no disponible");}});
   await control("run-nca").onclick();
   assert.match(control("nca-status").textContent,/Paquete no disponible/);
   assert.match(control("nca-results").textContent,/Descargar puntuaciones para R.*Descargar script NCA/);
   assert.equal(w.api.state.nca,null);
+  { /* cSEM: instala primero quadprog y lavaan, luego cSEM, y comprueba la carga real del espacio de nombres */
+    const installed=[],have=new Set();
+    const rt={evalRBoolean(code){return have.has(/"(\w+)"/.exec(code)[1]);},
+      evalRString(code){return have.has("cSEM")?"":"there is no package called 'quadprog'";},
+      installPackages([p]){installed.push(p);have.add(p);}};
+    w.api.setRuntime(rt);
+    const job={wait:p=>p,stage(){},signal:{aborted:false}};
+    await w.api.getR(["cSEM"],job);
+    assert.deepEqual(installed,["quadprog","lavaan","cSEM"]);
+    const rt2={evalRBoolean(){return true;},evalRString(){return "there is no package called 'quadprog'";},installPackages(){}};
+    w.api.setRuntime(rt2);
+    await assert.rejects(()=>w.api.getR(["cSEM"],job),/Detalle de R: there is no package called 'quadprog'/);
+  }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

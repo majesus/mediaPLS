@@ -279,13 +279,20 @@ async function getR(packages,job) {
   void readRProgress(r);
  }
  const r=runtime;
+ /* Dependencias que WebR no siempre arrastra al instalar el paquete principal (p. ej. cSEM → lavaan → quadprog). */
+ const needs={cSEM:["quadprog","lavaan"]};
+ const loadError=p=>job.wait(r.evalRString('tryCatch({loadNamespace("'+p+'");""},error=function(e)conditionMessage(e))'));
  for(const p of packages){
   job.stage("Comprobando paquete "+p);
-  const available=()=>job.wait(r.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'));
-  if(!(await available())){
-   job.stage("Instalando paquete "+p);
-   await job.wait(r.installPackages([p]));
-   if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
+  let msg=await loadError(p);
+  if(msg){
+   for(const d of [...(needs[p]||[]),p]){
+    if(await job.wait(r.evalRBoolean('requireNamespace("'+d+'", quietly=TRUE)')))continue;
+    job.stage("Instalando paquete "+d+(d===p?"":" (dependencia de "+p+")"));
+    try{await job.wait(r.installPackages([d]));}catch(e){if(job.signal.aborted)throw e;}
+   }
+   msg=await loadError(p);
+   if(msg)throw Error("Paquete no disponible en WebR: "+p+". Detalle de R: "+msg+" Descargue el script para ejecutarlo en R de escritorio.");
   }
  }
  return r;
