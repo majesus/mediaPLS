@@ -50,7 +50,7 @@
 .result-table{overscroll-behavior-x:contain;max-height:24rem}
 .result-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .result-table td,.result-table th{padding:5px 8px;white-space:nowrap}
-.result-table .result-number{text-align:right;font-variant-numeric:tabular-nums}
+.result-table .result-number,.result-table th.result-number{text-align:center;font-variant-numeric:tabular-nums}
 .result-table tbody tr:hover td{background:var(--cream)}
 @media(max-width:560px){.pls-cases{grid-template-columns:1fr}.pls-dialog{width:calc(100% - 20px);max-height:94dvh}.dialog-head,.dialog-foot{padding:12px}.dialog-head h2{font-size:28px}.dialog-body{padding:12px}.construct-list{grid-template-columns:repeat(2,minmax(0,1fr))}.pls-controls .ctl{min-width:90px}.pls-controls .btn{width:100%}.graphwrap svg.graph{min-width:0}.tabs10 button:nth-child(2n){border-right:0}}
 /* Shared, compact matrix grammar for measurement and structural specification. */
