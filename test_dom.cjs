@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -222,6 +222,38 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   w.api.renderExtra("power",{power:[{n:50,d_objetivo:.3,potencia:.52,adecuada:false},{n:100,d_objetivo:.3,potencia:.86,adecuada:true}],lectura:["x"],nota:"n"},{});
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length>=1,true);
   assert.match(doc.getElementById("x-results").textContent,/n ≥ 100/);
+  // Informe .md y figuras de resultados (solo con resultados calculados)
+  {
+    const cs=w.api.state.constructs.map(c=>c.id),[A,B,C]=cs;
+    assert.throws(()=>w.api.buildReport(),/Estime el modelo/);
+    const res={engine:"PLS-PM local (Python)",version:"1.2.0",R:"No es una ejecución de SEMinR; validación cruzada requerida",
+      paths:[{from:A,to:B,beta:.56,t:6.1,evidencia:"Efecto distinto de cero"},{from:B,to:C,beta:.42,t:5,evidencia:"Efecto distinto de cero"},{from:A,to:C,beta:.05,t:.6,evidencia:"No concluyente"}],
+      r2:[{construct:B,R2:.32},{construct:C,R2:.36}],
+      loadings:w.api.state.constructs.flatMap(c=>c.items.map((i,k)=>({construct:c.id,indicator:"I"+i,loading:k?0.9:0.55}))),
+      reliability:cs.map(c=>({construct:c,alpha:.87,rhoC:.92,AVE:.79})),
+      HTMT:cs.map(a=>({construct:a,...Object.fromEntries(cs.map(b=>[b,a===b?1:.64]))}))};
+    w.api.state.result={contract:{...w.api.state.constructs.length?{source:"demo.csv",sha256:"abc",n:240,missing:"reject",seed:731,bootstrap:0}:{}},engine:"local",data:{n:240,initial:240,excluded:0},results:res};
+    w.api.state.extras={predict:{result:{folds:10,metrics:[{indicator:"I3",PLS_RMSE:1.07,LM_RMSE:1.08,Q2_predict:.2}],insample:[],constructs:[{construct:B,indicadores:1,PLS_mejor_que_LM:1,valoracion:"Poder predictivo alto"}],lectura:["PLS supera al LM."]},options:{folds:10,repetitions:1}}};
+    const md=w.api.buildReport();
+    for(const re of [/^# Informe de resultados PLS-SEM/m,/## 1\. Métodos/,/### 1\.3 Estimación/,/## 2\. Diagrama estructural/,/```mermaid/,/data:image\/svg\+xml;base64,/,
+      /\*\*Tabla 1\.\*\* Especificación del modelo de medida/,/\| Constructo \|/,/motor local de mediaPLS|no es una ejecución de SEMinR/,/PLSpredict \(Shmueli et al\., 2019\)/,/\*\*\[COMPLETAR/,/## Referencias/,/Henseler, J\., Ringle, C\. M\., y Sarstedt, M\. \(2015\)/])
+      assert.match(md,re,String(re));
+    assert.match(md,/No se ejecutó bootstrap/);
+    assert.match(md,/✓/);assert.match(md,/✕/);                      // marcas de umbral en las tablas (cargas 0,55)
+    assert.doesNotMatch(md,/Ringle y Sarstedt, 2016|ipma\)/);   // solo se citan los análisis ejecutados: IPMA no se ejecutó
+    const svg=w.api.structuralSvg(res);
+    assert.match(svg,/β = 0,56 \*/);assert.match(svg,/β = 0,05(?! \*)/);assert.match(svg,/R² = 0,32/);assert.match(svg,/xmlns=/);
+    assert.match(w.api.svgLoadings(res),/0,550/);assert.match(w.api.svgHtmt(res),/0,64/);
+    assert.match(w.api.mermaidModel(res),/flowchart LR[\s\S]*-->/);
+    // matrices de SEMinR (cargas y HTMT en formato ancho)
+    const rr={...res,loadings:w.api.state.constructs.flatMap(c=>c.items.map(i=>({Termino:"I"+i,...Object.fromEntries(cs.map(k=>[k,k===c.id?.88:0]))}))),HTMT:cs.map(a=>({Termino:a,...Object.fromEntries(cs.map(b=>[b,a===b?1:.7]))}))};
+    assert.match(w.api.svgLoadings(rr),/0,880/);assert.match(w.api.svgHtmt(rr),/0,70/);
+    // las figuras de la página usan el mismo código y quedan registradas para descargar
+    w.api.state.figs={};assert.match(w.api.resultFigures(res),/data-fig="diagrama-estructural"/);assert.ok(Object.keys(w.api.state.figs).length>=3);
+    assert.match(w.api.svgPredict(w.api.state.extras.predict.result),/PLSpredict/);
+    assert.equal(w.api.svgMicom({micom:[]}),"");assert.equal(w.api.svgSegments({}),"");
+    w.api.state.result=null;w.api.state.extras={};
+  }
   assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");
   // NCA: veredicto y cuellos de botella solo para condiciones respaldadas
   w.api.state.nca=null;

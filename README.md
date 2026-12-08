@@ -68,6 +68,15 @@ CVPAT, efectos indirectos específicos con IC bootstrap, mediación moderada,
 FIMIX-PLS y MICOM local. Todas las tablas marcan con ✓ ▲ ✕ los valores que
 cumplen o incumplen los umbrales habituales e incluyen un bloque «En palabras
 sencillas». Detalles, límites y pendientes en [docs/auditoria.md](docs/auditoria.md).
+
+**Figuras e informe.** Con la estimación terminada, la aplicación dibuja con los
+resultados calculados (nunca con datos de ejemplo) el diagrama estructural con β y R²,
+las cargas, el HTMT y, según los análisis ejecutados, PLSpredict, MICOM, FIMIX e IPMA;
+cada figura se descarga como SVG. El botón **Descargar informe (.md)** genera un borrador
+con sección de métodos, diagrama estructural, todas las tablas (con ✓ ▲ ✕), figuras
+incrustadas (SVG en base64), análisis adicionales, NCA, limitaciones y referencias.
+Los pasajes **[COMPLETAR]** (procedencia de los datos, justificación teórica, tamaño
+muestral) los debe redactar la persona autora; el informe nunca los inventa.
 Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
 y [NCA](https://cran.r-project.org/package=NCA).
 
