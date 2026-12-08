@@ -112,22 +112,55 @@ for(const id of ["ceiling","perms","necessity","confirmed"])$(id).onchange=inval
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
 function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,bootstrap:+$("boot").value,constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator:"PLS composites Mode A / Mode B",alpha:.05};}
-function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups};}
+function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length};}
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
 function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.constructs.map(c=>'composite("'+c.id+'", c('+c.items.map(i=>'"I'+i+'"').join(",")+'), weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
- code+='out <- list(version=as.character(packageVersion("seminr")), R=R.version.string, paths=as_table(s$paths), loadings=as_table(s$loadings), reliability=as_table(subrows(s$reliability,ref)), HTMT=as_table(ht), weights=as_table(s$weights), inner_VIF=paste(capture.output(print(s$vif_antecedents)),collapse="\\n"), f2=as_table(s$fSquare), total=as_table(s$total_effects))\n';
- code+='fv <- list()\n'+cfg.constructs.filter(c=>c.type==="F").map(c=>'fv[["'+c.id+'"]] <- sapply('+vec(c.items.map(i=>"I"+i))+', function(k) { others <- setdiff('+vec(c.items.map(i=>"I"+i))+', k); 1/(1-summary(lm(reformulate(others,k),data=analysis_data))$r.squared) })').join("\n")+'\nout$formative_VIF <- fv\n';
+ code+='out <- list(version=as.character(packageVersion("seminr")), R=R.version.string, paths=as_table(s$paths), loadings=as_table(s$loadings), reliability=as_table(subrows(s$reliability,ref)), HTMT=as_table(ht), weights=as_table(s$weights), f2=as_table(s$fSquare), total=as_table(s$total_effects))\n';
+ code+='fv <- list()\n'+cfg.constructs.filter(c=>c.type==="F").map(c=>'fv[["'+c.id+'"]] <- sapply('+vec(c.items.map(i=>"I"+i))+', function(k) { others <- setdiff('+vec(c.items.map(i=>"I"+i))+', k); 1/(1-summary(lm(reformulate(others,k),data=analysis_data))$r.squared) })').join("\n")+'\n';
  code+=`out$total_indirect <- as_table(s$total_indirect_effects)
+vif_table <- function(blocks, block_key, value_key) {
+  if (!length(blocks)) return(NULL)
+  do.call(rbind, lapply(names(blocks), function(block) {
+    values <- blocks[[block]]
+    ids <- if (is.matrix(values) || is.data.frame(values)) {
+      if (nrow(values)==1L) colnames(values) else rownames(values)
+    } else names(values)
+    if (!length(ids)) return(NULL)
+    numbers <- suppressWarnings(as.numeric(unlist(values,use.names=FALSE)))
+    result <- data.frame(block=block, item=ids, VIF=numbers,
+      estado=ifelse(is.infinite(numbers),"Colinealidad perfecta",NA_character_))
+    names(result)[1:2] <- c(block_key,value_key)
+    result
+  }))
+}
+out$inner_VIF <- vif_table(s$vif_antecedents,"outcome","predictor")
+out$formative_VIF <- vif_table(fv,"construct","indicator")
 out$cross_loadings <- as_table(s$validity$cross_loadings)
 out$fornell_larcker <- if (length(ref) > 1 && !is.null(s$validity$fl_criteria)) {
   fl <- s$validity$fl_criteria
   as_table(fl[intersect(rownames(fl),ref),intersect(colnames(fl),ref),drop=FALSE])
 } else NULL
-out$information_criteria <- if (is.null(s$it_criteria)) NULL else paste(capture.output(print(s$it_criteria)),collapse="\\n")
-out$descriptives <- if (is.null(s$descriptives)) NULL else paste(capture.output(print(s$descriptives)),collapse="\\n")
-out$missing_data <- if (is.null(s$missing_data)) NULL else paste(capture.output(print(s$missing_data)),collapse="\\n")
+report_tables <- function(x, title=NULL) {
+  if (is.null(x)||!length(x)) return(list())
+  if (is.matrix(x)||is.data.frame(x)) return(list(list(section=title, rows=as_table(x))))
+  if (is.list(x) && any(vapply(x,function(y) is.list(y)||!is.null(dim(y)),logical(1)))) {
+    keys <- names(x)
+    if(is.null(keys)) keys <- as.character(seq_along(x))
+    return(unlist(lapply(seq_along(x),function(i) report_tables(x[[i]],keys[i])),recursive=FALSE))
+  }
+  values <- unlist(x)
+  keys <- names(values)
+  if(is.null(keys)) keys <- as.character(seq_along(values))
+  list(list(section=title,rows=data.frame(metric=keys,value=unname(values))))
+}
+out$information_criteria <- report_tables(s$it_criteria)
+out$item_descriptives <- as_table(s$descriptives$statistics$items)
+out$construct_descriptives <- as_table(s$descriptives$statistics$constructs)
+out$item_correlations <- as_table(s$descriptives$correlations$items)
+out$construct_correlations <- as_table(s$descriptives$correlations$constructs)
+out$missing_data <- s$missing_data$summary
 out$iterations <- s$iterations
 out$native_summary_fields <- names(s)
 out$scores <- s$composite_scores
@@ -145,7 +178,50 @@ if(length(r2_row)==1) out$r2 <- data.frame(construct=colnames(path_matrix),R2=as
  code+='out_json <- toJSON(out, dataframe="rows", auto_unbox=TRUE, digits=12, na="null")\nwriteLines(out_json,"results.json")\n';return {code,prep};}
 async function getR(packages){if(!runtime){status("Descargando R para el navegador… Puede tardar en el primer uso.");const {WebR,ChannelType}=await import("https://webr.r-wasm.org/v0.5.4/webr.mjs");const w=new WebR({channelType:ChannelType.PostMessage});await w.init();runtime=w;}status("Comprobando paquetes R: "+packages.join(", "));for(const p of packages){if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'))){await runtime.installPackages([p]);if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)')))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");}}return runtime;}
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
-function output(title,v,note){if(v==null||v==="NULL"||Array.isArray(v)&&!v.length)return "";let content=Array.isArray(v)&&v.every(r=>typeof r==="object"&&!Array.isArray(r))?table(Object.keys(v[0]).map(pretty),v.map(r=>Object.values(r).map(pretty))):'<pre>'+esc(pretty(typeof v==="object"?JSON.stringify(v,null,2):v))+'</pre>';return '<details open><summary>'+esc(title)+'</summary><p class="hint">'+esc(note)+'</p>'+content+'</details>';}
+const resultLabels={
+  Termino:"Término", construct:"Constructo", indicator:"Indicador", variable:"Variable",
+  path:"Trayectoria", from:"Origen", to:"Destino", outcome:"Resultado", predictor:"Predictor",
+  condition:"Condición", metric:"Estadístico", value:"Valor", estado:"Nota",
+  "No.":"N.º", Missing:"Ausentes", Mean:"Media", Median:"Mediana", Min:"Mínimo",
+  Max:"Máximo", "Std.Dev.":"Desv. típica", Kurtosis:"Curtosis", Skewness:"Asimetría",
+  beta:"β", R2:"R²", loading:"Carga", weight:"Peso", p_value:"Valor p",
+  missing_count:"Ausentes", missing_percent:"Ausentes (%)",
+  nboot:"Válidas", nboot_requested:"Solicitadas", nboot_dropped:"Descartadas",
+  moderator:"Moderador (DE)", slope:"Pendiente", lower:"Límite inferior", upper:"Límite superior",
+  p_holm:"p ajustada (Holm)", beta_a:"β grupo A", beta_b:"β grupo B", delta:"Δβ (A − B)",
+  correlation:"Correlación", p_compositional:"p composición", p_mean:"p medias", p_variance:"p varianzas",
+  outcome_level_pct:"Nivel objetivo (%)", required_condition_pct:"Mínimo requerido (%)",
+  required_condition_actual:"Mínimo requerido (puntuación)", pct_cases_below:"Casos por debajo (%)",
+  n_cases_below:"Casos por debajo", effect_size_label:"Magnitud", ceiling_zone:"Área de techo",
+  ceiling_technique:"Línea de techo", scope:"Alcance", scope_area:"Área del alcance",
+  permutations:"Permutaciones", n_peers:"Puntos de techo", technique:"Técnica"
+};
+const resultNumber=new Intl.NumberFormat("es-ES",{minimumFractionDigits:3,maximumFractionDigits:3,useGrouping:false});
+const countColumns=new Set(["No.","Missing","missing_count","n_peers","permutations","n_cases_below"]);
+const resultLabel=key=>Object.hasOwn(resultLabels,key)?resultLabels[key]:pretty(key);
+function resultCell(value,key) {
+  if(typeof value==="number"&&Number.isFinite(value)) {
+    if(countColumns.has(key))return String(value);
+    if(value!==0&&Math.abs(value)<.001)return value.toExponential(2).replace(".",",");
+    return resultNumber.format(Object.is(value,-0)?0:value);
+  }
+  return pretty(value);
+}
+function output(title,value,note,{open=false}={}) {
+  const rows=Array.isArray(value)?value.filter(row=>row&&typeof row==="object"&&!Array.isArray(row)):
+    value&&typeof value==="object"?Object.entries(value)
+      .filter(([,v])=>v===null||typeof v!=="object").map(([metric,v])=>({metric:resultLabel(metric),value:v})):[];
+  if(!rows.length)return "";
+  const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))]
+    .filter(key=>key!=="estado"||rows.some(row=>row[key]));
+  const heads=columns.map(key=>'<th scope="col">'+esc(resultLabel(key))+'</th>').join("");
+  const body=rows.map(row=>'<tr>'+columns.map(key=>
+    '<td'+(typeof row[key]==="number"?' class="result-number"':'')+'>'+esc(resultCell(row[key],key))+'</td>'
+  ).join("")+'</tr>').join("");
+  return '<details class="result-section"'+(open?' open':'')+'><summary>'+esc(title)+'</summary>'+
+    '<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
+    esc(title)+'"><table class="res"><thead><tr>'+heads+'</tr></thead><tbody>'+body+'</tbody></table></div></details>';
+}
 function resultCard(kicker, value, caption) {
   return '<article class="headline"><div class="kick">'+esc(kicker)+'</div><div class="big">'+esc(value)+'</div><p>'+esc(caption)+'</p></article>';
 }
@@ -221,17 +297,17 @@ function renderNca(result) {
   $("nca-results").innerHTML='<div class="result-headlines">'+cards.join("")+'</div>'+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
     esc(result.ceiling.toUpperCase().replace("_","-"))+' · alcance empírico · '+result.permutations+' permutaciones solicitadas.</p></div>'+
-    ncaFigures(result)+output("Efectos de necesidad",result.effects,"Tamaño del efecto y prueba de permutación.")+
+    ncaFigures(result)+output("Efectos de necesidad",result.effects,"Tamaño del efecto y prueba de permutación.",{open:true})+
     Object.entries(result.bottlenecks||{}).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
       "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al rango observado.")).join("")+
-    output("Salida original del paquete NCA",result.raw,"Incluye el resumen, los cuellos de botella y los resultados de la prueba disponibles en R.");
+    output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
 function renderResults(r, prep) {
   $("results").innerHTML=resultCards(r,prep)+
     '<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+'</h3>'+
     '<p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p></div>'+
-    output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra.")+
-    output("R²",r.r2,"Variación explicada en la muestra.")+
+    output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra.",{open:true})+
+    output("R²",r.r2,"Variación explicada en la muestra.",{open:true})+
     output("Cargas externas",r.loadings,"Cargas de los indicadores sobre sus constructos.")+
     output("Fiabilidad y AVE · reflectivos",r.reliability,"Diagnósticos de los bloques reflectivos de varios indicadores.")+
     output("HTMT · reflectivos",r.HTMT,"Estimaciones puntuales.")+
@@ -239,7 +315,7 @@ function renderResults(r, prep) {
     output("Cargas cruzadas",r.cross_loadings,"Cargas de los indicadores respecto a los constructos del modelo.")+
     output("Pesos externos",r.weights,"Pesos de los indicadores estimados por el motor seleccionado.")+
     output("VIF formativo",r.formative_VIF,"Revise la colinealidad de los indicadores formativos.")+
-    output("VIF estructural",r.inner_VIF,"Colinealidad entre predictores.")+
+    output("VIF estructural",r.inner_VIF,"Colinealidad entre predictores. Un guion indica que el motor no informó un VIF.")+
     output("Tamaños del efecto f²",r.f2,"Interprete la magnitud en contexto y consulte el motor utilizado.")+
     output("Efectos totales",r.total,"Incluyen las vías indirectas del modelo.")+
     output("Efectos indirectos totales",r.total_indirect,"Suma de vías indirectas por par de constructos.")+
@@ -251,9 +327,14 @@ function renderResults(r, prep) {
     output("Bootstrap de efectos totales",r.boot_total,"Intervalos para efectos totales.")+
     output("Bootstrap de efectos indirectos totales",r.boot_indirect,"Intervalos para efectos indirectos totales.")+
     output("Remuestras",r.boot_metadata,"Recuento informado por SEMinR.")+
-    output("Criterios de información",r.information_criteria,"Salida de SEMinR.")+
-    output("Descriptivos",r.descriptives,"Salida de SEMinR.")+
-    output("Valores ausentes",r.missing_data,"Diagnóstico del paquete sobre los datos entregados al motor.");
+    (r.information_criteria||[]).map(block=>output("Criterios de información"+(block.section?" · "+pretty(block.section):""),
+      block.rows,"Criterios calculados por SEMinR.")).join("")+
+    output("Descriptivos de indicadores",r.item_descriptives,"Estadísticos sobre los casos analizados.")+
+    output("Descriptivos de constructos",r.construct_descriptives,"Estadísticos de las puntuaciones de los constructos.")+
+    output("Correlaciones entre indicadores",r.item_correlations,"Matriz de correlaciones de los indicadores.")+
+    output("Correlaciones entre constructos",r.construct_correlations,"Matriz de correlaciones de las puntuaciones de los constructos.")+
+    output("Valores ausentes",prep.missingByItem,"Datos de entrada antes de excluir casos · "+
+      (prep.initial??prep.n)+" iniciales · "+prep.missing+" excluidos · sin imputación.");
 }
 function setBusy(on){busy=on;document.querySelectorAll("button,input,select,textarea").forEach(e=>{if(on){e.dataset.wasDisabled=String(e.disabled);e.disabled=true;}else if(e.dataset.wasDisabled!==undefined){e.disabled=e.dataset.wasDisabled==="true";delete e.dataset.wasDisabled;}});document.querySelectorAll("details.ssel").forEach(d=>{d.open=false;d.classList.toggle("dis",on||!!d._sel?.disabled);});}
 let pyWorker,pyRequest=0;
@@ -284,7 +365,8 @@ $("run").onclick=guard(async()=>{
    status("Estimando el modelo en R…");await r.evalRVoid(code);
    result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("results.json")));result.engine="SEMinR";
   }
-  state.result={contract:{...cfg,engine:result.engine},engine,data:{n:prep.n,excluded:prep.missing},results:result};
+  state.result={contract:{...cfg,engine:result.engine},engine,
+    data:{n:prep.n,initial:prep.initial,excluded:prep.missing,missingByItem:prep.missingByItem},results:result};
   renderResults(result,prep);audit();status("Estimación completada · "+result.engine+". Revise las tablas antes de NCA.");
  }finally{setBusy(false);$("export").disabled=!state.result;}
 });
@@ -319,6 +401,15 @@ effect <- function(condition, metric) {
 effects <- do.call(rbind, lapply(conditions, function(condition)
   data.frame(condition=condition, outcome=target, d=effect(condition,"Effect size"),
     p_value=effect(condition,"p-value"))))
+diagnostics <- do.call(rbind,lapply(conditions,function(condition) {
+  entry <- res_nca$summaries[[condition]]
+  params <- entry$params
+  metrics <- setdiff(rownames(params),c("Effect size","p-value"))
+  metrics <- metrics[nzchar(trimws(metrics))]
+  values <- vapply(metrics,function(metric) effect(condition,metric),numeric(1))
+  keep <- is.finite(values)
+  data.frame(condition=rep(condition,sum(keep)),metric=metrics[keep],value=unname(values[keep]))
+}))
 bottlenecks <- setNames(lapply(conditions,function(condition) {
   if(is.null(native_table) || !condition %in% colnames(native_table)) return(NULL)
   values <- as.character(native_table[,condition])
@@ -336,7 +427,7 @@ plots <- setNames(lapply(conditions,function(condition) {
   } else ceiling_line <- matrix(numeric(),ncol=2)
   list(points=cbind(as.numeric(p$x),as.numeric(p$y)),ceiling=ceiling_line,scope=p$scope.theo)
 }),conditions)
-writeLines(toJSON(list(version=as.character(packageVersion("NCA")), raw=raw, effects=effects,
+writeLines(toJSON(list(version=as.character(packageVersion("NCA")), raw=raw, effects=effects, diagnostics=diagnostics,
   bottlenecks=bottlenecks, plots=plots, native_fields=names(res_nca)),
   dataframe="rows", matrix="rowmajor", auto_unbox=TRUE, digits=12, na="null", null="null"),"nca.json")
 `;
@@ -365,6 +456,13 @@ $("run-nca").onclick=guard(async()=>{
       state.nca={...result,...common,engine:"Paquete NCA (R)",script};
     }
     renderNca(state.nca);
+    if(state.nca.raw) {
+      const original=document.createElement("button");
+      original.className="btn";
+      original.textContent="Descargar informe original de R";
+      original.onclick=()=>download("mediaPLS-NCA-informe-R.txt",state.nca.raw);
+      $("nca-results").append(original);
+    }
     if(state.nca.script) {
       const button=document.createElement("button");
       button.className="btn";
