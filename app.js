@@ -302,8 +302,12 @@ method <- ${rstr(ceiling)}
 scores <- as.data.frame(fit$construct_scores)
 res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,
   bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=${perms})
-raw <- paste(capture.output(NCA::nca_output(res_nca, plots=FALSE, summaries=TRUE,
-  bottlenecks=TRUE, test=TRUE)), collapse="\\n")
+raw <- paste(capture.output(withCallingHandlers(
+  NCA::nca_output(res_nca, plots=FALSE, summaries=TRUE, bottlenecks=TRUE, test=TRUE),
+  message=function(msg) {
+    cat(conditionMessage(msg),sep="")
+    invokeRestart("muffleMessage")
+  })), collapse="\\n")
 native_table <- res_nca$bottlenecks[[method]]
 numeric_value <- function(v) suppressWarnings(as.numeric(as.character(v)))
 effect <- function(condition, metric) {
