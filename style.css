@@ -230,3 +230,6 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 *::-webkit-scrollbar-thumb{background:rgba(26,26,26,.3);border-radius:3px}
 *::-webkit-scrollbar-thumb:hover{background:var(--accent)}
 .pls-cases .case p.src b{font:700 11px 'Inter',sans-serif}
+
+.engine-note{color:#111;font-weight:600}
+.engine-note.warn{color:#C8102E}

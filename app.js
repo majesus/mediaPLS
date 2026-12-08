@@ -20,6 +20,7 @@ function adjacentStage(direction){
   return stages[currentStage+(direction==="previous"?-1:1)];
 }
 function tab(id){
+  if(id==="estimate")engineNote();
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
   stages.forEach((button,index)=>{
@@ -50,7 +51,7 @@ pipelineButtons.forEach(button=>button.onclick=()=>{
   if(!target||busy)return;
   openStage(target,true);
 });
-function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};reportState();$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
+function invalidate(){engineNote();clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};reportState();$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
 function reportState(){
   const on=!!state.result,ex=Object.keys(state.extras||{}).length;
   document.querySelectorAll(".rep-md,.rep-qmd").forEach(b=>{b.disabled=!on;});
@@ -166,7 +167,14 @@ $("outcome").onchange=()=>{conditions();invalidateNCA();};
 function invalidateNCA(){state.nca=null;reportState();$("nca-results").innerHTML="";audit();}
 for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(id).onchange=invalidateNCA;
 $("conditions").onchange=invalidateNCA;
-for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
+for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
+/* Indica, con el modelo actual, qué programa se usará y por qué. */
+function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value;
+  const why=hasF&&plsc?"hay constructos formativos (Modo B) y ha elegido PLSc":hasF?"hay constructos formativos (Modo B)":plsc?"ha elegido el estimador PLSc":"todos los constructos son reflectivos (Modo A) y el estimador es PLS-SEM clásico";
+  let t;if(req==="auto")t=(hasF||plsc)?"Con su modelo actual se usará <b>SEMinR (R)</b>, porque "+why+".":"Con su modelo actual se usará el <b>motor local (Python)</b>, porque "+why+".";
+  else if(req==="python")t=(hasF||plsc)?"<b>No aplicable:</b> el motor local no admite este modelo porque "+why+". Elija Automático o SEMinR.":"Se usará el <b>motor local (Python)</b>.";
+  else t="Se usará <b>SEMinR (R)</b>; la primera carga puede tardar unos segundos.";
+  el.innerHTML=t;el.classList.toggle("warn",req==="python"&&(hasF||plsc));}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
 function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
   return Number.isFinite(v)?Math.min(100000,Math.max(100,v)):1000;}
