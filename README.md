@@ -33,6 +33,9 @@ requieren WebR/los paquetes R o R de escritorio; no se simulan.
 - NCA utiliza los scores del mismo modelo PLS; requiere confirmación
   explícita de la revisión de medida. En WebR se usa el paquete R NCA
   (CE-FDH o CR-FDH); en el motor local, CE-FDH bivariante con permutaciones.
+  CR-FDH se puede ejecutar sobre las puntuaciones del motor local sin
+  volver a estimar el modelo. Si WebR falla, se pueden descargar las
+  puntuaciones y el script para ejecutar el análisis en R de escritorio.
 - El bootstrap local exige al menos 100 remuestras utilizables y el 90 % de las solicitadas. Informa los descartes y conserva las estimaciones puntuales si no alcanza ese mínimo. Los ajustes locales con colinealidad perfecta se detienen antes de presentar coeficientes estructurales.
 - Las cifras se exportan con versiones, especificación, semilla y tamaño
   muestral. No se generan conclusiones causales ni certificados de calidad.

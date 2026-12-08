@@ -30,6 +30,19 @@ nca_comparison$d_R <- vapply(nca_comparison$condition,function(condition) {
   as.numeric(NCA::nca_extract(same_scores, x=condition,ceiling="ce_fdh",param="Effect size"))
 },numeric(1))
 print(transform(nca_comparison,difference=d_R-d_local))
+# Compare the script run by WebR on scores exported by the Python fit with NCA itself.
+local_scores <- as.data.frame(reference$scores)[c("C1","C2","C3")]
+write.csv(local_scores, "mediaPLS-NCA-puntuaciones.csv", row.names=FALSE)
+source("demo_nca_cr_scores.R")
+exported <- jsonlite::fromJSON("nca.json")$effects
+set.seed(20260712)
+native <- NCA::nca_analysis(read.csv("mediaPLS-NCA-puntuaciones.csv",check.names=FALSE), c("C1","C2"), "C3", ceilings="cr_fdh",
+    bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=100)
+for (condition in c("C1","C2")) {
+  row <- exported[exported$condition==condition,]
+  stopifnot(isTRUE(all.equal(row$d,NCA::nca_extract(native, condition, "cr_fdh", "Effect size"))),
+            isTRUE(all.equal(row$p_value,NCA::nca_extract(native, condition, "cr_fdh", "p-value"))))
+}
 source("demo_boot.R")
 stopifnot(!is.null(out$boot_paths), !is.null(out$boot_total), !is.null(out$boot_indirect),
           !is.null(out$boot_htmt), nrow(out$boot_htmt)>0)

@@ -290,5 +290,46 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.match(ncaHtml,/pequeño/);
   assert.match(ncaHtml,/Faltan por responder las tres preguntas/);
   assert.match(w.api.registryCsv({pls:{r2:[{construct:"C3",R2:.5}]}}),/"R00001","pls","r2 · [^"]*","R2","0.5","0,500"/);
+  // CR-FDH must use the already fitted local scores, even when SEMinR is unavailable.
+  w.TextEncoder=TextEncoder;
+  w.TextDecoder=TextDecoder;
+  w.api.tab("nca");
+  control("outcome").value="C3";
+  control("outcome").onchange();
+  control("conditions").querySelector('[value="C1"]').checked=true;
+  control("conditions").querySelector('[value="C2"]').checked=true;
+  control("ceiling").value="cr_fdh";
+  control("confirmed").checked=true;
+  const localFit={engine:"python",results:{scores:{C1:[.125,-.125],C2:[-.25,.25],C3:[.5,-.5]}}};
+  w.api.state.result=localFit;
+  const checkedPackages=[],writes=[],scripts=[];
+  w.api.setRuntime({
+    evalRBoolean(code){checkedPackages.push(code);return true;},
+    evalRVoid(code){scripts.push(code);},
+    FS:{
+      writeFile(file,data){writes.push([file,new TextDecoder().decode(data)]);},
+      readFile(){return new TextEncoder().encode(JSON.stringify({
+        version:"5.1.0",effects:[{condition:"C1",d:.25,p_value:.01}],
+        plots:{C1:samplePlot}
+      }));}
+    }
+  });
+  await control("run-nca").onclick();
+  assert.equal(w.api.state.result,localFit);
+  assert.equal(w.api.state.nca.ceiling,"cr_fdh");
+  assert.match(control("nca-status").textContent,/NCA completado/);
+  assert.equal(checkedPackages.length,2);
+  assert.ok(checkedPackages.every(code=>!/seminr/.test(code)));
+  assert.deepEqual(writes,[["mediaPLS-NCA-puntuaciones.csv",'"C1","C2","C3"\n"0.125","-0.25","0.5"\n"-0.125","0.25","-0.5"']]);
+  assert.match(scripts[0],/method <- "cr_fdh"/);
+  assert.match(scripts[0],/read.csv/);
+  fs.writeFileSync(dir+"/demo_nca_cr_scores.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712,true));
+
+  w.api.state.nca=null;
+  w.api.setRuntime({evalRBoolean(){return false;},installPackages(){throw Error("Paquete no disponible");}});
+  await control("run-nca").onclick();
+  assert.match(control("nca-status").textContent,/Paquete no disponible/);
+  assert.match(control("nca-results").textContent,/Descargar puntuaciones para R.*Descargar script NCA/);
+  assert.equal(w.api.state.nca,null);
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

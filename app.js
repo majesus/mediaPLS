@@ -671,14 +671,22 @@ $("export").onclick=()=>download(RESULTS_FILE,JSON.stringify({...state.result,nc
   extras:state.extras,advanced:state.advanced},null,2),"application/json");
 $("contract").onclick=()=>download("mediaPLS-modelo.json",JSON.stringify(contract(),null,2),"application/json");
 function audit(){$("audit-result").innerHTML=table(["Elemento","Estado"],[["Archivo",state.name||"No cargado"],["SHA-256",state.hash||"—"],["N inicial",state.rows.length],["Constructos",state.constructs.length],["Trayectorias",state.paths.length],["Especificación de medida",state.constructs.length&&state.constructs.every(c=>c.items.length)?"Indicadores asignados":"Pendiente"],["Estimación",state.result?"Disponible":"Pendiente"],["NCA",state.nca?"Disponible":"Pendiente"],["Validación de publicación","Revisión independiente requerida"]]);}
-function makeNcaR(conditions, outcome, ceiling, perms, seed) {
+const NCA_SCORES_FILE="mediaPLS-NCA-puntuaciones.csv";
+function ncaScoresCsv(scores, columns) {
+  const values=columns.map(id=>scores?.[id]);
+  const n=values[0]?.length;
+  if(!n||values.some(col=>!Array.isArray(col)||col.length!==n||col.some(x=>!Number.isFinite(x))))
+    throw Error("Faltan puntuaciones válidas del modelo estimado para calcular NCA.");
+  return csv(columns,values[0].map((_,row)=>values.map(col=>col[row])));
+}
+function makeNcaR(conditions, outcome, ceiling, perms, seed, fromCsv=false) {
   return `library(NCA)
 library(jsonlite)
 set.seed(${seed})
 conditions <- c(${conditions.map(rstr).join(",")})
 target <- ${rstr(outcome)}
 method <- ${rstr(ceiling)}
-scores <- as.data.frame(fit$construct_scores)
+scores <- ${fromCsv ? "read.csv("+rstr(NCA_SCORES_FILE)+", check.names=FALSE)" : "as.data.frame(fit$construct_scores)"}
 res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,
   bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=${perms})
 raw <- paste(capture.output(withCallingHandlers(
@@ -729,6 +737,18 @@ writeLines(toJSON(list(version=as.character(packageVersion("NCA")), raw=raw, eff
   dataframe="rows", matrix="rowmajor", auto_unbox=TRUE, digits=12, na="null", null="null"),"nca.json")
 `;
 }
+function appendNcaDownloads(script, scoresCsv) {
+  const add=(caption,filename,content,type)=>{
+    const button=document.createElement("button");
+    button.className="btn";
+    button.textContent=caption;
+    button.onclick=()=>download(filename,content,type);
+    $("nca-results").append(button);
+  };
+  if(scoresCsv)add("Descargar puntuaciones para R",NCA_SCORES_FILE,scoresCsv,"text/csv");
+  const help=scoresCsv?"# Ejecutar junto a "+NCA_SCORES_FILE+"\n":"# Ejecutar después del script de estimación\n";
+  add("Descargar script NCA","mediaPLS-NCA.R",help+script);
+}
 $("run-nca").onclick=guard(async()=>{
   if(!state.result)throw Error("Estime primero el modelo final.");
   if(!$("confirmed").checked)throw Error("Confirme la revisión del modelo de medida.");
@@ -737,16 +757,20 @@ $("run-nca").onclick=guard(async()=>{
   const ceiling=$("ceiling").value, perms=+$("perms").value, seed=+$("seed").value;
   const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
   const local=state.result.engine==="python";
-  if(local&&ceiling!=="ce_fdh")throw Error("CR-FDH requiere NCA en R. Estime el modelo con SEMinR o seleccione CE-FDH.");
+  const usePython=local&&ceiling==="ce_fdh";
+  const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local);
+  const scoresCsv=local&&!usePython?ncaScoresCsv(state.result.results.scores,[...conditions,outcome]):null;
   const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));
   try {
-    if(local) {
+    if(usePython) {
       const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
       state.nca={...result,...common,engine:"NCA local (Python)"};
     } else {
-      const script=makeNcaR(conditions,outcome,ceiling,perms,seed);
-      const r=await getR(["seminr","NCA","jsonlite"],job);
-      if(fittedRuntime!==r){
+      const r=await getR(local?["NCA","jsonlite"]:["seminr","NCA","jsonlite"],job);
+      if(scoresCsv){
+        job.stage("Preparando las puntuaciones del modelo estimado");
+        await job.wait(r.FS.writeFile(NCA_SCORES_FILE,new TextEncoder().encode(scoresCsv)));
+      } else if(fittedRuntime!==r){
         const {prep,fitCode}=makeR();
         job.stage("Recuperando el ajuste PLS-SEM");
         await job.wait(r.FS.writeFile("analysis_data.csv",new TextEncoder().encode(prep.data)));
@@ -754,7 +778,7 @@ $("run-nca").onclick=guard(async()=>{
         fittedRuntime=r;
       }
       job.stage("Calculando NCA en R");
-      await job.wait(r.evalRVoid(script));
+      await job.wait(r.evalRVoid('Sys.setenv("max.cores"="1")\n'+script));
       const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("nca.json"))));
       state.nca={...result,...common,engine:"Paquete NCA (R)",script};
     }
@@ -766,15 +790,18 @@ $("run-nca").onclick=guard(async()=>{
       original.onclick=()=>download("mediaPLS-NCA-informe-R.txt",state.nca.raw);
       $("nca-results").append(original);
     }
-    if(state.nca.script) {
-      const button=document.createElement("button");
-      button.className="btn";
-      button.textContent="Descargar script NCA";
-      button.onclick=()=>download("mediaPLS-NCA.R","# Ejecutar después del script de estimación\n"+state.nca.script);
-      $("nca-results").append(button);
-    }
+    if(script)appendNcaDownloads(script,scoresCsv);
     audit();
     status("NCA completado.");
+  } catch(error) {
+    if(scoresCsv){
+      const backup=document.createElement("div");
+      backup.className="hint";
+      backup.textContent="Puede ejecutar CR-FDH en R de escritorio con estas mismas puntuaciones.";
+      $("nca-results").replaceChildren(backup);
+      appendNcaDownloads(script,scoresCsv);
+    }
+    throw error;
   } finally {endCalculation(job);}
 });
 function selectAdvanced(id, options, fallback="") {
