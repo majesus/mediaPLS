@@ -1,0 +1,87 @@
+# Analyses run on their own data/model objects, independently of estimation and NCA.
+mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed) {
+  term <- paste(x, w, sep="*")
+  model <- seminr::estimate_pls(data, measurement_model=mm, structural_model=sm)
+  ids <- c(x, w, term)
+  beta <- model$path_coef[ids, y]
+  if (!all(is.finite(beta))) stop("Coeficientes de moderación no estimables.")
+  set.seed(seed)
+  boot <- seminr::bootstrap_model(model, nboot=reps, cores=1, seed=seed)
+  estimates <- summary(boot, alpha=.05)$bootstrapped_paths
+  # Match SEMinR's slope_analysis convention for the standardized two-stage terms.
+  levels <- c(-1, 0, 1)
+  slopes <- data.frame(moderator=levels, slope=unname(beta[x]+beta[term]*levels))
+  lines <- do.call(rbind, lapply(levels, function(m) {
+    px <- c(-1, 0, 1)
+    data.frame(moderator=m, x=px, y=unname(beta[w]*m+(beta[x]+beta[term]*m)*px))
+  }))
+  draws <- boot$boot_paths
+  usable <- 0L
+  interaction_ci <- c(NA_real_,NA_real_)
+  if (length(dim(draws))==3 && term %in% dimnames(draws)[[1]] && y %in% dimnames(draws)[[2]]) {
+    product <- draws[term,y,]
+    keep <- is.finite(product) & is.finite(draws[x,y,])
+    usable <- sum(keep)
+    if (usable>=ceiling(.9*reps)) {
+      interaction_ci <- unname(quantile(product[keep],c(.025,.975)))
+      intervals <- vapply(levels,function(m)
+        quantile(draws[x,y,keep]+m*product[keep],c(.025,.975),names=FALSE), numeric(2))
+      slopes$lower <- intervals[1,]
+      slopes$upper <- intervals[2,]
+    }
+  }
+  list(version=as.character(utils::packageVersion("seminr")), term=term,
+    n=nrow(data), reps=reps, usable=usable, seed=seed, beta=unname(beta[term]),
+    ci=interaction_ci, slopes=slopes, lines=lines,
+    bootstrap=data.frame(path=rownames(estimates),estimates,check.names=FALSE,row.names=NULL))
+}
+
+mediapls_fit_groups <- function(data, model, structural, modes, reps, seed) {
+  groups <- split(data[setdiff(names(data),"GROUP")],factor(data$GROUP,levels=c(1,2),labels=c("A","B")))
+  if (any(lengths(lapply(groups,rownames))<12)) stop("Se necesitan al menos 12 casos completos por grupo para ejecutar este módulo.")
+  for (g in groups) {
+    if (any(vapply(g,function(v) length(unique(v))<2,logical(1)))) stop("Hay un indicador constante en al menos un grupo.")
+  }
+  fit <- cSEM::csem(.data=groups, .model=model, .approach_weights="PLS-PM",
+    .PLS_modes=modes, .PLS_weight_scheme_inner="path", .disattenuate=FALSE,
+    .iter_max=300, .tolerance=1e-7)
+  if (!all(unlist(cSEM::verify(fit))==0)) stop("El ajuste de al menos un grupo presenta una solución inadmisible.")
+  invariance <- cSEM::testMICOM(fit,.R=reps,.seed=seed,
+    .approach_p_adjust="none",.handle_inadmissibles="drop",.verbose=FALSE)
+  one <- function(x) if (length(x)==1) x[[1]] else stop("Resultado de grupos inesperado.")
+  extract <- function(p) one(p[["none"]])
+  p2 <- extract(invariance$Step2$P_value)
+  ids <- names(modes)
+  groups_table <- data.frame(construct=ids, correlation=unname(one(invariance$Step2$Test_statistic)[ids]),
+    p_compositional=unname(p2[ids]), p_mean=unname(extract(invariance$Step3$Mean$P_value)[ids]),
+    p_variance=unname(extract(invariance$Step3$Var$P_value)[ids]))
+  enough <- length(invariance$Step2$Bootstrap_values)>=ceiling(.9*reps)
+  passed <- enough && all(is.finite(p2[ids]) & p2[ids]>.05)
+  full <- passed && all(is.finite(groups_table$p_mean) & groups_table$p_mean>.05 &
+    is.finite(groups_table$p_variance) & groups_table$p_variance>.05)
+  result <- list(version=as.character(utils::packageVersion("cSEM")), reps=reps,seed=seed,
+    n_a=nrow(groups$A),n_b=nrow(groups$B), configural=TRUE, compositional=passed,
+    full=full, valid=length(invariance$Step2$Bootstrap_values), micom=groups_table)
+  if (passed) {
+    comparison <- cSEM::testMGD(fit,.approach_mgd="Chin",.parameters_to_compare=structural,
+      .approach_p_adjust="holm",.R_permutation=reps,.seed=seed,
+      .handle_inadmissibles="drop",.eval_plan="sequential",.verbose=FALSE)
+    p <- one(comparison$Chin$P_value$holm)
+    delta <- one(comparison$Chin$Test_statistic)
+    null <- one(comparison$Information$Information_permutation$Permutation_values$Chin)
+    result$mga_valid <- ncol(null)
+    if (result$mga_valid>=ceiling(.9*reps)) {
+      terms <- names(delta)
+      ends <- strsplit(terms,"~",fixed=TRUE)
+      coefficient <- function(group, edge) {
+        matrix <- fit[[group]]$Estimates$Path_estimates
+        matrix[trimws(edge[1]),trimws(edge[2])]
+      }
+      result$mga <- data.frame(path=terms,
+        beta_a=vapply(ends,function(edge) coefficient("A",edge),numeric(1)),
+        beta_b=vapply(ends,function(edge) coefficient("B",edge),numeric(1)),
+        delta=unname(delta), p_holm=unname(p[terms]))
+    }
+  }
+  result
+}
