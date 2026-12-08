@@ -186,7 +186,7 @@ if(length(r2_row)==1) out$r2 <- data.frame(construct=colnames(path_matrix),R2=as
 async function readRProgress(r) {
  for await (const event of r.stream()) {
   if(runtime!==r)return;
-  if(event.type!=="stdout")continue;
+  if(event.type!=="stdout"&&event.type!=="stderr")continue;
   const match=/^@@mediaPLS:([^|]+)(?:\|(\d+)\|(\d+))?$/.exec(String(event.data).trim());
   if(match)activeJob?.stage(match[1],Number(match[2]),Number(match[3]));
  }
@@ -475,7 +475,16 @@ $("run").onclick=guard(async()=>{
    await job.wait(r.evalRVoid(script.diagnosticsCode));
    if(script.bootstrapCode){
     job.stage("Bootstrap · "+cfg.bootstrap+" remuestras");
-    await job.wait(r.evalRVoid(script.bootstrapCode));
+    const needsSerial=await job.wait(r.evalRBoolean('utils::packageVersion("seminr") < "2.6.0"'));
+    if(needsSerial){
+     const response=await job.wait(fetch(new URL("assets/bootstrap.R?v=1",document.baseURI),{signal:job.signal}));
+     if(!response.ok)throw Error("No se pudo cargar el módulo de bootstrap para WebR.");
+     const adapter=await job.wait(response.text());
+     const code=script.bootstrapCode.replace("bootstrap_model(seminr_model=", "mediapls_browser_bootstrap(seminr_model=");
+     await job.wait(r.evalRVoid(adapter+"\n"+code,{captureStreams:false}));
+    }else{
+     await job.wait(r.evalRVoid(script.bootstrapCode));
+    }
    }
    job.stage("Preparando las tablas");
    await job.wait(r.evalRVoid(script.reportCode));
