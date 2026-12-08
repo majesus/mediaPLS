@@ -9,7 +9,11 @@ Sirva esta carpeta mediante HTTP(S), por ejemplo `python -m http.server 8000`.
 Abra index.html a través del servidor. GitHub Pages puede servir los mismos
 archivos publicando la rama main y la raíz del repositorio.
 
-El ejemplo TAM es **sintético**, no una investigación real. Seleccione datos,
+El ejemplo TAM se carga por defecto y es **sintético**, no una investigación real:
+reproduce la estructura del modelo de aceptación de tecnología de Davis (1989,
+*MIS Quarterly, 13*(3), 319-340, doi:10.2307/249008) con datos simulados por
+`demo()` (semilla fija). La columna `GRUPO` es una agrupación aleatoria
+ilustrativa para probar MICOM y el análisis multigrupo. Seleccione datos,
 especifique constructos y trayectorias en las matrices y estime el modelo.
 El motor automático utiliza Pyodide para modelos reflectivos y WebR para
 modelos con bloques formativos. No hay que instalar R ni Python.

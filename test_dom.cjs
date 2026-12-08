@@ -10,20 +10,26 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   const previous=footer.querySelector('[data-pipeline="previous"]');
   const next=footer.querySelector('[data-pipeline="next"]');
   assert.equal(previous.hidden,true);
-  assert.match(next.textContent,/Medida/);
+  assert.match(next.textContent,/Configuración del modelo/);
   next.click();
   const measure=w.document.getElementById("measure-dialog");
   const structure=w.document.getElementById("structure-dialog");
-  assert.equal(measure.open,true);
-  assert.equal(w.document.querySelectorAll("dialog [data-pipeline]").length,0);
-  measure.querySelector('.dialog-foot [data-close="measure"]').click();
-  next.click();
+  assert.equal(w.document.getElementById("model").hidden,false);
   assert.equal(measure.open,false);
+  assert.equal(w.document.querySelectorAll("dialog [data-pipeline]").length,0);
+  /* Editores incrustados: el contenido vive en el bloque y se traslada a la ventana al ampliarlo. */
+  assert.equal(w.document.getElementById("measure-content").parentNode.id,"measure-home");
+  w.document.getElementById("open-measure").click();
+  assert.equal(measure.open,true);
+  assert.equal(w.document.getElementById("measure-content").parentNode.id,"measure-modal");
+  measure.querySelector('.dialog-foot [data-close="measure"]').click();
+  assert.equal(w.document.getElementById("measure-content").parentNode.id,"measure-home");
+  w.document.getElementById("open-structure").click();
   assert.equal(structure.open,true);
-  assert.match(previous.textContent,/Medida/);
   structure.querySelector('.dialog-foot [data-close="structure"]').click();
+  assert.equal(w.document.getElementById("structure-content").parentNode.id,"structure-home");
+  assert.match(previous.textContent,/Datos/);
   next.click();
-  assert.equal(structure.open,false);
   assert.equal(w.document.getElementById("estimate").hidden,false);
   assert.match(next.textContent,/NCA/);
   next.click();
@@ -39,11 +45,9 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(w.document.getElementById("data").hidden,false);
   assert.equal(w.document.getElementById("model").hidden,true);
   assert.match(w.document.getElementById("descriptive").innerHTML,/Distribución de los indicadores/);
-  assert.equal(w.document.querySelector("#descriptive #to-measure").textContent,"Continuar a Medida");
-  w.document.getElementById("to-measure").click();
-  assert.equal(w.document.getElementById("model").hidden,false);
-  assert.equal(w.document.getElementById("measure-dialog").open,true);
-  w.document.querySelector('#measure-dialog [data-close="measure"]').click();
+  assert.equal(w.document.getElementById("to-measure"),null);
+  assert.equal(w.api.state.headers.at(-1),"GRUPO");
+  assert.deepEqual([...new Set(w.api.state.rows.map(r=>r[9]))].sort(),["A","B"]);
   w.api.tab("data");
   assert.equal(w.api.state.rows.length,240);
   assert.equal(w.document.querySelectorAll("#grid input:checked").length,9);
@@ -177,7 +181,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.match(doc.querySelector("#results .headline").textContent, /Facilidad → Utilidad/);
   assert.equal(doc.querySelectorAll("#results pre").length,0);
   assert.equal(doc.querySelectorAll('#results [role="region"] table').length,8);
-  assert.match(doc.querySelector('[aria-label="VIF formativo"]').textContent,/ConstructoIndicadorVIFFacilidadFAC12,100/);
+  assert.match(doc.querySelector('[aria-label="VIF formativo"]').textContent,/ConstructoIndicadorVIFCriterioFacilidadFAC12,100C/);
   assert.equal(doc.querySelector('[aria-label="Valores ausentes"] tbody tr').cells[1].textContent,"0");
   w.api.renderNca({conditions:["C1"],outcome:"C3",engine:"NCA",version:"fixture",ceiling:"ce_fdh",permutations:100,
     effects:[{condition:"C1",d:.1,p_value:.02}],raw:"$salida R",
@@ -188,7 +192,10 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(doc.querySelectorAll("#nca-results figure svg").length,2);
   assert.equal(doc.querySelectorAll("#nca-results pre").length,0);
   assert.ok(doc.querySelector('[aria-label="Diagnósticos de NCA"] table'));
-  assert.equal(doc.querySelectorAll("#nca-results figure:last-child circle").length,1);
+  const ncaBlocks=doc.querySelectorAll("#nca-results .nca-figures");
+  assert.equal(ncaBlocks.length,2); /* líneas de techo y cuellos de botella en bloques separados */
+  assert.equal(ncaBlocks[1].querySelectorAll("figure circle").length,1);
+  assert.equal(doc.querySelectorAll("#nca-results .fig-dl").length,2);
   assert.doesNotMatch(doc.querySelector("#nca-results").innerHTML,/NaN/);
   fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
   w.eval(fs.readFileSync(__dirname+"/assets/js/selectores.js","utf8"));
@@ -202,7 +209,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(doc.querySelectorAll("#mod-results polyline").length,3);
   w.api.state.headers.push("Grupo");
   w.api.state.rows.forEach((row,i)=>row.push(i%2?"B":"A"));
-  const groups=w.api.makeGroups("9","A","B",199);
+  const groups=w.api.makeGroups("10","A","B",199);
   assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
   assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
   assert.match(groups.code,/C3 ~ C2/);
@@ -212,6 +219,11 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(box.querySelectorAll("td.fl-ok").length,1);
   assert.equal(box.querySelectorAll("td.fl-warn").length,1);
   assert.equal(box.querySelectorAll("td.fl-bad").length,1);
+  /* Marcas C / R / NC: columna final con la peor marca de la fila; en matrices HTMT, junto a cada valor. */
+  assert.deepEqual([...box.querySelectorAll("td.mk-col i.mk")].map(e=>e.textContent),["C","R","NC"]);
+  const mbox=doc.createElement("div");mbox.innerHTML=w.api.output("HTMT · reflectivos",[{construct:"C2",C1:.72},{construct:"C3",C1:.88}],"x");
+  assert.equal(mbox.querySelectorAll("th.mk-col").length,0);
+  assert.deepEqual([...mbox.querySelectorAll("td i.mk")].map(e=>e.textContent),["C","R"]);
   assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
   assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"warn");
   assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"warn");
