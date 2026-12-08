@@ -13,7 +13,7 @@ El repositorio es una aplicación web estática (`index.html`, `app.js`, WebR y 
 | Efectos indirectos específicos | Solo cadenas X→M→Y puntuales; IC únicamente para el total (SEMinR) | Todas las cadenas de cualquier longitud con error típico, t, p e IC percentil bootstrap, más el total indirecto |
 | Mediación moderada | No existía (solo moderación simple en WebR) | Índice de Hayes (2015), efectos condicionales a −1/0/+1 DE, moderación en primera o segunda etapa |
 | IPMA | No existía | Importancia (efecto total no estandarizado) × desempeño (0-100), cuadrante de prioridad y gráfico SVG |
-| CVPAT | No existía | Pérdida cuadrática por caso, k-fold, t emparejada unilateral frente a IA, LM y media muestral; global y por constructo |
+| CVPAT | No existía | Pérdida cuadrática por caso, k-fold, t emparejada unilateral frente a IA (media de entrenamiento de cada indicador, como seminrExtras) y LM; global y por constructo |
 | FIMIX-PLS | No existía | Mezcla finita de regresiones sobre las puntuaciones PLS-PM, K = 1…5, AIC, AIC3, AIC4, BIC, CAIC, HQ, EN, tamaños de segmento |
 
 ## Cambios de interfaz (estilo mediaESS)
@@ -26,9 +26,9 @@ El repositorio es una aplicación web estática (`index.html`, `app.js`, WebR y 
 
 1. **Código R no verificable aquí.** Las reglas de marcado de tablas de SEMinR se basan en nombres de columna conocidos (`loading`, `AVE`, `VIF`, `p_value`, intervalos `2.5% CI`/`97.5% CI`); si SEMinR devuelve otros nombres, la celda simplemente no se marca. Deben comprobarse con una ejecución real de WebR.
 2. **Fornell–Larcker y cargas cruzadas** no se marcan (requieren distinguir diagonal de fuera de diagonal).
-3. **Benchmark IA de CVPAT.** Se implementa como el promedio de los indicadores de los antecedentes directos del constructo endógeno; la definición exacta de Liengaard et al. (2021) no pudo contrastarse con el texto original (la documentación de SmartPLS no la detalla). Se incluye además el benchmark de la media muestral. Debe validarse contra `cSEM`/SmartPLS.
+3. **Benchmark IA de CVPAT.** Versión inicial: promedio de los indicadores de los antecedentes (interpretación propia). **Corregido** tras compararlo con `seminrExtras::assess_cvpat`, que define IA como la media de entrenamiento de cada indicador endógeno; se adoptó esa definición y se eliminó el benchmark duplicado de la media muestral. No se ha contrastado con el texto original de Liengaard et al. (2021).
 4. **PLSpredict con varias repeticiones** promedia las predicciones por caso entre repeticiones (comportamiento de la función ya existente), lo que difiere de promediar errores; por defecto se usa 1 repetición.
-5. **IPMA** toma el mínimo y máximo observados de cada indicador como extremos de la escala; si el rango teórico difiere, el desempeño cambia. Solo se calcula a nivel de constructo (sin IPMA de indicadores ni cIPMA).
+5. **IPMA** admite ahora declarar la escala (mínimo y máximo teóricos); sin declararla usa el mínimo y máximo observados, lo que cambia el desempeño. Solo se calcula a nivel de constructo (sin IPMA de indicadores). El BIPMA equivale al `assess_cipma` de seminrExtras.
 6. **Mediación moderada** usa puntuaciones de PLS-PM estandarizadas y el producto de puntuaciones como término de interacción (dos etapas simplificado). No es idéntico a `seminr::interaction_term(method = two_stage)` ni a PROCESS. Solo admite un mediador y un moderador.
 7. **FIMIX-PLS** es la versión sobre puntuaciones de constructo (no reestima los pesos externos por segmento); es exploratorio y los criterios de información son orientativos. La inicialización es aleatoria con varios inicios y semilla fija.
 8. Los análisis nuevos usan el **motor local** (Mode A, modelos recursivos). No admiten bloques formativos; un error explícito lo indica.

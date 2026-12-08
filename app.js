@@ -1521,7 +1521,7 @@ function buildReport(opts={}){
   out.push("## Limitaciones y declaración de integridad","",
     "- Los resultados son estimaciones puntuales de una muestra; las conclusiones causales requieren diseño y teoría que esta aplicación no puede aportar.",
     "- Los umbrales son referencias orientativas y no constituyen veredictos.",
-    "- "+(local?"El motor local no es una ejecución de SEMinR/cSEM; repita el análisis con R nativo antes de publicar. ":"")+"FIMIX, el IPMA, el benchmark IA de CVPAT y el índice de mediación moderada no tienen equivalente nativo en SEMinR ni en cSEM.",
+    "- "+(local?"El motor local no es una ejecución de SEMinR/cSEM; repita el análisis con R nativo antes de publicar. ":"")+"IPMA, BIPMA, CVPAT y FIMIX se contrastaron con seminrExtras sobre un conjunto sintético (docs/validacion-r-nativo.md); el índice de mediación moderada no tiene función equivalente en SEMinR, cSEM ni seminrExtras.",
     "- Cite el software con el `CITATION.cff` de mediaPLS y, además, cada paquete y método empleado (autoría y licencias en `NOTICE.md`; en R, `citation(\"seminr\")`, `citation(\"NCA\")`, `citation(\"cSEM\")`).",
     "- Este informe es un borrador técnico: no sustituye la revisión metodológica independiente ni el juicio de la persona autora.","",
     "## Referencias","",...[...refs].map(k=>"- "+REFS[k]),"","*Compruebe cada referencia antes de publicar.*","");

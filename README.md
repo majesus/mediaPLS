@@ -65,7 +65,7 @@ requieren que el navegador pueda cargar sus paquetes. Los techos NCA adicionales
 
 **Análisis adicionales** (motor local, modelos reflectivos): IPMA, PLSpredict,
 CVPAT, efectos indirectos específicos con IC bootstrap, mediación moderada,
-FIMIX-PLS y MICOM local. Todas las tablas marcan con ✓ ▲ ✕ los valores que
+FIMIX-PLS y MICOM local (contrastados con seminr, cSEM, NCA y seminrExtras: `docs/validacion-r-nativo.md`). Todas las tablas marcan con ✓ ▲ ✕ los valores que
 cumplen o incumplen los umbrales habituales e incluyen un bloque «En palabras
 sencillas». Detalles, límites y pendientes en [docs/auditoria.md](docs/auditoria.md).
 

@@ -168,14 +168,14 @@ def _scores100(data, spec, fit, scale=None):
     return out, neg
 
 
-def ipma(data, spec, target, nboot=0, seed=1):
+def ipma(data, spec, target, nboot=0, seed=1, scale=None):
     fit = pls.fit_plspm(data, spec)
     if target not in spec.constructs:
         raise ValueError("Constructo objetivo desconocido.")
     names = list(spec.constructs)
     def total(pc, x):
         return sum(_path_value(pc, t) for t in all_paths(spec, x, target))
-    scores100, wlog = _scores100(data, spec, fit)
+    scores100, wlog = _scores100(data, spec, fit, scale)
     perf = {c: float(v.mean()) for c, v in scores100.items()}
     pc = fit["path_coefficients"]
     rows = []
@@ -206,7 +206,7 @@ def ipma(data, spec, target, nboot=0, seed=1):
         lectura.append("Atención: " + ", ".join(wlog) + " tiene pesos negativos; el desempeño no es interpretable de forma estricta.")
     return {"target": target, "ipma": rows, "mean_importance": mi, "mean_performance": mp,
             "performance_target": perf[target], "lectura": lectura,
-            "nota": "Escala de cada indicador tomada del mínimo y máximo observados; use el rango teórico si difiere."}
+            "nota": ("Escala declarada de los indicadores: %g a %g." % (scale[0], scale[1])) if scale is not None else "Escala de cada indicador tomada del mínimo y máximo observados; declare el rango teórico de la escala para un desempeño comparable."}
 
 # ---------------------------------------------------------------- PLSpredict + CVPAT
 
@@ -276,20 +276,13 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
             "predictions": pred.round(6).to_dict(orient="records"), "lectura": lectura}
 
 
-def _ia_predictions(train, test, spec, construct):
-    ants = [s for s, d in spec.paths if d == construct]
-    cols = [i for a in ants for i in spec.constructs[a]["indicators"]]
-    m = test[cols].astype(float).mean(axis=1).to_numpy()
-    return m
-
-
 def cvpat(data, spec, folds=10, seed=20260712):
     rng = np.random.default_rng(seed)
     n = len(data)
     fold = pls._make_folds(n, folds, rng)
     endo = pls._endogenous_constructs(spec)
     items = {c: spec.constructs[c]["indicators"] for c in endo}
-    loss = {m: {c: np.zeros(n) for c in endo} for m in ("PLS", "IA", "LM", "MEDIA")}
+    loss = {m: {c: np.zeros(n) for c in endo} for m in ("PLS", "IA", "LM")}
     for k in range(folds):
         te, tr = np.where(fold == k)[0], np.where(fold != k)[0]
         train, test = data.iloc[tr], data.iloc[te]
@@ -297,18 +290,16 @@ def cvpat(data, spec, folds=10, seed=20260712):
         pp = pls.predict_endogenous_indicators(test, fit, spec)
         lp = _lm_da(train, test, spec)
         for c in endo:
-            ia = _ia_predictions(train, test, spec, c)
             for it in items[c]:
                 y = test[it].astype(float).to_numpy()
                 loss["PLS"][c][te] += (y - pp[it].to_numpy()) ** 2 / len(items[c])
                 loss["LM"][c][te] += (y - lp[it].to_numpy()) ** 2 / len(items[c])
-                loss["IA"][c][te] += (y - ia) ** 2 / len(items[c])
-                loss["MEDIA"][c][te] += (y - train[it].astype(float).mean()) ** 2 / len(items[c])
+                loss["IA"][c][te] += (y - train[it].astype(float).mean()) ** 2 / len(items[c])
     rows = []
     groups = [(c, loss, [c]) for c in endo] + [("Global", loss, endo)]
     for name, _, cs in groups:
         total = lambda m: np.mean([loss[m][c] for c in cs], axis=0) if len(cs) > 1 else loss[m][cs[0]]
-        for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)"), ("MEDIA", "Media muestral")):
+        for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)")):
             d = total("PLS") - total(bench)
             sd = d.std(ddof=1)
             t = d.mean() / (sd / math.sqrt(n)) if sd > 0 else (-math.inf if d.mean() < 0 else math.inf)
@@ -318,7 +309,6 @@ def cvpat(data, spec, folds=10, seed=20260712):
                          "t": float(t), "p_one": p_one, "p_value": p_two_sided(t, n - 1), "n": n})
     lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
     for r in rows:
-        if r["benchmark"].startswith("Media muestral"): continue
         if r["p_one"] < .05:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p = {r['p_one']:.3f}).")
         elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
@@ -330,7 +320,7 @@ def cvpat(data, spec, folds=10, seed=20260712):
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
         lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
     return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
-            "nota": "Validación cruzada con 1 repetición. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: promedio de los indicadores de los antecedentes directos."}
+            "nota": "Validación cruzada con 1 repetición. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: media de entrenamiento de cada indicador endógeno (definición de seminrExtras::assess_cvpat; no se ha contrastado con el texto original de Liengaard et al., 2021)."}
 
 # ---------------------------------------------------------------- moderated mediation
 
@@ -601,11 +591,11 @@ def _nca_rows(scores, outcome, conditions, perms, seed, scope="empirical", bound
     return {r["condition"]: r for r in res["effect_sizes"].to_dict(orient="records")}, res["bottlenecks"]
 
 
-def bipma(data, spec, target, perms, seed, outcome_level=80):
+def bipma(data, spec, target, perms, seed, outcome_level=80, scale=None):
     """Combined IPMA + NCA (Richter et al., 2020): importance, performance and necessity in kind and in degree."""
-    base = ipma(data, spec, target)
+    base = ipma(data, spec, target, scale=scale)
     fit = pls.fit_plspm(data, spec)
-    sc, _ = _scores100(data, spec, fit)
+    sc, _ = _scores100(data, spec, fit, scale)
     conds = [r["construct"] for r in base["ipma"]]
     eff, bott = _nca_rows(sc, target, conds, perms, seed)
     lvl = float(round(outcome_level / 10.0) * 10)
