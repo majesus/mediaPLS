@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const state={headers:[],rows:[],name:"",constructs:[],paths:[],result:null,nca:null,hash:"",serial:0};
 let runtime, busy=false;
-function status(s,error=false){$("status").textContent=s;$("status").classList.toggle("err",error);for(const n of ["estimate","nca"]){const local=$(n+"-status");if(local&&!$(n).hidden){local.textContent=s;local.hidden=!s;local.classList.toggle("err",error);}}for(const n of ["measure","structure"]){const el=$(n+"-error");el.hidden=!(error&&$(n+"-dialog").open);el.textContent=error?s:"";}}
+function status(s,error=false){$("status").textContent=s;$("status").classList.toggle("err",error);for(const n of ["estimate","nca","advanced"]){const local=$(n+"-status");if(local&&!$(n).hidden){local.textContent=s;local.hidden=!s;local.classList.toggle("err",error);}}for(const n of ["measure","structure"]){const el=$(n+"-error");el.hidden=!(error&&$(n+"-dialog").open);el.textContent=error?s:"";}}
 function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="graph")status("");if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");}
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
@@ -11,7 +11,7 @@ $("open-measure").onclick=()=>{tab("model","measure");openEditor("measure");};$(
 for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 function tab(id,editor){document.querySelectorAll(".page").forEach(e=>e.hidden=e.id!==id);document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===id&&(id!=="model"||b.dataset.editor===(editor||"measure"));b.classList.toggle("on",on);b.setAttribute("aria-current",on?"page":"false");});}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab(b.dataset.tab,b.dataset.editor);if(b.dataset.editor)openEditor(b.dataset.editor);});
-function invalidate(){state.result=null;state.nca=null;$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("confirmed").checked=false;audit();}
+function invalidate(){clearAdvanced();state.result=null;state.nca=null;$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("confirmed").checked=false;audit();}
 function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){status(e.message||String(e),true);}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
@@ -29,7 +29,7 @@ $("demo").onclick=guard(async()=>{$("decimal").value=".";$("sep").value=",";awai
 function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";$("preview").innerHTML=state.headers.length?'<details><summary>Vista de los datos (10 casos)</summary>'+table(state.headers,state.rows.slice(0,10))+'</details>':"";
  renderMeasureMatrix(c,eligible);
  const old=$("outcome").value;$("outcome").innerHTML=c.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
- renderPathMatrix();graph();conditions();audit();
+ renderPathMatrix();graph();conditions();renderAdvanced();audit();
  $("measure-count").textContent=c.length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
  $("structure-count").textContent=state.paths.length+" trayectorias especificadas";}
 function renderMeasureMatrix(c,eligible){
@@ -112,7 +112,7 @@ for(const id of ["ceiling","perms","necessity","confirmed"])$(id).onchange=inval
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
 function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,bootstrap:+$("boot").value,constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator:"PLS composites Mode A / Mode B",alpha:.05};}
-function prepared(){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=state.rows.map(r=>indices.map(i=>numeric(r[i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");rows=rows.filter(r=>!r.includes(null));if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");return {data:csv(indices.map(i=>"I"+i),rows),n:rows.length,missing};}
+function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups};}
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
 function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.constructs.map(c=>'composite("'+c.id+'", c('+c.items.map(i=>'"I'+i+'"').join(",")+'), weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
@@ -376,4 +376,168 @@ $("run-nca").onclick=guard(async()=>{
     status("NCA completado.");
   } finally {setBusy(false);}
 });
+function selectAdvanced(id, options, fallback="") {
+  const select=$(id), previous=select.value;
+  select.replaceChildren(...options.map(([value,name])=>new Option(name,value)));
+  if(options.some(([value])=>value===previous))select.value=previous;
+  else if(options.some(([value])=>value===fallback))select.value=fallback;
+}
+function groupLevels(index) {
+  if(index==="")return [];
+  return [...new Set(state.rows.map(row=>String(row[+index]??"").trim())
+    .filter(value=>value&&!/^(NA|NaN|NULL)$/i.test(value)))].sort((a,b)=>a.localeCompare(b,"es",{numeric:true}));
+}
+function renderGroupLevels() {
+  const options=groupLevels($("mga-var").value).map(value=>[value,value]);
+  selectAdvanced("mga-a", options);
+  selectAdvanced("mga-b", options, options[1]?.[0]);
+  if(options.length>1&&$("mga-a").value===$("mga-b").value)
+    $("mga-b").value=options.find(([value])=>value!==$("mga-a").value)[0];
+}
+function renderModerators() {
+  const edge=state.paths[+$("mod-path").value]||[];
+  selectAdvanced("mod-w",state.constructs.filter(c=>!edge.includes(c.id)).map(c=>[c.id,c.name]));
+}
+function renderAdvanced() {
+  if(!$("advanced"))return;
+  selectAdvanced("mod-path",state.paths.map(([x,y],i)=>[String(i),label(x)+" → "+label(y)]));
+  renderModerators();
+  const indicators=new Set(state.constructs.flatMap(c=>c.items));
+  const categories=state.headers.flatMap((name,i)=>{
+    if(indicators.has(i))return [];
+    const levels=groupLevels(String(i));
+    return levels.length>=2&&levels.length<=60?[[String(i),name]]:[];
+  });
+  selectAdvanced("mga-var",[["","Selecciona una columna de grupos"],...categories]);
+  renderGroupLevels();
+}
+function clearAdvanced() {
+  if(!$("advanced"))return;
+  for(const id of ["mod-results","mga-results"])$(id).replaceChildren();
+  $("mga-confirm").checked=false;
+}
+function makeModeration(x,w,y,reps) {
+  const prep=prepared(),cfg=contract();
+  if(new Set([x,w,y]).size!==3||!cfg.constructs.some(c=>c.id===w)||
+     !cfg.paths.some(([a,b])=>a===x&&b===y))throw Error("Selecciona una trayectoria y un moderador distinto de sus extremos.");
+  const edges=cfg.paths.map(edge=>[...edge]);
+  if(!edges.some(([a,b])=>a===w&&b===y)) {
+    const reachable=new Set([y]);
+    while(true) {
+      const size=reachable.size;
+      edges.forEach(([a,b])=>{if(reachable.has(a))reachable.add(b);});
+      if(reachable.size===size)break;
+    }
+    if(reachable.has(w))throw Error("El efecto del moderador sobre el resultado introduciría un ciclo.");
+    edges.push([w,y]);
+  }
+  edges.push([x+"*"+w,y]);
+  const blocks=cfg.constructs.map(c=>"composite("+rstr(c.id)+", c("+
+    c.items.map(i=>rstr("I"+i)).join(",")+"), weights="+(c.type==="F"?"mode_B":"mode_A")+")");
+  blocks.push("interaction_term(iv="+rstr(x)+", moderator="+rstr(w)+", method=two_stage)");
+  const paths=edges.map(([a,b])=>"paths(from="+rstr(a)+", to="+rstr(b)+")");
+  const code=`library(seminr)
+d <- read.csv("advanced_data.csv", check.names=FALSE)
+mm <- constructs(${blocks.join(",\n  ")})
+sm <- relationships(${paths.join(",\n  ")})
+result <- mediapls_fit_moderation(d,mm,sm,${[x,w,y].map(rstr).join(",")},${reps},${cfg.seed})
+`;
+  return {code,prep,meta:{predictor:x,moderator:w,outcome:y,paths:edges,method:"two_stage"}};
+}
+function makeGroups(index,a,b,reps) {
+  if(index===""||!a||!b||a===b)throw Error("Selecciona dos categorías distintas.");
+  const cfg=contract();
+  const selection=[], groupCodes=[];
+  state.rows.forEach((row,i)=>{
+    const level=String(row[+index]??"").trim();
+    if(level===a||level===b){selection.push(i);groupCodes.push(level===a?1:2);}
+  });
+  const prep=prepared(selection,groupCodes);
+  const countA=prep.groups.filter(code=>code===1).length;
+  if(Math.min(countA,prep.n-countA)<12)throw Error("Se necesitan al menos 12 casos completos por categoría para ejecutar este módulo.");
+  const structural=cfg.paths.map(([from,to])=>to+" ~ "+from).join("\n");
+  const measurement=cfg.constructs.map(c=>c.id+" <~ "+c.items.map(i=>"I"+i).join(" + ")).join("\n");
+  const modes=cfg.constructs.map(c=>c.id+"="+rstr(c.type==="F"?"modeB":"modeA")).join(",");
+  const code=`d <- read.csv("advanced_data.csv", check.names=FALSE)
+result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed})
+`;
+  return {code,prep,meta:{column:state.headers[+index],groupA:a,groupB:b,
+    excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm"}};
+}
+function moderationPlot(result,meta) {
+  const colors=["#31526c","#252525","#c8102e"],styles=["6 4","","2 4"],levels=[-1,0,1];
+  const keys=["−1 DE","Media","+1 DE"];
+  const ys=result.lines.map(row=>row.y);
+  const lo=Math.min(...ys), hi=Math.max(...ys), pad=Math.max((hi-lo)*.08,.015);
+  const graph=ncaFigure("Pendientes simples",label(meta.predictor)+" (DE)",label(meta.outcome)+" (DE)",
+    [-1,1],[lo-pad,hi+pad],(sx,sy)=>levels.map((level,i)=>{
+      const points=result.lines.filter(row=>row.moderator===level).map(row=>sx(row.x)+","+sy(row.y)).join(" ");
+      return '<polyline points="'+points+'" fill="none" stroke="'+colors[i]+'" stroke-width="2.6" stroke-dasharray="'+styles[i]+'"/>';
+    }).join(""),"Predicciones del modelo con los demás predictores en su media.");
+  return '<div class="nca-figures">'+graph+'</div><p class="hint"><b>'+esc(label(meta.moderator))+'</b> · '+
+    keys.map((key,i)=>'<span style="color:'+colors[i]+'">'+key+'</span>').join(" · ")+'</p>';
+}
+async function runAdvanced(kind, request) {
+  setBusy(true);
+  try {
+    const packageName=kind==="mod"?"seminr":"cSEM";
+    const response=await fetch(new URL("assets/advanced.R?v=1",document.baseURI));
+    if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
+    const code=(await response.text())+"\n"+request.code;
+    const r=await getR([packageName,"jsonlite"]);
+    await r.FS.writeFile("advanced_data.csv",new TextEncoder().encode(request.prep.data));
+    status("Calculando en "+packageName+"…");
+    await r.evalRVoid("local({\n"+code+'\nwriteLines(jsonlite::toJSON(result,auto_unbox=TRUE,dataframe="rows",digits=12,na="null"),"advanced.json")\n})');
+    const result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("advanced.json")));
+    const el=$(kind+"-results");
+    if(kind==="mod") {
+      const interval=result.ci.every(Number.isFinite) ? "IC 95 % ["+result.ci.map(pretty).join("; ")+"]" : "Intervalo insuficiente por remuestras válidas.";
+      el.innerHTML='<div class="result-headlines">'+resultCard("Interacción", "β = "+pretty(result.beta),interval)+'</div>'+
+        '<p>SEMinR '+esc(result.version)+' · '+result.n+' casos · '+result.usable+' de '+result.reps+' remuestras válidas.</p>'+
+        moderationPlot(result,request.meta)+
+        output("Pendientes simples",result.slopes,"Niveles del moderador en desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.")+
+        output("Coeficientes e intervalos del modelo",result.bootstrap,"Salida de bootstrap de SEMinR.");
+    } else {
+      const summary=result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
+      const note=result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
+        result.compositional?"Remuestras MGA válidas insuficientes.":"La invariancia composicional no se estableció con el criterio de α = 0,05.";
+      el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
+        '<p>cSEM '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
+        request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos.</p>'+
+        '<p>'+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+
+        output("Invariancia de medida (MICOM)",result.micom,"Composición, medias y varianzas. El criterio de paso composicional se evalúa por constructo.")+
+        output("Comparación de trayectorias",result.mga,"β por grupo, diferencia y p bilateral ajustada por Holm.");
+    }
+    const actions=document.createElement("div");
+    actions.className="row";
+    for(const [caption, filename, content] of [
+      ["Descargar resultados",kind+"-resultados.json",JSON.stringify({model:contract(),configuration:request.meta,result},null,2)],
+      ["Descargar script R",kind+"-mediaPLS.R",code+'\nprint(result)\n'],
+      ["Descargar datos del análisis","advanced_data.csv",request.prep.data]
+    ]) {
+      const button=document.createElement("button");
+      button.className="btn";button.textContent=caption;
+      button.onclick=()=>download(filename,content);
+      actions.append(button);
+    }
+    el.append(actions);
+    status("Análisis completado · "+packageName+".");
+  } finally {setBusy(false);}
+}
+if($("advanced")) {
+$("mod-path").onchange=()=>{renderModerators();$("mod-results").replaceChildren();};
+for(const id of ["mod-w","mod-reps"])$(id).onchange=()=>$("mod-results").replaceChildren();
+$("mga-var").onchange=()=>{renderGroupLevels();$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
+for(const id of ["mga-a","mga-b","mga-reps"])$(id).onchange=()=>{$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
+$("run-mod").onclick=guard(async()=>{
+  const [x,y]=state.paths[+$("mod-path").value]||[];
+  $("mod-results").replaceChildren();
+  await runAdvanced("mod",makeModeration(x,$("mod-w").value,y,+$("mod-reps").value));
+});
+$("run-mga").onclick=guard(async()=>{
+  if(!$("mga-confirm").checked)throw Error("Confirma la comparabilidad del instrumento y la codificación.");
+  $("mga-results").replaceChildren();
+  await runAdvanced("mga",makeGroups($("mga-var").value,$("mga-a").value,$("mga-b").value,+$("mga-reps").value));
+});
+}
 render();
