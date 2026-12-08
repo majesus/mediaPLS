@@ -6,6 +6,10 @@ stopifnot(is.list(out), is.data.frame(out$paths), nrow(out$paths)>0,
           nrow(fit$construct_scores)==240)
 stopifnot(nrow(out$pathHighlights)==3, all(is.finite(out$pathHighlights$beta)),
           !is.null(out$cross_loadings), !is.null(out$fornell_larcker))
+stopifnot(is.null(out$formative_VIF), is.data.frame(out$inner_VIF), nrow(out$inner_VIF)==3,
+          is.data.frame(out$item_descriptives), nrow(out$item_descriptives)==9,
+          nrow(out$construct_descriptives)==3, nrow(out$item_correlations)==9,
+          nrow(out$construct_correlations)==3, is.list(out$information_criteria))
 reference <- jsonlite::fromJSON("python_reference.json")
 common_paths <- merge(out$pathHighlights,reference$paths,by=c("from","to"),suffixes=c("_seminr","_local"))
 stopifnot(nrow(common_paths)==3L)
@@ -15,7 +19,8 @@ for (file in c("demo_nca.R", "demo_nca_cr.R")) {
   result <- jsonlite::fromJSON("nca.json", simplifyVector=FALSE)
   stopifnot(length(result$effects)==2, all(vapply(result$effects,function(x) is.numeric(x$d), logical(1))),
             length(result$bottlenecks$C1)==11, length(result$plots$C1$points)==240,
-            length(result$plots$C1$ceiling)>=2, nchar(result$raw)>100)
+            length(result$plots$C1$ceiling)>=2, nchar(result$raw)>100,
+            length(result$diagnostics)>0)
 }
 same_scores <- NCA::nca_analysis(as.data.frame(reference$scores),c("C1","C2"),"C3",
   ceilings="ce_fdh",test.rep=0)
@@ -28,4 +33,8 @@ print(transform(nca_comparison,difference=d_R-d_local))
 source("demo_boot.R")
 stopifnot(!is.null(out$boot_paths), !is.null(out$boot_total), !is.null(out$boot_indirect),
           !is.null(out$boot_htmt), nrow(out$boot_htmt)>0)
+source("demo_formative.R")
+stopifnot(nrow(out$formative_VIF)==3, all(out$formative_VIF$construct=="C1"),
+          all(out$formative_VIF$indicator %in% c("I0","I1","I2")),
+          all(is.finite(out$formative_VIF$VIF)))
 message("PASS: native R SEMinR and NCA smoke test")
