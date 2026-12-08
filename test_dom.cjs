@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,parseCSV,demo,tab,prepared,topo,graph};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -67,8 +67,23 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,pa
   fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(dir+"/analysis_data.csv",prep.data);
   fs.writeFileSync(dir+"/demo.R",code);
+  fs.writeFileSync(dir+"/demo_nca.R",w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712));
+  fs.writeFileSync(dir+"/demo_nca_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712));
+  doc.getElementById("boot").value="200";
+  fs.writeFileSync(dir+"/demo_boot.R",w.api.makeR().code);
+  w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}]},prep);
+  assert.equal(doc.querySelectorAll("#results .headline").length,2);
+  assert.match(doc.querySelector("#results .headline").textContent, /Facilidad → Utilidad/);
+  w.api.renderNca({conditions:["C1"],outcome:"C3",engine:"NCA",version:"fixture",ceiling:"ce_fdh",permutations:100,
+    effects:[{condition:"C1",d:.1,p_value:.02}],
+    bottlenecks:{C1:[{outcome_level_pct:20,required_condition_pct:"NN"},{outcome_level_pct:80,required_condition_pct:40}]},
+    plots:{C1:{scope:[0,1,0,1],points:[[0,.4],[1,1]],ceiling:[[0,.4],[1,.4],[1,1]]}}});
+  assert.equal(doc.querySelectorAll("#nca-results .headline").length,1);
+  assert.equal(doc.querySelectorAll("#nca-results figure svg").length,2);
+  assert.equal(doc.querySelectorAll("#nca-results figure:last-child circle").length,1);
+  assert.doesNotMatch(doc.querySelector("#nca-results").innerHTML,/NaN/);
   fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
   w.eval(fs.readFileSync(__dirname+"/assets/js/selectores.js","utf8"));
   assert.equal(doc.querySelectorAll("details.ssel").length,doc.querySelectorAll("select").length);
-  console.log("PASS: data, optional metadata, modals, path matrix add/remove, all SVG edges, cycle rejection, R script");
+  console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
