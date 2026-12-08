@@ -4,10 +4,16 @@ stopifnot(is.list(out), is.data.frame(out$paths), nrow(out$paths)>0,
           is.data.frame(out$reliability), nrow(out$reliability)==3,
           is.data.frame(out$loadings), nrow(out$loadings)==9,
           nrow(fit$construct_scores)==240)
-library(NCA)
-scores <- as.data.frame(fit$construct_scores)
-set.seed(20260712)
-na <- nca_analysis(scores, c("C1","C2"), "C3", ceilings="ce_fdh", test.rep=100)
-stopifnot(length(na$summaries)==2, length(na$bottlenecks)>0)
-nca_output(na,plots=FALSE,bottlenecks=TRUE,summaries=TRUE,test=TRUE)
+stopifnot(nrow(out$pathHighlights)==3, all(is.finite(out$pathHighlights$beta)),
+          !is.null(out$cross_loadings), !is.null(out$fornell_larcker))
+for (file in c("demo_nca.R", "demo_nca_cr.R")) {
+  source(file)
+  result <- jsonlite::fromJSON("nca.json", simplifyVector=FALSE)
+  stopifnot(length(result$effects)==2, all(vapply(result$effects,function(x) is.numeric(x$d), logical(1))),
+            length(result$bottlenecks$C1)==11, length(result$plots$C1$points)==240,
+            length(result$plots$C1$ceiling)>=2)
+}
+source("demo_boot.R")
+stopifnot(!is.null(out$boot_paths), !is.null(out$boot_total), !is.null(out$boot_indirect),
+          !is.null(out$boot_htmt), nrow(out$boot_htmt)>0)
 message("PASS: native R SEMinR and NCA smoke test")
