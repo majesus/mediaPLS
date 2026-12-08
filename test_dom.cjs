@@ -34,7 +34,17 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(next.hidden,true);
   previous.click();
   assert.equal(w.document.getElementById("advanced").hidden,false);
+  w.api.tab("data");
   await w.document.getElementById("demo").onclick();
+  assert.equal(w.document.getElementById("data").hidden,false);
+  assert.equal(w.document.getElementById("model").hidden,true);
+  assert.match(w.document.getElementById("descriptive").innerHTML,/Distribución de los indicadores/);
+  assert.equal(w.document.querySelector("#descriptive #to-measure").textContent,"Continuar a Medida");
+  w.document.getElementById("to-measure").click();
+  assert.equal(w.document.getElementById("model").hidden,false);
+  assert.equal(w.document.getElementById("measure-dialog").open,true);
+  w.document.querySelector('#measure-dialog [data-close="measure"]').click();
+  w.api.tab("data");
   assert.equal(w.api.state.rows.length,240);
   assert.equal(w.document.querySelectorAll("#grid input:checked").length,9);
   assert.equal(w.api.state.paths.length,3);
