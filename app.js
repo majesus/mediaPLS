@@ -11,7 +11,7 @@ $("open-measure").onclick=()=>{tab("model","measure");openEditor("measure");};$(
 for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 function tab(id,editor){document.querySelectorAll(".page").forEach(e=>e.hidden=e.id!==id);document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===id&&(id!=="model"||b.dataset.editor===(editor||"measure"));b.classList.toggle("on",on);b.setAttribute("aria-current",on?"page":"false");});}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab(b.dataset.tab,b.dataset.editor);if(b.dataset.editor)openEditor(b.dataset.editor);});
-function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.figs={};$("report")&&($("report").disabled=true);$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
+function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.figs={};$("report")&&($("report").disabled=true);$("report-qmd")&&($("report-qmd").disabled=true);$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
 function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else status(e.message||String(e),true);}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
@@ -641,10 +641,11 @@ $("run").onclick=guard(async()=>{
   state.result={contract:{...cfg,engine:result.engine},engine,
     data:{n:prep.n,initial:prep.initial,excluded:prep.missing,missingByItem:prep.missingByItem},results:result};
   renderResults(result,prep);audit();status("Estimación completada · "+result.engine+". Revise las tablas antes de NCA.");
- }finally{endCalculation(job);$("export").disabled=!state.result;$("registry").disabled=!state.result;if($("report"))$("report").disabled=!state.result;}
+ }finally{endCalculation(job);$("export").disabled=!state.result;$("registry").disabled=!state.result;if($("report"))$("report").disabled=!state.result;if($("report-qmd"))$("report-qmd").disabled=!state.result;}
 });
 $("code").onclick=guard(()=>{const {code,prep}=makeR();download("analysis_data.csv",prep.data,"text/csv");download("mediaPLS.R","# Ejecutar junto a analysis_data.csv\n# Nombres internos: ver especificación JSON\n"+code);status("Script R y datos preparados generados. Descargue también la especificación.");});
 $("report")&&($("report").onclick=guard(()=>{download("mediaPLS-informe.md",buildReport(),"text/markdown");status("Informe .md generado con los resultados calculados. Revise los pasajes [COMPLETAR] antes de publicar.");}));
+$("report-qmd")&&($("report-qmd").onclick=guard(()=>{download("mediaPLS-informe.qmd",buildReport({quarto:true}),"text/markdown");status("Informe .qmd generado. Renderícelo con Quarto o Pandoc; para PDF y Word con figuras SVG necesita rsvg-convert.");}));
 $("registry").onclick=()=>download("result_registry.csv",registryCsv({pls:state.result?.results,nca:state.nca}),"text/csv");
 $("export").onclick=()=>download("mediaPLS-resultados.json",JSON.stringify({...state.result,nca:state.nca},null,2),"application/json");
 $("contract").onclick=()=>download("mediaPLS-modelo.json",JSON.stringify(contract(),null,2),"application/json");
@@ -1462,7 +1463,7 @@ function extraFigure(kind,res){
   if(kind==="ipma"||kind==="bipma")return ["Mapa de importancia y desempeño",standalone(ipmaPlot(kind==="bipma"?{...res,ipma:res.bipma}:res).match(/<svg[\s\S]*?<\/svg>/)?.[0]||"")];
   return null;
 }
-function buildReport(){
+function buildReport(opts={}){
   if(!state.result)throw Error("Estime el modelo antes de generar el informe.");
   const R=state.result,r=R.results,cfg=R.contract,d=R.data||{},today=new Date().toISOString().slice(0,10);
   let tn=0,fn=0;const refs=new Set(["hair2022"]),out=[];
@@ -1472,6 +1473,7 @@ function buildReport(){
   const reflective=state.constructs.filter(c=>c.type==="R").length,formative=state.constructs.length-reflective;
   const local=/local/i.test(r.engine||R.engine||"")||/Python/i.test(r.R||"");
   const cfgRows=state.constructs.map(c=>({construct:c.name,modo:c.type==="R"?"A (reflectivo)":"B (formativo)",indicadores:c.items.map(i=>state.headers[i]).join(", "),n_indicadores:c.items.length}));
+  if(opts.quarto)out.push('---','title: "Informe de resultados PLS-SEM"','lang: es','format:','  pdf: default','  docx: default','  html: default','---','');
   out.push("# Informe de resultados PLS-SEM","",
     "> Borrador generado por mediaPLS el "+today+". Contiene únicamente los resultados calculados en esta sesión. Los pasajes marcados como **[COMPLETAR]** requieren decisión de la persona autora y no deben publicarse sin revisión. Los criterios marcados (✓ cumple · ▲ revisar · ✕ no cumple) son orientativos, no veredictos.","",
     "## 1. Métodos","","### 1.1 Datos","",
@@ -1494,7 +1496,8 @@ function buildReport(){
   out.push("### Reproducibilidad","","Semilla "+cfg.seed+"; el contrato del modelo y el registro de resultados (CSV) pueden descargarse desde la aplicación y permiten rastrear cada cifra hasta su fila.","",
     "## 2. Diagrama estructural","");
   F("Modelo estructural estimado. β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero) y R² en los constructos endógenos",structuralSvg(r));
-  out.push("<details><summary>Versión editable (Mermaid)</summary>","","```mermaid",mermaidModel(r),"```","","</details>","","## 3. Resultados de la estimación","");
+  if(opts.quarto)out.push('::: {.content-visible when-format="html"}',"","```{mermaid}",mermaidModel(r),"```",":::","","## 3. Resultados de la estimación","");
+  else out.push("<details><summary>Versión editable (Mermaid)</summary>","","```mermaid",mermaidModel(r),"```","","</details>","","## 3. Resultados de la estimación","");
   F("Cargas externas",svgLoadings(r));F("HTMT entre constructos",svgHtmt(r));
   for(const [title,key,note] of PLS_SECTIONS)T(title,r[key],note);
   for(const block of r.information_criteria||[])T("Criterios de información"+(block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
@@ -1519,6 +1522,7 @@ function buildReport(){
     "- Los resultados son estimaciones puntuales de una muestra; las conclusiones causales requieren diseño y teoría que esta aplicación no puede aportar.",
     "- Los umbrales son referencias orientativas y no constituyen veredictos.",
     "- "+(local?"El motor local no es una ejecución de SEMinR/cSEM; repita el análisis con R nativo antes de publicar. ":"")+"FIMIX, el IPMA, el benchmark IA de CVPAT y el índice de mediación moderada no tienen equivalente nativo en SEMinR ni en cSEM.",
+    "- Cite el software con el `CITATION.cff` de mediaPLS y, además, cada paquete y método empleado (autoría y licencias en `NOTICE.md`; en R, `citation(\"seminr\")`, `citation(\"NCA\")`, `citation(\"cSEM\")`).",
     "- Este informe es un borrador técnico: no sustituye la revisión metodológica independiente ni el juicio de la persona autora.","",
     "## Referencias","",...[...refs].map(k=>"- "+REFS[k]),"","*Compruebe cada referencia antes de publicar.*","");
   return out.join("\n");

@@ -4,14 +4,14 @@ Este documento distingue lo **verificado** en esta revisión de lo que **no pudo
 
 ## Licencia de mediaPLS
 
-El repositorio **no incluye archivo `LICENSE`**. Sin él, el código se rige por defecto por los derechos de autor del titular y no se concede permiso de reutilización. La elección de licencia corresponde al titular, Manuel J. Sánchez-Franco; no se ha añadido ninguna. Como referencia, su repositorio mediaESS usa licencia MIT. Antes de CRAN debe decidirse (ver abajo).
+mediaPLS se distribuye bajo **licencia MIT**, © 2026 Manuel Jesús Sánchez Franco (archivo `LICENSE`), como mediaESS. La MIT cubre solo el código y los documentos originales; los motores incluidos son CC BY 4.0 y los paquetes de terceros conservan su licencia. Autoría, versión y licencia de cada componente: [NOTICE.md](../NOTICE.md). Antes de CRAN debe revisarse la compatibilidad con GPL de las dependencias y la política de propiedad intelectual de la institución del titular.
 
 ## Componentes incluidos en el repositorio
 
 | Componente | Origen | Licencia | Estado |
 |---|---|---|---|
 | `assets/py/plspm_fallback.py` (PLS-PM 1.2.0) y `assets/py/nca_fallback.py` (NCA 1.0.0) | Skill `pls-sem-seminr` v2.4.0, de Manuel J. Sánchez-Franco / OpenAI | CC BY 4.0 (según la cabecera de la skill y el README) | Verificado en la skill. Copia sin modificar (SHA-256 idéntico al de `ENGINE_SHA256.txt`). CC BY 4.0 exige atribución, enlace a la licencia e indicar cambios |
-| `assets/py/extras.py`, cambios de `bridge.py`, `app.js`, tests y documentos de esta auditoría | Nuevos, escritos con asistencia de IA (Claude) | Sin licencia definida (la del repositorio, cuando exista) | Pendiente de decisión del titular |
+| `assets/py/extras.py`, cambios de `bridge.py`, `app.js`, tests y documentos de esta auditoría | Nuevos, escritos con asistencia de IA (Claude) | MIT (la del repositorio) | Titular: Manuel Jesús Sánchez Franco, responsable de su revisión y publicación |
 | Estilo visual | Inspirado en mediaESS (MIT, titular M. J. Sánchez-Franco) | MIT | Verificado |
 | Datos de ejemplo (TAM) | Generados sintéticamente por la propia app | Sin datos de terceros | No son una investigación real |
 

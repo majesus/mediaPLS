@@ -94,7 +94,7 @@ La auditoría inicial no equivale a PLS-Score o SCoRe.
 
 ## Licencias y avisos
 
-El repositorio **no tiene licencia definida** (decisión pendiente del titular). Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; SEMinR (GPL-3), NCA (GPL ≥ 3) y cSEM (GPL-3) son GPL (verificado en su `DESCRIPTION`). Los análisis añadidos son implementaciones propias; se contrastaron con SEMinR, cSEM y NCA nativos en un conjunto de datos sintético (`docs/validacion-r-nativo.md`), con excepciones documentadas (FIMIX, IPMA, CVPAT-IA); no son una validación general. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
+mediaPLS se distribuye bajo **licencia MIT** (© 2026 Manuel Jesús Sánchez Franco; ver `LICENSE`), sin perjuicio de las licencias de terceros: autoría y licencia de cada motor, paquete y método en [NOTICE.md](NOTICE.md). Para citar el software, `CITATION.cff`. Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; SEMinR (GPL-3), NCA (GPL ≥ 3) y cSEM (GPL-3) son GPL (verificado en su `DESCRIPTION`). Los análisis añadidos son implementaciones propias; se contrastaron con SEMinR, cSEM y NCA nativos en un conjunto de datos sintético (`docs/validacion-r-nativo.md`), con excepciones documentadas (FIMIX, IPMA, CVPAT-IA); no son una validación general. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
 
 ## Hacia CRAN
 

@@ -238,7 +238,9 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
     for(const re of [/^# Informe de resultados PLS-SEM/m,/## 1\. Métodos/,/### 1\.3 Estimación/,/## 2\. Diagrama estructural/,/```mermaid/,/data:image\/svg\+xml;base64,/,
       /\*\*Tabla 1\.\*\* Especificación del modelo de medida/,/\| Constructo \|/,/motor local de mediaPLS|no es una ejecución de SEMinR/,/PLSpredict \(Shmueli et al\., 2019\)/,/\*\*\[COMPLETAR/,/## Referencias/,/Henseler, J\., Ringle, C\. M\., y Sarstedt, M\. \(2015\)/])
       assert.match(md,re,String(re));
-    assert.match(md,/No se ejecutó bootstrap/);
+    assert.match(md,/No se ejecutó bootstrap/);assert.match(md,/CITATION\.cff/);assert.doesNotMatch(md,/^---\ntitle:/);
+    const qmd=w.api.buildReport({quarto:true});
+    assert.match(qmd,/^---\ntitle: "Informe de resultados PLS-SEM"\nlang: es\nformat:\n  pdf: default/);assert.match(qmd,/```\{mermaid\}/);assert.doesNotMatch(qmd,/<details>/);
     assert.match(md,/✓/);assert.match(md,/✕/);                      // marcas de umbral en las tablas (cargas 0,55)
     assert.doesNotMatch(md,/Ringle y Sarstedt, 2016|ipma\)/);   // solo se citan los análisis ejecutados: IPMA no se ejecutó
     const svg=w.api.structuralSvg(res);
