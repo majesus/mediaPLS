@@ -71,7 +71,7 @@ $("add-construct").onclick=guard(()=>{addConstruct($("construct-name").value,"R"
 function demo(){let k=731;const u=()=>((k=(Math.imul(k,1664525)+1013904223)>>>0)/4294967296);const z=()=>Math.sqrt(-2*Math.log(Math.max(u(),1e-12)))*Math.cos(2*Math.PI*u());let rows=[];for(let i=0;i<240;i++){const f=z(),v=.6*f+.8*z(),y=.45*v+.3*f+.8*z();rows.push([f,v,y].flatMap(x=>[1,2,3].map(()=>Math.max(1,Math.min(7,Math.round(4+x+.65*z()))))));}return csv(["FAC1","FAC2","FAC3","UTI1","UTI2","UTI3","INT1","INT2","INT3"],rows);}
 $("demo").onclick=guard(async()=>{$("decimal").value=".";$("sep").value=",";await load(demo(),"TAM sintético.csv",",");addConstruct("Facilidad","R",[0,1,2],"Manifestaciones de facilidad percibida.");addConstruct("Utilidad","R",[3,4,5],"Manifestaciones de utilidad percibida.");addConstruct("Intención","R",[6,7,8],"Manifestaciones de intención de uso.");state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];$("missing").value="reject";invalidate();render();tab("model");});
 function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";$("preview").innerHTML=state.headers.length?'<details><summary>Vista de los datos (10 casos)</summary>'+table(state.headers,state.rows.slice(0,10))+'</details>':"";
- renderMeasureMatrix(c,eligible);
+ renderMeasureMatrix(c,eligible);renderDescriptive();
  const old=$("outcome").value;$("outcome").innerHTML=c.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
  renderPathMatrix();graph();conditions();renderAdvanced();audit();
  $("measure-count").textContent=c.length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
@@ -1462,7 +1462,7 @@ function resultFigures(r){
 }
 document.addEventListener("click",e=>{
   const b=e.target?.closest?.(".fig-dl");
-  if(b&&state.figs[b.dataset.fig])download("mediaPLS-"+b.dataset.fig+".svg",standalone(state.figs[b.dataset.fig]),"image/svg+xml");
+  const svg=b&&(state.figs[b.dataset.fig]||descFigs[b.dataset.fig]);if(svg)download("mediaPLS-"+b.dataset.fig+".svg",standalone(svg),"image/svg+xml");
 });
 
 /* ---------------------------------- Informe Markdown ---------------------------------- */
@@ -1591,6 +1591,7 @@ function buildReport(opts={}){
     "El modelo incluye "+state.constructs.length+" constructos ("+reflective+" reflectivos en Modo A y "+formative+" formativos en Modo B) y "+state.paths.length+" trayectorias estructurales. **[COMPLETAR: fundamentación teórica de cada constructo y de cada hipótesis.]**","");
   T("Especificación del modelo de medida",cfgRows,"Constructos, modo de medida e indicadores.");
   T("Trayectorias especificadas",state.paths.map(([a,b])=>({origen:label(a),destino:label(b)})),"Relaciones del modelo estructural.");
+  T("Estadísticos descriptivos de los indicadores",descReport(),"Calculados sobre todos los casos cargados antes de la estimación; asimetría y curtosis (exceso) con momentos muestrales.");
   out.push("### 1.3 Estimación y remuestreo","",
     "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+"), con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+". "+
     (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
@@ -1668,6 +1669,119 @@ function buildReport(opts={}){
     "- Este informe es un borrador técnico: no sustituye la revisión metodológica independiente ni el juicio de la persona autora.","",
     "## Referencias","",...[...refs].map(k=>"- "+REFS[k]),"","*Compruebe cada referencia antes de publicar.*","");
   return out.join("\n");
+}
+
+/* ---------------------------------- Descriptivo (previo a la estimación) ---------------------------------- */
+const descFigs={};
+const dnum=(v,d=2)=>Number.isFinite(v)?v.toFixed(d).replace(".",","):"—";
+function describeColumn(i){
+  const v=[];let miss=0;
+  for(const r of state.rows){const x=numeric(r[i]);if(x===null||Number.isNaN(x))miss++;else v.push(x);}
+  const n=v.length;if(!n)return null;
+  const mean=v.reduce((a,b)=>a+b,0)/n,m2=v.reduce((a,b)=>a+(b-mean)**2,0)/n;
+  const m3=v.reduce((a,b)=>a+(b-mean)**3,0)/n,m4=v.reduce((a,b)=>a+(b-mean)**4,0)/n;
+  const min=Math.min(...v),max=Math.max(...v);
+  return {values:v,n,miss,mean,sd:n>1?Math.sqrt(m2*n/(n-1)):NaN,min,max,
+    skew:m2>0?m3/m2**1.5:NaN,kurt:m2>0?m4/m2**2-3:NaN,
+    pmin:100*v.filter(x=>x===min).length/n,pmax:100*v.filter(x=>x===max).length/n,distinct:new Set(v).size};
+}
+function descTargets(){
+  const assigned=state.constructs.filter(c=>c.items.length);
+  if(assigned.length)return {assigned:true,groups:assigned.map((c,k)=>({id:c.id,name:c.name,color:CONSTRUCT_PAL[k%CONSTRUCT_PAL.length],items:c.items}))};
+  const cols=state.headers.map((h,i)=>i).filter(i=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i])))).slice(0,30);
+  return {assigned:false,groups:cols.length?[{id:"_",name:"Variables numéricas",color:CONSTRUCT_PAL[1],items:cols}]:[]};
+}
+function descFlag(key,x){
+  if(key==="miss")return x.miss>0?"warn":"ok";
+  if(key==="sd")return x.sd===0||!Number.isFinite(x.sd)?"bad":"ok";
+  if(key==="skew")return !Number.isFinite(x.skew)?null:Math.abs(x.skew)>2?"bad":Math.abs(x.skew)>1?"warn":"ok";
+  if(key==="kurt")return !Number.isFinite(x.kurt)?null:Math.abs(x.kurt)>7?"bad":Math.abs(x.kurt)>3?"warn":"ok";
+  if(key==="pmin"||key==="pmax")return x[key]>30?"bad":x[key]>15?"warn":"ok";
+  return null;
+}
+const DESC_COLS=[["name","Indicador"],["group","Constructo"],["n","n"],["miss","Ausentes"],["mean","Media"],["sd","DT"],["min","Mín."],["max","Máx."],["skew","Asimetría"],["kurt","Curtosis"],["pmin","% en mín."],["pmax","% en máx."]];
+function descRows(){
+  const t=descTargets(),rows=[];
+  for(const g of t.groups)for(const i of g.items){const x=describeColumn(i);if(x)rows.push({i,header:state.headers[i],group:g,x});}
+  return {t,rows};
+}
+function descCell(key,r){
+  const x=r.x;
+  switch(key){case"name":return esc(r.header);case"group":return r.group.id==="_"?"—":esc(r.group.name);
+    case"n":return String(x.n);case"miss":return String(x.miss);case"mean":return dnum(x.mean);case"sd":return dnum(x.sd);
+    case"min":return dnum(x.min,x.min%1?2:0);case"max":return dnum(x.max,x.max%1?2:0);
+    case"skew":return dnum(x.skew);case"kurt":return dnum(x.kurt);case"pmin":case"pmax":return dnum(x[key],1);}
+}
+function descTable(rows){
+  const head=DESC_COLS.map(([k,t])=>'<th scope="col"'+(k==="name"||k==="group"?'':' class="result-number"')+'>'+esc(t)+'</th>').join("");
+  const body=rows.map(r=>'<tr>'+DESC_COLS.map(([k])=>{const f=descFlag(k,r.x);
+    return '<td'+(k==="name"||k==="group"?'':' class="result-number'+(f&&f!=="ok"?" fl fl-"+f:"")+'"')+'>'+descCell(k,r)+'</td>';}).join("")+'</tr>').join("");
+  return '<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="Estadísticos descriptivos"><table class="res"><thead><tr>'+head+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+}
+function descSummary(rows){
+  const cnt=k=>rows.filter(r=>{const f=descFlag(k,r.x);return f&&f!=="ok";}),out=[];
+  const add=(k,text,plain)=>{const l=cnt(k);out.push({text:l.length?l.length+" de "+rows.length+" indicadores requieren atención ("+text+"): "+l.slice(0,6).map(r=>r.header).join(", ")+(l.length>6?"…":"")+".":"Ningún indicador presenta problemas ("+text+").",
+    plain,worst:l.some(r=>descFlag(k,r.x)==="bad")?"bad":l.length?"warn":"ok"});};
+  add("miss","valores ausentes","Los ausentes reducen la muestra o obligan a elegir un tratamiento; decídalo en la estimación.");
+  add("sd","varianza nula","Un indicador sin variación no aporta información y rompe la estimación.");
+  add("skew","|asimetría| > 1 revisar, > 2 no cumple","Una distribución muy sesgada concentra las respuestas en un lado; PLS-SEM no exige normalidad, pero los valores extremos pueden influir en cargas y pesos.");
+  add("kurt","|curtosis| > 3 revisar, > 7 no cumple","Una curtosis alta indica colas pesadas: pocos casos extremos.");
+  const ext=rows.filter(r=>["pmin","pmax"].some(k=>{const f=descFlag(k,r.x);return f&&f!=="ok";}));
+  out.push({text:ext.length?ext.length+" de "+rows.length+" indicadores acumulan más del 15 % de respuestas en un extremo ("+ext.slice(0,6).map(r=>r.header).join(", ")+(ext.length>6?"…":"")+").":"Ningún indicador acumula más del 15 % en un extremo.",
+    plain:"Un efecto suelo o techo limita la variación observable y, en NCA, el espacio vacío cerca de ese borde puede ser un artefacto de la escala.",
+    worst:ext.some(r=>["pmin","pmax"].some(k=>descFlag(k,r.x)==="bad"))?"bad":ext.length?"warn":"ok"});
+  return out;
+}
+function histSvg(g,rows){
+  const colW=176,cellH=104,cols=2,top=30,rowsN=Math.ceil(rows.length/cols),W=cols*colW+16,H=top+rowsN*cellH+8;
+  let inner='<rect x="12" y="10" width="10" height="10" fill="'+g.color+'"/><text x="28" y="19" font-weight="800">'+esc(g.name)+'</text>';
+  rows.forEach((r,k)=>{
+    const x0=12+(k%cols)*colW,y0=top+Math.floor(k/cols)*cellH,x=r.x,w=colW-24,h=52;
+    let bins;
+    if(x.distinct<=12){const keys=[...new Set(x.values)].sort((a,b)=>a-b);bins=keys.map(v=>({lab:v,c:x.values.filter(q=>q===v).length}));}
+    else{const nb=10,st=(x.max-x.min)/nb;bins=Array.from({length:nb},(_,b)=>({lab:x.min+b*st,c:0}));for(const v of x.values)bins[Math.min(nb-1,Math.floor((v-x.min)/st))].c++;}
+    const mx=Math.max(...bins.map(b=>b.c)),bw=w/bins.length;
+    inner+='<text x="'+x0+'" y="'+(y0+10)+'" font-size="11" font-weight="700">'+esc(String(r.header).slice(0,24))+'</text>'+
+      bins.map((b,q)=>'<rect x="'+(x0+q*bw+1)+'" y="'+(y0+16+h-b.c/mx*h)+'" width="'+Math.max(1,bw-2)+'" height="'+(b.c/mx*h)+'" fill="'+g.color+'" fill-opacity=".88"/>').join("")+
+      '<path d="M'+x0+' '+(y0+16+h)+'H'+(x0+w)+'" stroke="'+COL.ink+'"/>'+
+      '<text x="'+x0+'" y="'+(y0+16+h+12)+'" font-size="9" fill="'+COL.mute+'">'+dnum(x.min,x.min%1?1:0)+'</text>'+
+      '<text x="'+(x0+w)+'" y="'+(y0+16+h+12)+'" font-size="9" text-anchor="end" fill="'+COL.mute+'">'+dnum(x.max,x.max%1?1:0)+'</text>'+
+      '<text x="'+(x0+w/2)+'" y="'+(y0+16+h+12)+'" font-size="9" text-anchor="middle" fill="'+COL.mute+'">media '+dnum(x.mean)+'</text>';
+  });
+  return svgDoc(W,H,inner,"Distribución de los indicadores de "+g.name);
+}
+function descCorr(rows){
+  const out=[];
+  for(const g of descTargets().groups){if(g.id==="_")continue;const rs=rows.filter(r=>r.group.id===g.id);
+    for(let a=0;a<rs.length;a++)for(let b=a+1;b<rs.length;b++){
+      const pairs=[];state.rows.forEach(row=>{const u=numeric(row[rs[a].i]),v=numeric(row[rs[b].i]);if(u!==null&&v!==null&&!Number.isNaN(u)&&!Number.isNaN(v))pairs.push([u,v]);});
+      const n=pairs.length;if(n<3)continue;
+      const mu=pairs.reduce((s,p)=>s+p[0],0)/n,mv=pairs.reduce((s,p)=>s+p[1],0)/n;
+      const sxy=pairs.reduce((s,p)=>s+(p[0]-mu)*(p[1]-mv),0),sxx=pairs.reduce((s,p)=>s+(p[0]-mu)**2,0),syy=pairs.reduce((s,p)=>s+(p[1]-mv)**2,0);
+      out.push({constructo:g.name,indicador_a:rs[a].header,indicador_b:rs[b].header,r:sxx>0&&syy>0?sxy/Math.sqrt(sxx*syy):NaN,n});}}
+  return out;
+}
+function renderDescriptive(){
+  const el=$("descriptive");if(!el)return;
+  for(const k of Object.keys(descFigs))delete descFigs[k];
+  if(!state.headers.length||!state.rows.length){el.innerHTML="";return;}
+  const {t,rows}=descRows();
+  if(!rows.length){el.innerHTML="";return;}
+  const figs=t.groups.map(g=>{const rs=rows.filter(r=>r.group.id===g.id);if(!rs.length)return "";
+    const key="desc-"+String(g.id).replace(/\W/g,"");const svg=histSvg(g,rs);descFigs[key]=svg;
+    return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+
+      '<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("");
+  const corr=descCorr(rows).map(r=>({...r,flag:Math.abs(r.r)>=.9?"warn":"ok"}));
+  const corrTable=corr.length?'<details class="result-section"><summary>Correlaciones entre indicadores del mismo constructo</summary><p class="hint">Correlación de Pearson con los casos que tienen ambos valores. Un valor ≥ 0,90 sugiere indicadores casi redundantes (criterio orientativo).</p>'+
+    '<div class="datawrap tablewrap result-table" tabindex="0"><table class="res"><thead><tr><th>Constructo</th><th>Indicador</th><th>Indicador</th><th class="result-number">r</th><th class="result-number">n</th></tr></thead><tbody>'+
+    corr.map(r=>'<tr><td>'+esc(r.constructo)+'</td><td>'+esc(r.indicador_a)+'</td><td>'+esc(r.indicador_b)+'</td><td class="result-number'+(r.flag==="warn"?" fl fl-warn":"")+'">'+dnum(r.r)+'</td><td class="result-number">'+r.n+'</td></tr>').join("")+'</tbody></table></div></details>':"";
+  el.innerHTML='<div class="panel d desc-panel"><div class="overline">Descriptivo · antes de estimar</div><h2>Distribución de los indicadores</h2>'+
+    '<p class="hint">Estadísticos calculados solo con los datos cargados'+(t.assigned?', agrupados por constructo con un color por constructo.':'. Asigne indicadores en Medida para agruparlos por constructo.')+' Asimetría y curtosis (exceso) con momentos muestrales; los avisos son orientativos, no veredictos.</p>'+
+    descTable(rows)+readingBlock(descSummary(rows))+
+    '<div class="modhead"><div class="legend-line"><b>Histogramas</b><span class="legend-tail">una barra por valor, o diez intervalos si hay más de doce valores</span></div></div><div class="nca-figures">'+figs+'</div>'+corrTable+'</div>';
+}
+function descReport(){
+  const {rows}=descRows();return rows.map(r=>({indicador:r.header,constructo:r.group.id==="_"?"":r.group.name,n:r.x.n,ausentes:r.x.miss,media:r.x.mean,dt:r.x.sd,minimo:r.x.min,maximo:r.x.max,asimetria:r.x.skew,curtosis_exceso:r.x.kurt,pct_en_minimo:r.x.pmin,pct_en_maximo:r.x.pmax}));
 }
 
 render();
