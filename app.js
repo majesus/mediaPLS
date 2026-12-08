@@ -48,7 +48,14 @@ pipelineButtons.forEach(button=>button.onclick=()=>{
   if(!target||busy)return;
   openStage(target,true);
 });
-function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};$("report")&&($("report").disabled=true);$("report-qmd")&&($("report-qmd").disabled=true);$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
+function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};reportState();$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
+function reportState(){
+  const on=!!state.result,ex=Object.keys(state.extras||{}).length;
+  document.querySelectorAll(".rep-md,.rep-qmd").forEach(b=>{b.disabled=!on;});
+  const txt=on?"El informe incluirá: estimación · NCA "+(state.nca?"(ejecutado)":"(aún no ejecutado)")+" · análisis adicionales "+(ex?"("+ex+" ejecutados)":"(ninguno ejecutado)")+". Descárguelo al terminar todos los análisis.":
+    "Estime el modelo para habilitar el informe; incluirá además el NCA y los análisis adicionales que ejecute.";
+  document.querySelectorAll(".rep-scope").forEach(p=>{p.textContent=txt;});
+}
 function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else status(e.message||String(e),true);}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
@@ -148,7 +155,7 @@ function graph(vertical=window.matchMedia?.("(max-width: 560px)").matches||false
 window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph());
 function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
 $("outcome").onchange=()=>{conditions();invalidateNCA();};
-function invalidateNCA(){state.nca=null;$("nca-results").innerHTML="";audit();}
+function invalidateNCA(){state.nca=null;reportState();$("nca-results").innerHTML="";audit();}
 for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(id).onchange=invalidateNCA;
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
@@ -399,11 +406,13 @@ function flagSummary(title,rows,columns){
   });
 }
 function readingBlock(summary,extra=[]){
-  const items=[...summary.map(s=>'<li class="rd-'+s.worst+'"><b>'+FLAG_ICON[s.worst]+'</b> '+esc(s.text)+(s.plain?' <small>'+esc(s.plain)+'</small>':'')+'</li>'),
+  const items=[...summary.map(s=>'<li class="rd-'+s.worst+'">'+esc(s.text)+(s.plain?' <small>'+esc(s.plain)+'</small>':'')+'</li>'),
     ...extra.map(t=>'<li>'+esc(t)+'</li>')];
-  return items.length?'<div class="reading"><div class="kick">En palabras sencillas</div><ul>'+items.join("")+'</ul></div>':"";
+  const worst=summary.some(s=>s.worst==="bad")?"bad":summary.some(s=>s.worst==="warn")?"warn":"ok";
+  return items.length?'<details class="reading rd-'+worst+'"><summary>En palabras sencillas</summary><ul>'+items.join("")+'</ul></details>':"";
 }
-const FLAG_LEGEND='<div class="flag-legend" role="note"><b>Cómo leer las tablas:</b> <span class="fl fl-ok">✓ cumple</span> <span class="fl fl-warn">▲ revisar</span> <span class="fl fl-bad">✕ no cumple</span> el umbral habitual (carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (puntual; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero). Son criterios orientativos, no veredictos.</div>';
+const FLAG_LEGEND='<div class="modhead"><div class="legend-line"><b>Cómo leer las tablas</b><span class="fl fl-ok">cumple</span><span class="fl fl-warn">revisar</span><span class="fl fl-bad">no cumple</span></div>'+
+  '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (puntual; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro plegable «En palabras sencillas» de cada tabla lleva un marcador del color del peor resultado que resume.</p></details></div>';
 function output(title,value,note,{open=false,extra=[]}={}) {
   const rows=Array.isArray(value)?value.filter(row=>row&&typeof row==="object"&&!Array.isArray(row)):
     value&&typeof value==="object"?Object.entries(value)
@@ -517,14 +526,14 @@ function renderNca(result) {
     label(row.condition)+" → "+label(result.outcome), "d = "+resultCell(row.d,"d"),
     (Number.isFinite(row.p_value) ? "p de permutación = "+resultCell(row.p_value,"p_value")+" · " : "")+technique+" · "+(ncaSupported(row)?"necesidad cuantitativa respaldada":"necesidad cuantitativa no respaldada")));
   $("nca-results").innerHTML='<div class="result-headlines">'+cards.join("")+'</div>'+
-    '<div class="reading reading-main"><div class="kick">En palabras sencillas</div><ul>'+
+    '<details class="reading reading-main rd-ok"><summary>En palabras sencillas</summary><ul>'+
     '<li>NCA no pregunta cuánto aumenta el resultado, sino si un nivel bajo de la condición lo impide: una condición necesaria es un requisito, no una garantía.</li>'+
     '<li>Para hablar de necesidad hacen falta dos cosas: un tamaño del efecto d de al menos 0,10 y una prueba de permutación con p &lt; 0,05. '+
     (shown.length?'Cumplen ambas: '+shown.map(id=>esc(label(id))).join(", ")+'.':'Ninguna condición cumple ambas.')+
     ' Falta además el argumento teórico, que ninguna cifra sustituye.</li>'+
     (["nq1","nq2","nq3"].every(id=>$(id)&&$(id).value.trim())?'<li>Las tres preguntas teóricas están cumplimentadas; la app no evalúa su calidad: revíselas usted.</li>':
       '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
-    '</ul></div>'+FLAG_LEGEND+
+    '</ul></details>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
     esc(technique)+' · alcance empírico · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
     ncaFigures(result)+output("Veredicto cuantitativo de necesidad",verdicts,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05. No es una conclusión completa sin argumento teórico.",{open:true})+
@@ -696,11 +705,13 @@ $("run").onclick=guard(async()=>{
   state.result={contract:{...cfg,engine:result.engine},engine,
     data:{n:prep.n,initial:prep.initial,excluded:prep.missing,missingByItem:prep.missingByItem,sourceRows:prep.sourceRows},results:result};
   renderResults(result,prep);audit();status("Estimación completada · "+result.engine+". Revise las tablas antes de NCA.");
- }finally{endCalculation(job);$("export").disabled=!state.result;$("registry").disabled=!state.result;if($("report"))$("report").disabled=!state.result;if($("report-qmd"))$("report-qmd").disabled=!state.result;}
+ }finally{endCalculation(job);$("export").disabled=!state.result;$("registry").disabled=!state.result;reportState();}
 });
 $("code").onclick=guard(()=>{const {code,prep}=makeR();download("analysis_data.csv",prep.data,"text/csv");download("mediaPLS.R","# Ejecutar junto a analysis_data.csv\n# Nombres internos: ver especificación JSON\n"+code);status("Script R y datos preparados generados. Descargue también la especificación.");});
-$("report")&&($("report").onclick=guard(()=>{download("mediaPLS-informe.md",buildReport(),"text/markdown");status("Informe .md generado con los resultados calculados. Revise los pasajes [COMPLETAR] antes de publicar.");}));
-$("report-qmd")&&($("report-qmd").onclick=guard(()=>{download("mediaPLS-informe.qmd",buildReport({quarto:true}),"text/markdown");status("Informe .qmd generado. Renderícelo con Quarto o Pandoc; para PDF y Word con figuras SVG necesita rsvg-convert.");}));
+const reportMd=guard(()=>{download("mediaPLS-informe.md",buildReport(),"text/markdown");status("Informe .md generado con los resultados calculados. Revise los pasajes [COMPLETAR] antes de publicar.");});
+document.addEventListener("click",e=>{if(e.target?.closest?.(".rep-md"))reportMd();});
+const reportQmd=guard(()=>{download("mediaPLS-informe.qmd",buildReport({quarto:true}),"text/markdown");status("Informe .qmd generado. Renderícelo con Quarto o Pandoc; para PDF y Word con figuras SVG necesita rsvg-convert.");});
+document.addEventListener("click",e=>{if(e.target?.closest?.(".rep-qmd"))reportQmd();});
 const RESULTS_FILE="mediaPLS-resultados.json";
 $("registry").onclick=()=>download("result_registry.csv",registryCsv({pls:state.result?.results,nca:state.nca,
   ...Object.fromEntries(Object.entries({...state.extras,...state.advanced}).map(([kind,run])=>[kind,run.result]))}),"text/csv");
@@ -819,7 +830,7 @@ $("run-nca").onclick=guard(async()=>{
       const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("nca.json"))));
       state.nca={...result,...common,engine:"Paquete NCA (R)",script};
     }
-    renderNca(state.nca);
+    renderNca(state.nca);reportState();
     if(state.nca.raw) {
       const original=document.createElement("button");
       original.className="btn";
@@ -1181,7 +1192,7 @@ function ipmaPlot(result) {
 }
 function renderExtra(kind,result,request) {
   const lect=result.lectura||[];
-  const reading='<div class="reading reading-main"><div class="kick">En palabras sencillas</div><ul>'+lect.map(t=>'<li>'+esc(pretty(t))+'</li>').join("")+'</ul></div>';
+  const reading='<details class="reading reading-main rd-ok"><summary>En palabras sencillas</summary><ul>'+lect.map(t=>'<li>'+esc(pretty(t))+'</li>').join("")+'</ul></details>';
   const note=result.nota?'<p class="hint">'+esc(result.nota)+'</p>':"";
   let head="",body="";
   const L=t=>t;
@@ -1285,7 +1296,7 @@ async function runExtra() {
     status("Análisis completado · "+XKINDS[kind].split(" · ")[0]+" (motor local PLS-PM).");
     window.__lastExtra={kind,result};
     state.extras[kind]={result,options:request.options,meta:request.meta};
-    if($("report"))$("report").title="El informe incluye los análisis adicionales y NCA ejecutados hasta ahora.";
+    reportState();
   } finally {endCalculation(job);}
 }
 if($("x-kind")) {
@@ -1299,6 +1310,7 @@ if($("x-kind")) {
    Figuras de resultados e informe .md. Todo se construye con las estimaciones calculadas en esta
    sesión: no hay ejemplos ni datos de muestra. Las figuras son SVG autónomos (descargables).
    ------------------------------------------------------------------------------------------------ */
+const CONSTRUCT_PAL=["#C8102E","#1A1A1A","#2F6B4F","#D69E2E","#3F4A5A","#8A4B6B","#2C7A9B","#9A6B3F"];
 const COL={ok:"#2F6B4F",warn:"#B7791F",bad:"#C8102E",ink:"#1A1A1A",mute:"#3F4A5A",grid:"#ddd9d2"};
 const f2=v=>Number.isFinite(v)?v.toFixed(2).replace(".",","):"—";
 const f3=v=>Number.isFinite(v)?v.toFixed(3).replace(".",","):"—";
@@ -1352,12 +1364,13 @@ function svgLoadings(r){
   const groups=[...new Set(rows.map(x=>x.construct))];
   const x0=left,x1=left+bar,tx=v=>x0+v*bar;
   const body=groups.map(g=>{
-    let s='<text x="12" y="'+y+'" font-weight="800">'+esc(label(g))+'</text>';y+=rh*.8;
+    const cc=CONSTRUCT_PAL[groups.indexOf(g)%CONSTRUCT_PAL.length];
+    let s='<rect x="12" y="'+(y-10)+'" width="10" height="10" fill="'+cc+'"/><text x="28" y="'+y+'" font-weight="800">'+esc(label(g))+'</text>';y+=rh*.8;
     for(const x of rows.filter(q=>q.construct===g)){
-      const flag=x.loading>=.708?"ok":x.loading>=.4?"warn":"bad";
+      const low=x.loading<.708;
       s+='<text x="'+(left-8)+'" y="'+(y+13)+'" text-anchor="end">'+esc(pretty(x.indicator))+'</text>'+
-         '<rect x="'+x0+'" y="'+(y+3)+'" width="'+Math.max(0,Math.min(1,x.loading))*bar+'" height="'+(rh-8)+'" fill="'+COL[flag]+'"/>'+
-         '<text x="'+(tx(Math.max(0,Math.min(1,x.loading)))+6)+'" y="'+(y+13)+'">'+f3(x.loading)+'</text>';
+         '<rect x="'+x0+'" y="'+(y+3)+'" width="'+Math.max(0,Math.min(1,x.loading))*bar+'" height="'+(rh-8)+'" fill="'+cc+'" fill-opacity="'+(low?.45:.9)+'"/>'+
+         '<text x="'+(tx(Math.max(0,Math.min(1,x.loading)))+6)+'" y="'+(y+13)+'"'+(low?' font-weight="800" fill="'+COL.bad+'"':'')+'>'+f3(x.loading)+(low?' · &lt; 0,708':'')+'</text>';
       y+=rh;
     }
     return s+(y+=8,"");
@@ -1383,14 +1396,14 @@ function svgHtmt(r){
     inner+='<text x="'+(left-8)+'" y="'+(top+ri*cell+cell/2+4)+'" text-anchor="end">'+esc(label(a).slice(0,18))+'</text>';
     ids.slice(0,ri+1).forEach((b,j)=>{
       const v=get(a,b)??get(b,a);if(v===null)return;
-      const flag=v<.85?"ok":"warn";
-      inner+='<rect x="'+(left+j*cell+2)+'" y="'+(top+ri*cell+2)+'" width="'+(cell-4)+'" height="'+(cell-4)+'" fill="'+COL[flag]+'" fill-opacity="'+(.12+Math.min(1,Math.abs(v))*.5)+'" stroke="'+COL[flag]+'"/>'+
+      const flag=v<.85?"ok":v<.9?"warn":"bad";
+      inner+='<rect x="'+(left+j*cell+2)+'" y="'+(top+ri*cell+2)+'" width="'+(cell-4)+'" height="'+(cell-4)+'" fill="'+COL[flag]+'" fill-opacity="'+(.1+Math.pow(Math.min(1,Math.abs(v)),2)*.7)+'" stroke="'+COL[flag]+'"/>'+
         '<text x="'+(left+j*cell+cell/2)+'" y="'+(top+ri*cell+cell/2+5)+'" text-anchor="middle" font-weight="700">'+f2(v)+'</text>';
     });
   });
-  const h=top+n*cell+40;
-  inner+='<text x="12" y="'+(h-22)+'" font-size="10" fill="'+COL.mute+'">Verde: HTMT &lt; 0,85 · Ámbar: ≥ 0,85</text><text x="12" y="'+(h-8)+'" font-size="10" fill="'+COL.mute+'">Confirme con el IC bootstrap: no debe incluir el 1.</text>';
-  return svgDoc(left+n*cell+30,Math.max(h,100),inner,"HTMT entre constructos");
+  const h=top+n*cell+52;
+  inner+='<text x="12" y="'+(h-34)+'" font-size="10" fill="'+COL.mute+'">Verde: HTMT &lt; 0,85 · Ámbar: 0,85–0,90 · Rojo: ≥ 0,90</text><text x="12" y="'+(h-21)+'" font-size="10" fill="'+COL.mute+'">La intensidad del relleno crece con el valor.</text><text x="12" y="'+(h-8)+'" font-size="10" fill="'+COL.mute+'">Confirme con el IC bootstrap: no debe incluir el 1.</text>';
+  return svgDoc(Math.max(left+n*cell+30,400),Math.max(h,100),inner,"HTMT entre constructos");
 }
 function dumbbell(title,rows,domain,fmt,legend){
   const left=180,w=300,rh=24,top=44,h=top+rows.length*rh+44;
@@ -1439,11 +1452,11 @@ function figureHtml(key,title,svg,note){
   if(!svg)return "";
   state.figs[key]=svg;
   return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption>'+svg.replace(/^<svg /,'<svg class="rfig" ')+
-    '<p class="hint">'+esc(note)+' <button type="button" class="btn fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></p></figure>';
+    '<p class="hint">'+esc(note)+'</p><div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';
 }
 function resultFigures(r){
   const parts=[figureHtml("diagrama-estructural","Modelo estructural estimado",structuralSvg(r),"β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero, si hubo bootstrap) y R² en los constructos endógenos."),
-    figureHtml("cargas","Cargas externas",svgLoadings(r),"Línea discontinua en 0,708. Verde cumple, ámbar entre 0,40 y 0,708, rojo por debajo."),
+    figureHtml("cargas","Cargas externas",svgLoadings(r),"Un color por constructo. Línea discontinua en 0,708; las cargas por debajo se atenúan y se rotulan en rojo."),
     figureHtml("htmt","HTMT",svgHtmt(r),"Estimación puntual; el criterio se confirma con el intervalo bootstrap.")].join("");
   return parts?'<div class="nca-figures">'+parts+'</div>':"";
 }
@@ -1659,3 +1672,4 @@ function buildReport(opts={}){
 
 render();
 tab("data");
+reportState();
