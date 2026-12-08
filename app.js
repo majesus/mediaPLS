@@ -122,7 +122,7 @@ function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.cons
  code+=`out$total_indirect <- as_table(s$total_indirect_effects)
 vif_table <- function(blocks, block_key, value_key) {
   if (!length(blocks)) return(NULL)
-  do.call(rbind, lapply(names(blocks), function(block) {
+  rows <- do.call(rbind, lapply(names(blocks), function(block) {
     values <- blocks[[block]]
     ids <- if (is.matrix(values) || is.data.frame(values)) {
       if (nrow(values)==1L) colnames(values) else rownames(values)
@@ -134,6 +134,8 @@ vif_table <- function(blocks, block_key, value_key) {
     names(result)[1:2] <- c(block_key,value_key)
     result
   }))
+  if (!is.null(rows)) rownames(rows) <- NULL
+  rows
 }
 out$inner_VIF <- vif_table(s$vif_antecedents,"outcome","predictor")
 out$formative_VIF <- vif_table(fv,"construct","indicator")
@@ -213,7 +215,7 @@ function output(title,value,note,{open=false}={}) {
       .filter(([,v])=>v===null||typeof v!=="object").map(([metric,v])=>({metric:resultLabel(metric),value:v})):[];
   if(!rows.length)return "";
   const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))]
-    .filter(key=>key!=="estado"||rows.some(row=>row[key]));
+    .filter(key=>key!=="_row"&&(key!=="estado"||rows.some(row=>row[key])));
   const heads=columns.map(key=>'<th scope="col">'+esc(resultLabel(key))+'</th>').join("");
   const body=rows.map(row=>'<tr>'+columns.map(key=>
     '<td'+(typeof row[key]==="number"?' class="result-number"':'')+'>'+esc(resultCell(row[key],key))+'</td>'
