@@ -1,12 +1,14 @@
 # Analyses run on their own data/model objects, independently of estimation and NCA.
 # Older SEMinR builds start a socket cluster even with cores=1. WebR needs
 # in-process resampling. Every replicate still uses SEMinR's full two-stage fit.
+mediapls_progress <- function(stage, done=NULL, total=NULL) invisible(NULL)
+
 mediapls_serial_moderation <- function(data, mm, sm, reference, x, w, y, reps, seed) {
   term <- paste(x,w,sep="*")
   ids <- c(x,w,term)
   set.seed(seed)
   one <- function(i) {
-    tryCatch({
+    value <- tryCatch({
       sampled <- data[sample.int(nrow(data),replace=TRUE),,drop=FALSE]
       fit <- suppressMessages(seminr::estimate_pls(sampled,measurement_model=mm,structural_model=sm))
       orientation <- vapply(c(x,w,y),function(id) {
@@ -18,6 +20,9 @@ mediapls_serial_moderation <- function(data, mm, sm, reference, x, w, y, reps, s
       },numeric(1))
       unname(fit$path_coef[ids,y]*orientation[y]*c(orientation[c(x,w)],orientation[x]*orientation[w]))
     },error=function(e) rep(NA_real_,3))
+    if(i %% max(1L,ceiling(reps/20)) == 0L || i==reps)
+      mediapls_progress("Bootstrap de la interacción", i, reps)
+    value
   }
   matrix(vapply(seq_len(reps),one,numeric(3)),nrow=3,dimnames=list(ids,NULL))
 }
@@ -25,20 +30,24 @@ mediapls_serial_moderation <- function(data, mm, sm, reference, x, w, y, reps, s
 mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed,
   serial=utils::packageVersion("seminr")<"2.6.0") {
   term <- paste(x, w, sep="*")
+  mediapls_progress("Ajustando el modelo de interacción con SEMinR")
   model <- seminr::estimate_pls(data, measurement_model=mm, structural_model=sm)
   ids <- c(x, w, term)
   beta <- model$path_coef[ids, y]
   if (!all(is.finite(beta))) stop("Coeficientes de moderación no estimables.")
   if(serial) {
+    mediapls_progress("Bootstrap de la interacción", 0L, reps)
     sampled <- mediapls_serial_moderation(data,mm,sm,model,x,w,y,reps,seed)
     estimates <- NULL
   } else {
+    mediapls_progress(paste("Bootstrap de la interacción ·",reps,"remuestras"))
     set.seed(seed)
     boot <- seminr::bootstrap_model(model, nboot=reps, cores=1, seed=seed)
     estimates <- summary(boot, alpha=.05)$bootstrapped_paths
     sampled <- matrix(boot$boot_paths[ids,y,,drop=FALSE],nrow=3,dimnames=list(ids,NULL))
     estimates <- data.frame(path=rownames(estimates),estimates,check.names=FALSE,row.names=NULL)
   }
+  mediapls_progress("Calculando pendientes simples e intervalos")
   # Match SEMinR's slope_analysis convention for the standardized two-stage terms.
   levels <- c(-1, 0, 1)
   slopes <- data.frame(moderator=levels, slope=unname(beta[x]+beta[term]*levels))
@@ -74,10 +83,12 @@ mediapls_fit_groups <- function(data, model, structural, modes, reps, seed) {
   for (g in groups) {
     if (any(vapply(g,function(v) length(unique(v))<2,logical(1)))) stop("Hay un indicador constante en al menos un grupo.")
   }
+  mediapls_progress("Ajustando el modelo por grupos")
   fit <- cSEM::csem(.data=groups, .model=model, .approach_weights="PLS-PM",
     .PLS_modes=modes, .PLS_weight_scheme_inner="path", .disattenuate=FALSE,
     .iter_max=300, .tolerance=1e-7)
   if (!all(unlist(cSEM::verify(fit))==0)) stop("El ajuste de al menos un grupo presenta una solución inadmisible.")
+  mediapls_progress(paste("Evaluando invariancia MICOM ·",reps,"permutaciones"))
   invariance <- cSEM::testMICOM(fit,.R=reps,.seed=seed,
     .approach_p_adjust="none",.handle_inadmissibles="drop",.verbose=FALSE)
   one <- function(x) if (length(x)==1) x[[1]] else stop("Resultado de grupos inesperado.")
@@ -95,6 +106,7 @@ mediapls_fit_groups <- function(data, model, structural, modes, reps, seed) {
     n_a=nrow(groups$A),n_b=nrow(groups$B), configural=TRUE, compositional=passed,
     full=full, valid=length(invariance$Step2$Bootstrap_values), micom=groups_table)
   if (passed) {
+    mediapls_progress(paste("Comparando trayectorias ·",reps,"permutaciones"))
     comparison <- cSEM::testMGD(fit,.approach_mgd="Chin",.parameters_to_compare=structural,
       .approach_p_adjust="holm",.R_permutation=reps,.seed=seed,
       .handle_inadmissibles="drop",.eval_plan="sequential",.verbose=FALSE)

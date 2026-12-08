@@ -8,7 +8,8 @@ import nca_fallback as nca
 def records(df):
     return json.loads(df.to_json(orient="records", double_precision=12))
 
-def estimate(payload):
+def estimate(payload, progress):
+    progress("Preparando los datos")
     data=pd.read_csv(io.StringIO(payload["csv"]))
     cfg=payload["contract"]
     if any(c["type"]!="R" for c in cfg["constructs"]):
@@ -17,9 +18,11 @@ def estimate(payload):
         {c["id"]: {"type":"single_item" if len(c["items"])==1 else "reflective",
                    "indicators":["I"+str(i) for i in c["items"]]} for c in cfg["constructs"]},
         [tuple(p) for p in cfg["paths"]], {})
+    progress("Ajustando el modelo PLS-PM")
     fit=pls.fit_plspm(data,spec)
     if not fit["engine"]["converged"]:
         raise ValueError("El modelo no ha convergido.")
+    progress("Calculando diagnósticos del modelo")
     quality=pls.measurement_quality(data,spec,fit)
     quality=quality[quality["construct"].isin([k for k,v in spec.constructs.items() if v["type"]=="reflective"])]
     htmt=pls.htmt_matrix(data,spec).rename_axis("construct").reset_index()
@@ -38,14 +41,18 @@ def estimate(payload):
         "engineMetadata":fit["engine"]
     }
     if cfg["bootstrap"]:
+        progress(f"Bootstrap · {cfg['bootstrap']} remuestras")
         result["boot_paths"]=records(pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"]))
+    progress("Preparando las tablas")
     return result
 
-def necessity(payload):
+def necessity(payload, progress):
     if payload["ceiling"]!="ce_fdh":
         raise ValueError("El motor NCA local solo admite CE-FDH.")
     data=pd.DataFrame(payload["scores"])
+    progress("Calculando NCA local · CE-FDH")
     result=nca.run_nca(data,payload["outcome"],payload["conditions"],"empirical",{},payload["perms"],payload["seed"],10)
+    progress("Preparando el gráfico y los cuellos de botella")
     plots = {}
     y = data[payload["outcome"]].to_numpy(dtype=float)
     for condition in payload["conditions"]:
@@ -66,7 +73,7 @@ def necessity(payload):
             "bottlenecks":{k:records(v) for k,v in result["bottlenecks"].items()},
             "plots":plots}
 
-def dispatch(raw):
+def dispatch(raw, progress=lambda _: None):
     payload=json.loads(raw)
-    result=estimate(payload) if payload["action"]=="estimate" else necessity(payload)
+    result=estimate(payload, progress) if payload["action"]=="estimate" else necessity(payload, progress)
     return json.dumps(result,allow_nan=False)

@@ -2,9 +2,9 @@
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
-const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true});
+const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,setRuntime(r){runtime=r;}};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -12,6 +12,61 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(w.api.state.paths.length,3);
   assert.equal(w.api.prepared().n,240);
   const doc=w.document;
+  const control=id=>doc.getElementById(id);
+  const trigger=control("run-mod");
+  w.api.tab("advanced");
+  let closed=0;
+  w.api.setRuntime({close(){closed++;}});
+  const pending=w.api.guard(async()=>{
+    const job=w.api.beginCalculation("Interacción",trigger);
+    job.backend="r";
+    try {
+      job.stage("Cargando R");
+      assert.equal(control("job-meter").hasAttribute("value"),false);
+      job.stage("Bootstrap",20,200);
+      assert.equal(control("job-meter").value,20);
+      assert.equal(control("job-meter").max,200);
+      await job.wait(new Promise(()=>{}));
+      assert.fail("Cancelled work must never publish results");
+    } finally {w.api.endCalculation(job);}
+  })();
+  assert.equal(trigger.disabled,true);
+  assert.equal(control("cancel-job").disabled,false);
+  control("cancel-job").click();
+  await pending;
+  assert.equal(closed,1);
+  assert.equal(trigger.disabled,false);
+  assert.equal(control("job-panel").hidden,true);
+  assert.match(control("advanced-status").textContent,/cancelado/);
+  assert.equal(w.api.state.paths.length,3);
+
+  w.api.tab("estimate");
+  const workers=[];
+  w.Worker=class extends w.EventTarget {
+    constructor(){super();workers.push(this);}
+    terminate(){this.terminated=true;}
+    postMessage({id}){
+      this.dispatchEvent(new w.MessageEvent("message",{data:{id,phase:"Ajustando el modelo"}}));
+      if(workers.length===2)this.dispatchEvent(new w.MessageEvent("message",{data:{id,result:{ok:true}}}));
+    }
+  };
+  const startPython=()=>w.api.beginCalculation("Estimación PLS-SEM",control("run"));
+  const first=startPython();
+  const python=w.api.pythonCall({},first);
+  assert.equal(control("job-stage").textContent,"Ajustando el modelo");
+  control("cancel-job").click();
+  await assert.rejects(python,{name:"AbortError"});
+  w.api.endCalculation(first);
+  assert.equal(workers[0].terminated,true);
+  const second=startPython();
+  try {assert.equal((await w.api.pythonCall({},second)).ok,true);}
+  finally {w.api.endCalculation(second);}
+  control("boot").value="200";
+  const phases=w.api.makeR();
+  assert.equal(phases.code,phases.fitCode+phases.diagnosticsCode+phases.bootstrapCode+phases.reportCode);
+  assert.doesNotMatch(phases.fitCode,/bootstrap_model/);
+  assert.match(phases.bootstrapCode,/nboot=200/);
+  control("boot").value="0";
   assert.equal(doc.querySelectorAll("#graph [data-edge]").length,3);
   assert.equal(doc.querySelectorAll("#graph-zoom [data-edge]").length,3);
   const direct=doc.querySelector('#graph [data-edge="C1-C3"] path');

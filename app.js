@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const state={headers:[],rows:[],name:"",constructs:[],paths:[],result:null,nca:null,hash:"",serial:0};
-let runtime, busy=false;
+let runtime, fittedRuntime, activeJob, busy=false;
 function status(s,error=false){$("status").textContent=s;$("status").classList.toggle("err",error);for(const n of ["estimate","nca","advanced"]){const local=$(n+"-status");if(local&&!$(n).hidden){local.textContent=s;local.hidden=!s;local.classList.toggle("err",error);}}for(const n of ["measure","structure"]){const el=$(n+"-error");el.hidden=!(error&&$(n+"-dialog").open);el.textContent=error?s:"";}}
 function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="graph")status("");if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");}
@@ -12,7 +12,7 @@ for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEven
 function tab(id,editor){document.querySelectorAll(".page").forEach(e=>e.hidden=e.id!==id);document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===id&&(id!=="model"||b.dataset.editor===(editor||"measure"));b.classList.toggle("on",on);b.setAttribute("aria-current",on?"page":"false");});}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab(b.dataset.tab,b.dataset.editor);if(b.dataset.editor)openEditor(b.dataset.editor);});
 function invalidate(){clearAdvanced();state.result=null;state.nca=null;$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("confirmed").checked=false;audit();}
-function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){status(e.message||String(e),true);}};}
+function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else status(e.message||String(e),true);}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
 const csvCell=v=>'"'+String(v??"").replaceAll('"','""')+'"';
@@ -115,6 +115,7 @@ function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,
 function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length};}
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
 function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.constructs.map(c=>'composite("'+c.id+'", c('+c.items.map(i=>'"I'+i+'"').join(",")+'), weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
+ const fitCode=code.slice(0,code.lastIndexOf("s <- summary(fit)"));
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
  code+='out <- list(version=as.character(packageVersion("seminr")), R=R.version.string, paths=as_table(s$paths), loadings=as_table(s$loadings), reliability=as_table(subrows(s$reliability,ref)), HTMT=as_table(ht), weights=as_table(s$weights), f2=as_table(s$fSquare), total=as_table(s$total_effects))\n';
@@ -176,9 +177,46 @@ out$pathHighlights$beta <- mapply(function(from,to) {
 r2_row <- grep("^R[ .^²]*2$",rownames(path_matrix),ignore.case=TRUE)
 if(length(r2_row)==1) out$r2 <- data.frame(construct=colnames(path_matrix),R2=as.numeric(path_matrix[r2_row,]))
 `;
+ const diagnosticsCode=code.slice(fitCode.length);
+ const bootstrapStart=code.length;
  if(cfg.bootstrap)code+='boot <- bootstrap_model(seminr_model=fit,nboot='+cfg.bootstrap+',cores=1,seed='+cfg.seed+')\nbs <- summary(boot,alpha=.05)\nout$boot_paths <- as_table(bs$bootstrapped_paths)\nout$boot_loadings <- as_table(bs$bootstrapped_loadings)\nout$boot_weights <- as_table(bs$bootstrapped_weights)\nout$boot_total <- as_table(bs$bootstrapped_total_paths)\nout$boot_indirect <- as_table(bs$bootstrapped_total_indirect_paths)\nout$boot_metadata <- bs[intersect(names(bs),c("nboot","nboot_requested","nboot_dropped"))]\nout$native_bootstrap_fields <- names(bs)\nhb <- bs$bootstrapped_HTMT\nif (!is.null(hb) && length(ref)>1) {\n  term <- strsplit(rownames(hb),"[^A-Za-z0-9]+")\n  keep <- vapply(term,function(tokens) sum(unique(tokens) %in% ref)==2,logical(1))\n  out$boot_htmt <- as_table(hb[keep,,drop=FALSE])\n}\n';
- code+='out_json <- toJSON(out, dataframe="rows", auto_unbox=TRUE, digits=12, na="null")\nwriteLines(out_json,"results.json")\n';return {code,prep};}
-async function getR(packages){if(!runtime){status("Descargando R para el navegador… Puede tardar en el primer uso.");const {WebR,ChannelType}=await import("https://webr.r-wasm.org/v0.5.4/webr.mjs");const w=new WebR({channelType:ChannelType.PostMessage});await w.init();runtime=w;}status("Comprobando paquetes R: "+packages.join(", "));for(const p of packages){if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'))){await runtime.installPackages([p]);if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)')))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");}}return runtime;}
+ const bootstrapCode=code.slice(bootstrapStart);
+ const reportStart=code.length;
+ code+='out_json <- toJSON(out, dataframe="rows", auto_unbox=TRUE, digits=12, na="null")\nwriteLines(out_json,"results.json")\n';return {code,prep,fitCode,diagnosticsCode,bootstrapCode,reportCode:code.slice(reportStart)};}
+async function readRProgress(r) {
+ for await (const event of r.stream()) {
+  if(runtime!==r)return;
+  if(event.type!=="stdout")continue;
+  const match=/^@@mediaPLS:([^|]+)(?:\|(\d+)\|(\d+))?$/.exec(String(event.data).trim());
+  if(match)activeJob?.stage(match[1],Number(match[2]),Number(match[3]));
+ }
+}
+async function getR(packages,job) {
+ job.backend="r";
+ if(!runtime){
+  job.stage("Cargando R en el navegador");
+  const {WebR,ChannelType}=await job.wait(import("https://webr.r-wasm.org/v0.5.4/webr.mjs"));
+  const r=new WebR({channelType:ChannelType.PostMessage});
+  runtime=r;
+  const initialized=r.init().then(()=>{
+   if(job.signal.aborted && runtime!==r)r.close();
+  });
+  try{await job.wait(initialized);}
+  catch(e){if(runtime===r){runtime=null;r.close();}throw e;}
+  void readRProgress(r);
+ }
+ const r=runtime;
+ for(const p of packages){
+  job.stage("Comprobando paquete "+p);
+  const available=()=>job.wait(r.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'));
+  if(!(await available())){
+   job.stage("Instalando paquete "+p);
+   await job.wait(r.installPackages([p]));
+   if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
+  }
+ }
+ return r;
+}
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
 const resultLabels={
   Termino:"Término", construct:"Constructo", indicator:"Indicador", variable:"Variable",
@@ -338,39 +376,118 @@ function renderResults(r, prep) {
     output("Valores ausentes",prep.missingByItem,"Datos de entrada antes de excluir casos · "+
       (prep.initial??prep.n)+" iniciales · "+prep.missing+" excluidos · sin imputación.");
 }
-function setBusy(on){busy=on;document.querySelectorAll("button,input,select,textarea").forEach(e=>{if(on){e.dataset.wasDisabled=String(e.disabled);e.disabled=true;}else if(e.dataset.wasDisabled!==undefined){e.disabled=e.dataset.wasDisabled==="true";delete e.dataset.wasDisabled;}});document.querySelectorAll("details.ssel").forEach(d=>{d.open=false;d.classList.toggle("dis",on||!!d._sel?.disabled);});}
+function setBusy(on){busy=on;document.querySelectorAll("button:not(#cancel-job),input,select,textarea").forEach(e=>{if(on){e.dataset.wasDisabled=String(e.disabled);e.disabled=true;}else if(e.dataset.wasDisabled!==undefined){e.disabled=e.dataset.wasDisabled==="true";delete e.dataset.wasDisabled;}});document.querySelectorAll("details.ssel").forEach(d=>{d.open=false;d.classList.toggle("dis",on||!!d._sel?.disabled);});}
+
+function beginCalculation(title, trigger) {
+ const controller=new AbortController(), {signal}=controller;
+ const meter=$("job-meter"), elapsed=$("job-time"), start=performance.now();
+ const updateTime=()=>{
+  const seconds=Math.floor((performance.now()-start)/1000);
+  elapsed.textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+ };
+ const job={
+  signal,trigger,controller,
+  stage(label,completed,total){
+   if(activeJob!==job||signal.aborted)return;
+   const counted=Number.isFinite(completed)&&total>0;
+   const description=counted?label+" · "+completed+" de "+total+" procesadas":label;
+   if(counted){meter.max=total;meter.value=completed;}else meter.removeAttribute("value");
+   if($("job-stage").textContent!==description)$("job-stage").textContent=description;
+  },
+  wait(promise){
+   return new Promise((resolve,reject)=>{
+    const abort=()=>reject(signal.reason);
+    if(signal.aborted)abort();
+    else signal.addEventListener("abort",abort,{once:true});
+    Promise.resolve(promise).then(
+     value=>{signal.removeEventListener("abort",abort);resolve(value);},
+     error=>{signal.removeEventListener("abort",abort);reject(error);}
+    );
+   });
+  }
+ };
+ activeJob=job;
+ setBusy(true);
+ status("");
+ $("job-title").textContent=title;
+ $("job-panel").hidden=false;
+ job.stage("Preparando el análisis");
+ updateTime();
+ job.timer=setInterval(updateTime,1000);
+ $("cancel-job").focus({preventScroll:true});
+ return job;
+}
+function endCalculation(job) {
+ if(activeJob!==job)return;
+ const restoreFocus=document.activeElement===$("cancel-job");
+ clearInterval(job.timer);
+ activeJob=null;
+ $("job-panel").hidden=true;
+ setBusy(false);
+ if(restoreFocus)job.trigger?.focus({preventScroll:true});
+}
+$("cancel-job").onclick=()=>{
+ const job=activeJob;
+ if(!job)return;
+ job.controller.abort();
+ if(job.backend==="r"){
+  const r=runtime;
+  runtime=fittedRuntime=null;
+  r?.close();
+ }else if(job.backend==="python"){
+  pyWorker?.terminate();
+  pyWorker=null;
+ }
+};
 let pyWorker,pyRequest=0;
-function pythonCall(payload){
- if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=2",document.baseURI));
+function pythonCall(payload,job){
+ job.backend="python";
+ job.stage(pyWorker?"Enviando datos al motor local":"Cargando motor local PLS-PM");
+ if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=3",document.baseURI));
  const w=pyWorker,id=++pyRequest;
  return new Promise((resolve,reject)=>{
-  const finish=()=>{clearTimeout(timer);w.removeEventListener("message",onMessage);w.removeEventListener("error",onError);};
-  const onMessage=e=>{if(e.data.id!==id)return;finish();if(e.data.error)reject(Error(e.data.error));else resolve(e.data.result);};
+  const finish=()=>{clearTimeout(timer);w.removeEventListener("message",onMessage);w.removeEventListener("error",onError);job.signal.removeEventListener("abort",onAbort);};
+  const onAbort=()=>{finish();reject(job.signal.reason);};
+  const onMessage=e=>{if(e.data.id!==id)return;if(e.data.phase){job.stage(e.data.phase);return;}finish();if(e.data.error)reject(Error(e.data.error));else resolve(e.data.result);};
   const onError=e=>{finish();w.terminate();pyWorker=null;reject(Error("No se pudo iniciar el motor local: "+e.message));};
   const timer=setTimeout(()=>{finish();w.terminate();pyWorker=null;reject(Error("El motor local superó el tiempo disponible; revise la conexión o reduzca las remuestras."));},240000);
+  job.signal.addEventListener("abort",onAbort,{once:true});
   w.addEventListener("message",onMessage);w.addEventListener("error",onError);w.postMessage({id,payload});
  });
 }
 $("run").onclick=guard(async()=>{
- const {code,prep}=makeR(),cfg=contract();invalidate();
+ const script=makeR(),{prep}=script,cfg=contract();
  const hasF=cfg.constructs.some(c=>c.type==="F");
  const requested=$("engine").value,engine=requested==="auto"?(hasF?"r":"python"):requested;
  if(engine==="python"&&hasF)throw Error("Los bloques formativos requieren SEMinR (R en navegador). Seleccione ese motor.");
- setBusy(true);
+ const job=beginCalculation("Estimación PLS-SEM",$("run"));
  try{
   let result;
   if(engine==="python"){
-   status("Cargando motor local PLS-PM. No requiere instalar R; puede tardar la primera vez.");
-   result=await pythonCall({action:"estimate",csv:prep.data,contract:cfg});
+   result=await pythonCall({action:"estimate",csv:prep.data,contract:cfg},job);
   }else{
-   const r=await getR(["seminr","jsonlite"]);await r.FS.writeFile("analysis_data.csv",new TextEncoder().encode(prep.data));
-   status("Estimando el modelo en R…");await r.evalRVoid(code);
-   result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("results.json")));result.engine="SEMinR";
+   const r=await getR(["seminr","jsonlite"],job);
+   fittedRuntime=null;
+   job.stage("Ajustando el modelo con SEMinR");
+   await job.wait(r.FS.writeFile("analysis_data.csv",new TextEncoder().encode(prep.data)));
+   await job.wait(r.evalRVoid(script.fitCode));
+   job.stage("Calculando diagnósticos del modelo");
+   await job.wait(r.evalRVoid(script.diagnosticsCode));
+   if(script.bootstrapCode){
+    job.stage("Bootstrap · "+cfg.bootstrap+" remuestras");
+    await job.wait(r.evalRVoid(script.bootstrapCode));
+   }
+   job.stage("Preparando las tablas");
+   await job.wait(r.evalRVoid(script.reportCode));
+   result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("results.json"))));
+   result.engine="SEMinR";
+   fittedRuntime=r;
   }
+  invalidate();
   state.result={contract:{...cfg,engine:result.engine},engine,
     data:{n:prep.n,initial:prep.initial,excluded:prep.missing,missingByItem:prep.missingByItem},results:result};
   renderResults(result,prep);audit();status("Estimación completada · "+result.engine+". Revise las tablas antes de NCA.");
- }finally{setBusy(false);$("export").disabled=!state.result;}
+ }finally{endCalculation(job);$("export").disabled=!state.result;}
 });
 $("code").onclick=guard(()=>{const {code,prep}=makeR();download("analysis_data.csv",prep.data,"text/csv");download("mediaPLS.R","# Ejecutar junto a analysis_data.csv\n# Nombres internos: ver especificación JSON\n"+code);status("Script R y datos preparados generados. Descargue también la especificación.");});
 $("export").onclick=()=>download("mediaPLS-resultados.json",JSON.stringify({...state.result,nca:state.nca},null,2),"application/json");
@@ -443,18 +560,24 @@ $("run-nca").onclick=guard(async()=>{
   const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value};
   const local=state.result.engine==="python";
   if(local&&ceiling!=="ce_fdh")throw Error("CR-FDH requiere NCA en R. Estime el modelo con SEMinR o seleccione CE-FDH.");
-  setBusy(true);
+  const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));
   try {
     if(local) {
-      status("NCA local · prueba de permutación CE-FDH…");
-      const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed});
+      const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
       state.nca={...result,...common,engine:"NCA local (Python)"};
     } else {
       const script=makeNcaR(conditions,outcome,ceiling,perms,seed);
-      const r=await getR(["NCA","jsonlite"]);
-      status("NCA · prueba de permutación en R…");
-      await r.evalRVoid(script);
-      const result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("nca.json")));
+      const r=await getR(["seminr","NCA","jsonlite"],job);
+      if(fittedRuntime!==r){
+        const {prep,fitCode}=makeR();
+        job.stage("Recuperando el ajuste PLS-SEM");
+        await job.wait(r.FS.writeFile("analysis_data.csv",new TextEncoder().encode(prep.data)));
+        await job.wait(r.evalRVoid(fitCode));
+        fittedRuntime=r;
+      }
+      job.stage("Calculando NCA en R");
+      await job.wait(r.evalRVoid(script));
+      const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("nca.json"))));
       state.nca={...result,...common,engine:"Paquete NCA (R)",script};
     }
     renderNca(state.nca);
@@ -474,7 +597,7 @@ $("run-nca").onclick=guard(async()=>{
     }
     audit();
     status("NCA completado.");
-  } finally {setBusy(false);}
+  } finally {endCalculation(job);}
 });
 function selectAdvanced(id, options, fallback="") {
   const select=$(id), previous=select.value;
@@ -589,17 +712,22 @@ function moderationPlot(result,meta) {
     .replace("</svg>",legend+"</svg>")+'</div>';
 }
 async function runAdvanced(kind, request) {
-  setBusy(true);
+  const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await fetch(new URL("assets/advanced.R?v=2",document.baseURI));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=3",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
-    const code=(await response.text())+"\n"+request.code;
-    const r=await getR([packageName,"jsonlite"]);
-    await r.FS.writeFile("advanced_data.csv",new TextEncoder().encode(request.prep.data));
-    status("Calculando en "+packageName+"…");
-    await r.evalRVoid("local({\n"+code+'\nwriteLines(jsonlite::toJSON(result,auto_unbox=TRUE,dataframe="rows",digits=12,na="null"),"advanced.json")\n})');
-    const result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("advanced.json")));
+    const module=await job.wait(response.text());
+    const code=module+"\n"+request.code;
+    const r=await getR([packageName,"jsonlite"],job);
+    job.stage("Preparando datos para "+packageName);
+    await job.wait(r.FS.writeFile("advanced_data.csv",new TextEncoder().encode(request.prep.data)));
+    const progressR='mediapls_progress <- function(stage, done=NULL, total=NULL) { cat(paste0("@@mediaPLS:",stage,if(!is.null(done))paste0("|",done,"|",total)), "\\n", sep=""); flush.console() }';
+    await job.wait(r.evalRVoid("local({\n"+module+"\n"+progressR+
+      "\n"+request.code+'\nwriteLines(jsonlite::toJSON(result,auto_unbox=TRUE,dataframe="rows",digits=12,na="null"),"advanced.json")\n})',
+      {captureStreams:false}));
+    job.stage("Preparando gráficos y tablas");
+    const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("advanced.json"))));
     const el=$(kind+"-results");
     if(kind==="mod") {
       const interval=result.ci.every(Number.isFinite) ? "IC 95 % ["+result.ci.map(pretty).join("; ")+"]" : "Intervalo insuficiente por remuestras válidas.";
@@ -642,7 +770,7 @@ async function runAdvanced(kind, request) {
     }
     el.append(actions);
     status("Análisis completado · "+packageName+".");
-  } finally {setBusy(false);}
+  } finally {endCalculation(job);}
 }
 if($("advanced")) {
 $("mod-path").onchange=()=>{renderModerators();$("mod-results").replaceChildren();};
