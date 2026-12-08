@@ -6,7 +6,8 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent/"assets"/"py"))
 import bridge
 
-payload=json.loads((Path(os.getenv("MEDIAPLS_TEST_DIR","/tmp/mediapls-test"))/"payload.json").read_text())
+workdir=Path(os.getenv("MEDIAPLS_TEST_DIR","/tmp/mediapls-test"))
+payload=json.loads((workdir/"payload.json").read_text())
 result=json.loads(bridge.dispatch(json.dumps(payload)))
 assert len(result["paths"])==3 and len(result["boot_paths"])==3
 assert math.isclose(result["paths"][0]["beta"],0.6188449937760199,abs_tol=1e-8)
@@ -22,4 +23,7 @@ for condition, plot in nca["plots"].items():
     area=sum((x1-x0)*(ymax-y0) for (x0,y0),(x1,_) in zip(plot["ceiling"],plot["ceiling"][1:]))
     effect=next(row["d"] for row in nca["effects"] if row["condition"]==condition)
     assert math.isclose(area/((xmax-xmin)*(ymax-ymin)),effect,abs_tol=0.00005)
+(workdir/"python_reference.json").write_text(json.dumps({
+    "paths":result["paths"],"r2":result["r2"],"scores":result["scores"],"nca":nca["effects"]
+}))
 print("PASS: PLS-PM, bootstrap and NCA CE-FDH without R")
