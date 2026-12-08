@@ -176,6 +176,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(box.querySelectorAll("td.fl-bad").length,1);
   assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
   assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"warn");
+  assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"warn");
+  assert.equal(w.api.cellFlag("C1",1,{Termino:"C1"},"HTMT · reflectivos"),null);
   assert.equal(w.api.cellFlag("p_value",.01,{},"Bootstrap").flag,"ok");
   assert.equal(w.api.cellFlag("p_compositional",.2,{},"MICOM").flag,"ok");
   assert.equal(w.api.cellFlag("ci2.5",-.1,{"ci2.5":-.1,"ci97.5":.3},"Efectos").flag,"bad");
@@ -256,14 +258,31 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
     w.api.state.figs={};assert.match(w.api.resultFigures(res),/data-fig="diagrama-estructural"/);assert.ok(Object.keys(w.api.state.figs).length>=3);
     assert.match(w.api.svgPredict(w.api.state.extras.predict.result),/PLSpredict/);
     assert.equal(w.api.svgMicom({micom:[]}),"");assert.equal(w.api.svgSegments({}),"");
-    w.api.state.result=null;w.api.state.extras={};
+    w.api.state.extras.ipma={result:{target:C,ipma:[{construct:A,importance:.4,performance:45}],mean_importance:.4,mean_performance:45},options:{target:C,scale_min:1,scale_max:7}};
+    w.api.state.extras.cvpat={result:{},options:{folds:10}};
+    w.api.state.advanced={mod:{configuration:mod.meta,result:{version:"2.6.0",n:240,reps:200,usable:200,
+      seed:731,lines:points,ci:[.1,.3],beta:.2,slopes:[{moderator:0,slope:.2}],bootstrap_method:"Bootstrap SEMinR"}},
+      mga:{configuration:{column:"Grupo",groupA:"A",groupB:"B"},result:{version:"0.7.1",n_a:120,n_b:120,valid:199,reps:199,
+        seed:731,compositional:true,micom:[{construct:A,p_compositional:.1}],mga:[{path:"C2 ~ C1",p_holm:.04}]}}};
+    for(const text of [w.api.buildReport(),w.api.buildReport({quarto:true})]) {
+      assert.match(text,/rango teórico declarado de 1 a 7/);
+      assert.match(text,/dos referencias: la media de entrenamiento de cada indicador endógeno/);
+      assert.match(text,/Pendientes simples · Utilidad/);
+      assert.match(text,/Invariancia de medida \(MICOM\)/);
+      assert.match(text,/Comparación de trayectorias/);
+    }
+    w.api.state.result=null;w.api.state.extras={};w.api.state.advanced={};
   }
   assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");
   // NCA: veredicto y cuellos de botella solo para condiciones respaldadas
   w.api.state.nca=null;
-  w.api.renderNca({conditions:[],engine:"NCA",version:"1",ceiling:"ce_fdh",permutations:1000,outcome:"C3",
-    effects:[{condition:"C1",d:.25,p_value:.01,effect_size_label:"medium"},{condition:"C2",d:.05,p_value:.4,effect_size_label:"small"}],
-    bottlenecks:{C1:[{y:50,x:20}],C2:[{y:50,x:10}]},plots:{},diagnostics:[]});
+  const samplePlot={scope:[0,1,0,1],points:[[0,.4],[1,1]],ceiling:[[0,.4],[1,.4],[1,1]]};
+  w.api.renderNca({conditions:["C1","C2"],engine:"NCA",version:"1",ceiling:"ce_fdh",permutations:1000,outcome:"C3",
+    effects:[{condition:"C1",d:.25,p_value:.01,effect_size_label:"medium"},{condition:"C2",d:.09996,p_value:.01,effect_size_label:"small"}],
+    bottlenecks:{C1:[{outcome_level_pct:50,required_condition_pct:20}],C2:[{outcome_level_pct:50,required_condition_pct:10}]},
+    plots:{C1:samplePlot,C2:samplePlot},diagnostics:[]});
+  assert.equal(doc.querySelectorAll("#nca-results figure").length,3);
+  assert.match(doc.getElementById("nca-results").textContent,/0,09996/);
   const ncaHtml=doc.getElementById("nca-results").textContent;
   assert.match(ncaHtml,/Veredicto cuantitativo de necesidad/);
   assert.match(ncaHtml,/Respaldada/);

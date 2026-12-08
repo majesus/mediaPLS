@@ -16,9 +16,8 @@ modelos con bloques formativos. No hay que instalar R ni Python.
 No se envían los datos a un servidor de cálculo. El primer uso necesita
 conexión a Internet y puede consumir mucha memoria. La disponibilidad de
 binarios y las versiones se comprueban en ejecución. El motor local reutiliza
-los archivos originales versionados PLS-PM 1.2.0 y NCA 1.0.0 de la skill
-aportada (CC BY 4.0, Manuel J. Sánchez-Franco / OpenAI), sin modificar sus
-algoritmos. No equivale a SEMinR ni al paquete R NCA. Mode B y CR-FDH
+motores derivados de PLS-PM 1.2.0 y NCA 1.0.0 (CC BY 4.0, Manuel J. Sánchez-Franco / OpenAI),
+identificados con el sufijo `+mediapls.1`. Las adaptaciones se recogen en `NOTICE.md`. No equivale a SEMinR ni al paquete R NCA. Mode B y CR-FDH
 requieren WebR/los paquetes R o R de escritorio; no se simulan.
 
 ## Decisiones metodológicas
@@ -34,6 +33,7 @@ requieren WebR/los paquetes R o R de escritorio; no se simulan.
 - NCA utiliza los scores del mismo modelo PLS; requiere confirmación
   explícita de la revisión de medida. En WebR se usa el paquete R NCA
   (CE-FDH o CR-FDH); en el motor local, CE-FDH bivariante con permutaciones.
+- El bootstrap local exige al menos 100 remuestras utilizables y el 90 % de las solicitadas. Informa los descartes y conserva las estimaciones puntuales si no alcanza ese mínimo. Los ajustes locales con colinealidad perfecta se detienen antes de presentar coeficientes estructurales.
 - Las cifras se exportan con versiones, especificación, semilla y tamaño
   muestral. No se generan conclusiones causales ni certificados de calidad.
 
@@ -53,8 +53,7 @@ una corrección de recuento de permutaciones de tipo +1. Tampoco ofrece
 diagnósticos nativos como precisión del valor p, exactitud del techo e
 ineficiencias. El resumen original de NCA conserva esos valores cuando
 la versión instalada los produce. Los gráficos de cuellos de botella
-representan niveles discretos de la tabla y omiten marcas numéricas en
-filas NN o sin umbral estimable.
+representan niveles discretos de la tabla para las condiciones que cumplen el criterio cuantitativo. Las decisiones usan d y p antes del redondeo. Las filas NN o sin umbral estimable quedan sin marca numérica.
 
 La cobertura de mediaPLS incluye dos análisis en **Avanzados**. La moderación
 usa dos etapas en SEMinR, bootstrap y tres pendientes simples (−1 DE, media

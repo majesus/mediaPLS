@@ -52,10 +52,24 @@ r = call("cvpat", folds=5)
 glob = [e for e in r["cvpat"] if e["construct"] == "Global"]
 assert len(glob) == 2 and all(0 <= e["p_one"] <= 1 for e in glob)
 
+blocks = {**spec_obj.constructs, "C2": {"type": "single_item", "indicators": ["I3"]}}
+unequal = extras.pls.ModelSpec(blocks, spec_obj.paths, {})
+summaries = pd.DataFrame(extras.cvpat(df, unequal, 5, 7)["cvpat"])
+for _, rows in summaries.groupby("benchmark"):
+    rows = rows.set_index("construct")
+    for key in ("loss_PLS", "loss_benchmark", "diferencia"):
+        assert math.isclose(rows.loc["Global", key], (rows.loc["C2", key] + 3*rows.loc["C3", key])/4)
+    assert not math.isclose(rows.loc["Global", "loss_PLS"], rows.loc[["C2", "C3"], "loss_PLS"].mean())
+
 r = call("modmed", x="C1", m="C2", y="C3", w="C4", stage="first", reps=150)
 assert r["n_boot_valid"] > 100 and len(r["conditional"]) == 3
 # Under a first-stage-null data-generating process the index must be small.
 assert abs(r["index"][0]["estimate"]) < .1
+assert {(row["predictor"], row["outcome"]) for row in r["equations"]} >= {("C4", "C3"), ("C1 × C4", "C2")}
+without_direct = extras.pls.ModelSpec(spec_obj.constructs, [edge for edge in spec_obj.paths if edge != ("C1", "C3")], {})
+terms = extras._modmed_terms(without_direct, "C1", "C2", "C3", "C4", "second")
+assert terms["C2"] == [("C1",), ("C4",)]
+assert ("C1",) not in terms["C3"]
 r2 = call("modmed", x="C1", m="C2", y="C3", w="C4", stage="second", reps=150)
 assert r2["index"][0]["estimate"] > 0           # second-stage moderation was simulated (v*w -> y)
 
@@ -95,7 +109,7 @@ assert {x["construct"] for x in r["bipma"]} == {"C1", "C2", "C4"}
 for x in r["bipma"]:
     assert (x["necesidad"] == "Respaldada") == (x["d"] >= .10 and x["p_value"] < .05)
     assert (x["nivel_requerido_pct"] is None) == (x["necesidad"] != "Respaldada")
-assert next(x for x in r["bipma"] if x["construct"] == "C1")["d"] == 0.2174   # equals NCA 5.1.0 CE-FDH on the 0-100 scores
+assert math.isclose(next(x for x in r["bipma"] if x["construct"] == "C1")["d"], 0.2174, abs_tol=0.00005)   # equals NCA 5.1.0 CE-FDH on the 0-100 scores
 
 # NCA robustness: 3 local checks, 6 required, scale declaration adds the theoretical-scope check
 r = call("ncarob", outcome="C3", perms=100)

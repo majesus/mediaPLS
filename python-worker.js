@@ -7,7 +7,7 @@ async function initialize(){
   const instance=await loadPyodide({indexURL});
   await instance.loadPackage(["numpy","pandas","pyyaml"]);
   for(const name of ["plspm_fallback.py","nca_fallback.py","extras.py","bridge.py"]){
-    const r=await fetch(new URL("assets/py/"+name+(name==="bridge.py"||name==="extras.py"?"?v=6":""),self.location.href));
+    const r=await fetch(new URL("assets/py/"+name+"?v=7",self.location.href));
     if(!r.ok)throw Error("No se pudo cargar "+name);
     instance.FS.writeFile(name,await r.text());
   }

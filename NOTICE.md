@@ -6,7 +6,7 @@ mediaPLS es © 2026 Manuel Jesús Sánchez Franco y se distribuye bajo licencia 
 
 | Componente | Autoría y licencia |
 |---|---|
-| `assets/py/plspm_fallback.py` (PLS-PM 1.2.0) y `assets/py/nca_fallback.py` (NCA 1.0.0) | Skill `pls-sem-seminr` v2.4.0, de Manuel J. Sánchez-Franco, desarrollada con asistencia de OpenAI según su cabecera. **CC BY 4.0**: se conserva la atribución. Copia sin modificar (SHA-256 idéntico al declarado en la skill). Implementan algoritmos publicados (véase la sección 3); no son una ejecución de SEMinR, cSEM ni del paquete NCA. |
+| `assets/py/plspm_fallback.py` (PLS-PM 1.2.0) y `assets/py/nca_fallback.py` (NCA 1.0.0) | Skill `pls-sem-seminr` v2.4.0, de Manuel J. Sánchez-Franco, desarrollada con asistencia de OpenAI según su cabecera. **CC BY 4.0**: se conserva la atribución. Adaptaciones de mediaPLS (`+mediapls.1`): control de rango y remuestreo con alineación y recuento en PLS-PM, y conservación de la precisión de d y p en NCA. Implementan algoritmos publicados (véase la sección 3); no son una ejecución de SEMinR, cSEM ni del paquete NCA. |
 | `assets/py/extras.py`, `assets/py/bridge.py`, `assets/robustness.R`, `app.js`, `index.html`, pruebas, `validation/` y `docs/` | Obra de mediaPLS (MIT). Escrita con asistencia de IA (Claude, Anthropic) bajo la dirección y revisión del titular; el titular es responsable de su publicación. |
 | `assets/css/consola.css` y estilo visual | Compartido con **mediaESS** (MIT, © 2026 Manuel J. Sánchez-Franco). |
 
