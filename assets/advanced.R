@@ -1,13 +1,44 @@
 # Analyses run on their own data/model objects, independently of estimation and NCA.
-mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed) {
+# Older SEMinR builds start a socket cluster even with cores=1. WebR needs
+# in-process resampling. Every replicate still uses SEMinR's full two-stage fit.
+mediapls_serial_moderation <- function(data, mm, sm, reference, x, w, y, reps, seed) {
+  term <- paste(x,w,sep="*")
+  ids <- c(x,w,term)
+  set.seed(seed)
+  one <- function(i) {
+    tryCatch({
+      sampled <- data[sample.int(nrow(data),replace=TRUE),,drop=FALSE]
+      fit <- suppressMessages(seminr::estimate_pls(sampled,measurement_model=mm,structural_model=sm))
+      orientation <- vapply(c(x,w,y),function(id) {
+        a <- reference$outer_loadings[,id]
+        b <- fit$outer_loadings[rownames(reference$outer_loadings),id]
+        s <- sum(a*b,na.rm=TRUE)
+        if(!is.finite(s)||abs(s)<1e-8) stop("Orientación indeterminada")
+        sign(s)
+      },numeric(1))
+      unname(fit$path_coef[ids,y]*orientation[y]*c(orientation[c(x,w)],orientation[x]*orientation[w]))
+    },error=function(e) rep(NA_real_,3))
+  }
+  matrix(vapply(seq_len(reps),one,numeric(3)),nrow=3,dimnames=list(ids,NULL))
+}
+
+mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed,
+  serial=utils::packageVersion("seminr")<"2.6.0") {
   term <- paste(x, w, sep="*")
   model <- seminr::estimate_pls(data, measurement_model=mm, structural_model=sm)
   ids <- c(x, w, term)
   beta <- model$path_coef[ids, y]
   if (!all(is.finite(beta))) stop("Coeficientes de moderación no estimables.")
-  set.seed(seed)
-  boot <- seminr::bootstrap_model(model, nboot=reps, cores=1, seed=seed)
-  estimates <- summary(boot, alpha=.05)$bootstrapped_paths
+  if(serial) {
+    sampled <- mediapls_serial_moderation(data,mm,sm,model,x,w,y,reps,seed)
+    estimates <- NULL
+  } else {
+    set.seed(seed)
+    boot <- seminr::bootstrap_model(model, nboot=reps, cores=1, seed=seed)
+    estimates <- summary(boot, alpha=.05)$bootstrapped_paths
+    sampled <- matrix(boot$boot_paths[ids,y,,drop=FALSE],nrow=3,dimnames=list(ids,NULL))
+    estimates <- data.frame(path=rownames(estimates),estimates,check.names=FALSE,row.names=NULL)
+  }
   # Match SEMinR's slope_analysis convention for the standardized two-stage terms.
   levels <- c(-1, 0, 1)
   slopes <- data.frame(moderator=levels, slope=unname(beta[x]+beta[term]*levels))
@@ -15,25 +46,26 @@ mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed) {
     px <- c(-1, 0, 1)
     data.frame(moderator=m, x=px, y=unname(beta[w]*m+(beta[x]+beta[term]*m)*px))
   }))
-  draws <- boot$boot_paths
-  usable <- 0L
+  keep <- colSums(is.finite(sampled))==length(ids)
+  usable <- sum(keep)
   interaction_ci <- c(NA_real_,NA_real_)
-  if (length(dim(draws))==3 && term %in% dimnames(draws)[[1]] && y %in% dimnames(draws)[[2]]) {
-    product <- draws[term,y,]
-    keep <- is.finite(product) & is.finite(draws[x,y,])
-    usable <- sum(keep)
-    if (usable>=ceiling(.9*reps)) {
-      interaction_ci <- unname(quantile(product[keep],c(.025,.975)))
-      intervals <- vapply(levels,function(m)
-        quantile(draws[x,y,keep]+m*product[keep],c(.025,.975),names=FALSE), numeric(2))
-      slopes$lower <- intervals[1,]
-      slopes$upper <- intervals[2,]
+  if (usable>=ceiling(.9*reps)) {
+    product <- sampled[term,keep]
+    interaction_ci <- unname(quantile(product,c(.025,.975)))
+    intervals <- vapply(levels,function(m)
+      quantile(sampled[x,keep]+m*product,c(.025,.975),names=FALSE), numeric(2))
+    slopes$lower <- intervals[1,]
+    slopes$upper <- intervals[2,]
+    if(serial) {
+      bounds <- apply(sampled[,keep,drop=FALSE],1,quantile,probs=c(.025,.975),names=FALSE)
+      estimates <- data.frame(path=paste(ids,"->",y),beta=unname(beta),lower=bounds[1,],upper=bounds[2,])
     }
   }
   list(version=as.character(utils::packageVersion("seminr")), term=term,
     n=nrow(data), reps=reps, usable=usable, seed=seed, beta=unname(beta[term]),
     ci=interaction_ci, slopes=slopes, lines=lines,
-    bootstrap=data.frame(path=rownames(estimates),estimates,check.names=FALSE,row.names=NULL))
+    bootstrap_method=if(serial) "Remuestreo secuencial con reestimación en SEMinR" else "bootstrap_model de SEMinR",
+    bootstrap=estimates)
 }
 
 mediapls_fit_groups <- function(data, model, structural, modes, reps, seed) {
