@@ -10,7 +10,7 @@ document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b
 $("open-measure").onclick=()=>{tab("model","measure");openEditor("measure");};$("open-structure").onclick=()=>{tab("model","structure");openEditor("structure");};$("graph-full").onclick=()=>openEditor("graph");
 for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 const stages=[...document.querySelectorAll(".tabs [data-tab]")];
-const pipelineButtons=[...document.querySelectorAll("[data-pipeline]")];
+const pipelineButtons=[...document.querySelectorAll(".pipeline-page [data-pipeline]")];
 let currentStage=0;
 function adjacentStage(direction){
   return stages[currentStage+(direction==="previous"?-1:1)];
@@ -46,8 +46,6 @@ stages.forEach(button=>button.onclick=()=>openStage(button));
 pipelineButtons.forEach(button=>button.onclick=()=>{
   const target=adjacentStage(button.dataset.pipeline);
   if(!target||busy)return;
-  const dialog=button.closest("dialog");
-  if(dialog)closeEditor(dialog.id.replace(/-dialog$/,""));
   openStage(target,true);
 });
 function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};$("report")&&($("report").disabled=true);$("report-qmd")&&($("report-qmd").disabled=true);$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}

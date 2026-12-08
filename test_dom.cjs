@@ -15,11 +15,14 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   const measure=w.document.getElementById("measure-dialog");
   const structure=w.document.getElementById("structure-dialog");
   assert.equal(measure.open,true);
-  measure.querySelector('[data-pipeline="next"]').click();
+  assert.equal(w.document.querySelectorAll("dialog [data-pipeline]").length,0);
+  measure.querySelector('.dialog-foot [data-close="measure"]').click();
+  next.click();
   assert.equal(measure.open,false);
   assert.equal(structure.open,true);
   assert.match(previous.textContent,/Medida/);
-  structure.querySelector('[data-pipeline="next"]').click();
+  structure.querySelector('.dialog-foot [data-close="structure"]').click();
+  next.click();
   assert.equal(structure.open,false);
   assert.equal(w.document.getElementById("estimate").hidden,false);
   assert.match(next.textContent,/NCA/);
