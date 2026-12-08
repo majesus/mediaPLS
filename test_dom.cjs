@@ -205,6 +205,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.match(ncaHtml,/Respaldada/);
   assert.equal([...doc.querySelectorAll("#nca-results summary")].filter(e=>/Cuellos de botella/.test(e.textContent)).length,1);
   assert.match(ncaHtml,/pequeño/);
+  assert.match(ncaHtml,/Faltan por responder las tres preguntas/);
   assert.match(w.api.registryCsv({pls:{r2:[{construct:"C3",R2:.5}]}}),/"R00001","pls","r2 · [^"]*","R2","0.5","0,500"/);
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

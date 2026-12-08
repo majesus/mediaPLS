@@ -108,7 +108,7 @@ window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph(
 function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
 $("outcome").onchange=()=>{conditions();invalidateNCA();};
 function invalidateNCA(){state.nca=null;$("nca-results").innerHTML="";audit();}
-for(const id of ["ceiling","perms","necessity","confirmed"])$(id).onchange=invalidateNCA;
+for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(id).onchange=invalidateNCA;
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
 function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,bootstrap:+$("boot").value,constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator:"PLS composites Mode A / Mode B",alpha:.05};}
@@ -449,7 +449,10 @@ function renderNca(result) {
     '<li>NCA no pregunta cuánto aumenta el resultado, sino si un nivel bajo de la condición lo impide: una condición necesaria es un requisito, no una garantía.</li>'+
     '<li>Para hablar de necesidad hacen falta dos cosas: un tamaño del efecto d de al menos 0,10 y una prueba de permutación con p &lt; 0,05. '+
     (shown.length?'Cumplen ambas: '+shown.map(label).join(", ")+'.':'Ninguna condición cumple ambas.')+
-    ' Falta además el argumento teórico, que ninguna cifra sustituye.</li></ul></div>'+FLAG_LEGEND+
+    ' Falta además el argumento teórico, que ninguna cifra sustituye.</li>'+
+    (["nq1","nq2","nq3"].every(id=>$(id)&&$(id).value.trim())?'<li>Las tres preguntas teóricas están cumplimentadas; la app no evalúa su calidad: revíselas usted.</li>':
+      '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
+    '</ul></div>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
     esc(technique)+' · alcance empírico · '+result.permutations+' permutaciones solicitadas · semilla '+esc(String(state.rows.length?$("seed").value:""))+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
     ncaFigures(result)+output("Veredicto cuantitativo de necesidad",verdicts,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05. No es una conclusión completa sin argumento teórico.",{open:true})+
@@ -685,7 +688,7 @@ $("run-nca").onclick=guard(async()=>{
   const outcome=$("outcome").value, conditions=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);
   if(!conditions.length)throw Error("Seleccione al menos una condición.");
   const ceiling=$("ceiling").value, perms=+$("perms").value, seed=+$("seed").value;
-  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value};
+  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
   const local=state.result.engine==="python";
   if(local&&ceiling!=="ce_fdh")throw Error("CR-FDH requiere NCA en R. Estime el modelo con SEMinR o seleccione CE-FDH.");
   const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));

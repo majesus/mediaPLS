@@ -83,6 +83,10 @@ IPMA de indicadores,
 NCA con scope teórico, análisis de sensibilidad y gráfico exportable.
 La auditoría inicial no equivale a PLS-Score o SCoRe.
 
+## Licencias y avisos
+
+El repositorio **no tiene licencia definida** (decisión pendiente del titular). Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; las licencias de SEMinR, NCA y cSEM no se pudieron verificar. Los análisis añadidos son implementaciones propias, no validadas contra R nativo. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
+
 ## Hacia CRAN
 
 La interfaz está desacoplada del motor. El siguiente paso es empaquetarla
