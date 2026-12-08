@@ -119,16 +119,146 @@ function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.cons
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
  code+='out <- list(version=as.character(packageVersion("seminr")), R=R.version.string, paths=as_table(s$paths), loadings=as_table(s$loadings), reliability=as_table(subrows(s$reliability,ref)), HTMT=as_table(ht), weights=as_table(s$weights), inner_VIF=paste(capture.output(print(s$vif_antecedents)),collapse="\\n"), f2=as_table(s$fSquare), total=as_table(s$total_effects))\n';
  code+='fv <- list()\n'+cfg.constructs.filter(c=>c.type==="F").map(c=>'fv[["'+c.id+'"]] <- sapply('+vec(c.items.map(i=>"I"+i))+', function(k) { others <- setdiff('+vec(c.items.map(i=>"I"+i))+', k); 1/(1-summary(lm(reformulate(others,k),data=analysis_data))$r.squared) })').join("\n")+'\nout$formative_VIF <- fv\n';
- if(cfg.bootstrap)code+='boot <- bootstrap_model(seminr_model=fit,nboot='+cfg.bootstrap+',cores=1,seed='+cfg.seed+')\nbs <- summary(boot,alpha=.05)\nout$boot_paths <- as_table(bs$bootstrapped_paths)\nout$boot_loadings <- as_table(bs$bootstrapped_loadings)\nout$boot_weights <- as_table(bs$bootstrapped_weights)\n';
+ code+=`out$total_indirect <- as_table(s$total_indirect_effects)
+out$cross_loadings <- as_table(s$validity$cross_loadings)
+out$fornell_larcker <- if (length(ref) > 1 && !is.null(s$validity$fl_criteria)) {
+  fl <- s$validity$fl_criteria
+  as_table(fl[intersect(rownames(fl),ref),intersect(colnames(fl),ref),drop=FALSE])
+} else NULL
+out$information_criteria <- if (is.null(s$it_criteria)) NULL else paste(capture.output(print(s$it_criteria)),collapse="\\n")
+out$descriptives <- if (is.null(s$descriptives)) NULL else paste(capture.output(print(s$descriptives)),collapse="\\n")
+out$missing_data <- if (is.null(s$missing_data)) NULL else paste(capture.output(print(s$missing_data)),collapse="\\n")
+out$iterations <- s$iterations
+out$native_summary_fields <- names(s)
+out$scores <- s$composite_scores
+path_matrix <- s$paths
+path_rows <- intersect(rownames(path_matrix), rownames(fit$path_coef))
+edges <- as.data.frame(sm)
+out$pathHighlights <- data.frame(from=as.character(edges[[1]]), to=as.character(edges[[2]]))
+out$pathHighlights$beta <- mapply(function(from,to) {
+  if(from %in% path_rows && to %in% colnames(path_matrix)) as.numeric(path_matrix[from,to]) else NA_real_
+}, out$pathHighlights$from, out$pathHighlights$to)
+r2_row <- grep("^R[ .^²]*2$",rownames(path_matrix),ignore.case=TRUE)
+if(length(r2_row)==1) out$r2 <- data.frame(construct=colnames(path_matrix),R2=as.numeric(path_matrix[r2_row,]))
+`;
+ if(cfg.bootstrap)code+='boot <- bootstrap_model(seminr_model=fit,nboot='+cfg.bootstrap+',cores=1,seed='+cfg.seed+')\nbs <- summary(boot,alpha=.05)\nout$boot_paths <- as_table(bs$bootstrapped_paths)\nout$boot_loadings <- as_table(bs$bootstrapped_loadings)\nout$boot_weights <- as_table(bs$bootstrapped_weights)\nout$boot_total <- as_table(bs$bootstrapped_total_paths)\nout$boot_indirect <- as_table(bs$bootstrapped_total_indirect_paths)\nout$boot_metadata <- bs[intersect(names(bs),c("nboot","nboot_requested","nboot_dropped"))]\nout$native_bootstrap_fields <- names(bs)\nhb <- bs$bootstrapped_HTMT\nif (!is.null(hb) && length(ref)>1) {\n  term <- strsplit(rownames(hb),"[^A-Za-z0-9]+")\n  keep <- vapply(term,function(tokens) sum(unique(tokens) %in% ref)==2,logical(1))\n  out$boot_htmt <- as_table(hb[keep,,drop=FALSE])\n}\n';
  code+='out_json <- toJSON(out, dataframe="rows", auto_unbox=TRUE, digits=12, na="null")\nwriteLines(out_json,"results.json")\n';return {code,prep};}
 async function getR(packages){if(!runtime){status("Descargando R para el navegador… Puede tardar en el primer uso.");const {WebR,ChannelType}=await import("https://webr.r-wasm.org/v0.5.4/webr.mjs");const w=new WebR({channelType:ChannelType.PostMessage});await w.init();runtime=w;}status("Comprobando paquetes R: "+packages.join(", "));for(const p of packages){if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'))){await runtime.installPackages([p]);if(!(await runtime.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)')))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");}}return runtime;}
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
 function output(title,v,note){if(v==null||v==="NULL"||Array.isArray(v)&&!v.length)return "";let content=Array.isArray(v)&&v.every(r=>typeof r==="object"&&!Array.isArray(r))?table(Object.keys(v[0]).map(pretty),v.map(r=>Object.values(r).map(pretty))):'<pre>'+esc(pretty(typeof v==="object"?JSON.stringify(v,null,2):v))+'</pre>';return '<details open><summary>'+esc(title)+'</summary><p class="hint">'+esc(note)+'</p>'+content+'</details>';}
-function renderResults(r,prep){$("results").innerHTML='<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+'</h3><p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p><p>Los coeficientes representan asociaciones condicionadas por el modelo; no demuestran causalidad. R² describe variación explicada dentro de la muestra.</p></div>'+output("Trayectorias",r.paths,"Revise magnitud y dirección. Sin bootstrap no hay inferencia.")+output("R²",r.r2,"Variación explicada en la muestra.")+output("Cargas externas",r.loadings,"En bloques R, cargas cercanas a 0,708 son una referencia, nunca una regla automática de eliminación.")+output("Fiabilidad y AVE · solo R",r.reliability,"Alfa, fiabilidad compuesta y AVE son diagnósticos reflectivos; AVE ≥ 0,50 como guía. El motor local no calcula rho_A.")+output("HTMT · solo R",r.HTMT,"Umbrales puntuales orientativos 0,85/0,90; no equivalen a una prueba inferencial.")+output("Pesos externos",r.weights,"Los pesos Mode B representan contribuciones relativas; considere validez de contenido.")+output("VIF formativo",r.formative_VIF,"VIF ≥ 5 indica posible colinealidad problemática.")+output("VIF estructural",r.inner_VIF,"Examine colinealidad entre predictores.")+output("Tamaños del efecto f²",r.f2,"Interprete magnitud en contexto.")+output("Efectos totales",r.total,"Incluyen vías indirectas del modelo.")+output("Mediación simple",r.indirect,"Efectos indirectos de dos trayectorias; estimaciones puntuales.")+output("Bootstrap de trayectorias",r.boot_paths,"IC bilateral percentil 95%; un intervalo que contiene cero no permite sostener una asociación distinta de cero.")+output("Bootstrap de cargas",r.boot_loadings,"Revise estabilidad de las cargas.")+output("Bootstrap de pesos",r.boot_weights,"La ausencia de significación no justifica por sí sola eliminar un ítem.");}
+function resultCard(kicker, value, caption) {
+  return '<article class="headline"><div class="kick">'+esc(kicker)+'</div><div class="big">'+esc(value)+'</div><p>'+esc(caption)+'</p></article>';
+}
+function resultCards(results, prep) {
+  const cards = [];
+  const strongest = (results.pathHighlights || results.paths || [])
+    .filter(row => Number.isFinite(row.beta))
+    .reduce((best, row) => !best || Math.abs(row.beta) > Math.abs(best.beta) ? row : best, null);
+  if (strongest) {
+    cards.push(resultCard("Trayectoria de mayor magnitud", "β = "+pretty(strongest.beta),
+      label(strongest.from)+" → "+label(strongest.to)+" · estimación puntual"));
+  }
+  for (const row of results.r2 || []) {
+    if (Number.isFinite(row.R2)) cards.push(resultCard("Variación explicada en la muestra",
+      "R² = "+pretty(row.R2), label(row.construct)));
+  }
+  if (!cards.length) cards.push(resultCard("Muestra analizada", prep.n, "Casos incluidos en la estimación"));
+  return '<div class="result-headlines">'+cards.join("")+'</div>';
+}
+function ncaFigure(title, xLabel, yLabel, xDomain, yDomain, draw, note, percent = false) {
+  const [left, right, top, bottom] = [66, 456, 16, 215];
+  const sx = v => left+(v-xDomain[0])/(xDomain[1]-xDomain[0])*(right-left);
+  const sy = v => bottom-(v-yDomain[0])/(yDomain[1]-yDomain[0])*(bottom-top);
+  const ticks = [...Array(5)].map((_, i) => {
+    const xv=xDomain[0]+(xDomain[1]-xDomain[0])*i/4, yv=yDomain[0]+(yDomain[1]-yDomain[0])*i/4;
+    const format = v => percent ? String(Math.round(v)) : String(Number(v.toPrecision(3)));
+    return '<path d="M'+left+' '+sy(yv)+'H'+right+'" stroke="#ddd9d2"/>'+
+      '<text x="'+sx(xv)+'" y="235" text-anchor="middle">'+format(xv)+'</text>'+
+      '<text x="58" y="'+(sy(yv)+4)+'" text-anchor="end">'+format(yv)+'</text>';
+  }).join("");
+  return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption><svg viewBox="0 0 472 269" role="img" aria-label="'+esc(title)+'">'+
+    '<title>'+esc(title)+'</title>'+ticks+draw(sx,sy)+
+    '<path d="M'+left+' '+top+'V'+bottom+'H'+right+'" fill="none" stroke="#1b1b1b"/>'+
+    '<text x="261" y="256" text-anchor="middle">'+esc(xLabel)+'</text>'+
+    '<text x="15" y="116" transform="rotate(-90 15 116)" text-anchor="middle">'+esc(yLabel)+'</text>'+
+    '</svg><p class="hint">'+esc(note)+'</p></figure>';
+}
+function ncaFigures(result) {
+  const figures = [];
+  for (const condition of result.conditions) {
+    const name=label(condition), target=label(result.outcome);
+    const plot=result.plots?.[condition];
+    if (plot?.scope?.length===4 && plot.scope.every(Number.isFinite) &&
+        plot.scope[1]>plot.scope[0] && plot.scope[3]>plot.scope[2]) {
+      const {scope,points,ceiling}=plot;
+      const line=(ceiling||[]).filter(pair => pair.every(Number.isFinite));
+      figures.push(ncaFigure("Línea de techo · "+name+" → "+target, name,target,scope.slice(0,2),scope.slice(2),
+        (sx,sy) => {
+          const coords = line.map(([x,y])=>sx(x)+","+sy(y)).join(" ");
+          const area = line.length < 2 ? "" : '<polygon points="'+sx(line[0][0])+','+sy(scope[3])+' '+coords+' '+sx(line.at(-1)[0])+','+sy(scope[3])+'" fill="#c8102e" fill-opacity=".12"/>';
+          const dots = (points||[]).filter(pair=>pair.every(Number.isFinite)).map(([x,y])=>'<circle cx="'+sx(x)+'" cy="'+sy(y)+'" r="2" fill="#435062" fill-opacity=".56"/>').join("");
+          return area+dots+'<polyline points="'+coords+'" fill="none" stroke="#c8102e" stroke-width="2"/>';
+        }, "La línea roja delimita la zona de techo. Los puntos representan los casos analizados."));
+    }
+    const rows=result.bottlenecks?.[condition] || [];
+    if (rows.length) {
+      figures.push(ncaFigure("Cuellos de botella · "+name, "Nivel objetivo (% del rango)", "Mínimo (% del rango)", [0,100],[0,100],
+        (sx,sy) => rows.filter(row=>Number.isFinite(row.outcome_level_pct) && row.outcome_level_pct>=0 && row.outcome_level_pct<=100).map(row=>{
+          const value=row.required_condition_pct;
+          if (!Number.isFinite(value) || value<0 || value>100) return "";
+          const x=sx(row.outcome_level_pct), y=sy(value);
+          return '<path d="M'+x+' '+sy(0)+'V'+y+'" stroke="#c8102e" stroke-opacity=".38"/><circle cx="'+x+'" cy="'+y+'" r="4" fill="#c8102e"><title>Objetivo '+row.outcome_level_pct+'%, mínimo '+value+'%</title></circle>';
+        }).join(""),
+        "Cada punto reproduce un umbral de la tabla. Consulta la tabla para los niveles NN o sin umbral estimable.", true));
+    }
+  }
+  return '<div class="nca-figures">'+figures.join("")+'</div>';
+}
+function renderNca(result) {
+  const cards=(result.effects || []).filter(row=>Number.isFinite(row.d)).map(row=>resultCard(
+    label(row.condition)+" → "+label(result.outcome), "d = "+pretty(row.d),
+    (Number.isFinite(row.p_value) && row.p_value>0 ? "p de permutación = "+pretty(row.p_value)+" · " : "")+result.ceiling.toUpperCase().replace("_","-")));
+  $("nca-results").innerHTML='<div class="result-headlines">'+cards.join("")+'</div>'+
+    '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
+    esc(result.ceiling.toUpperCase().replace("_","-"))+' · alcance empírico · '+result.permutations+' permutaciones solicitadas.</p></div>'+
+    ncaFigures(result)+output("Efectos de necesidad",result.effects,"Tamaño del efecto y prueba de permutación.")+
+    Object.entries(result.bottlenecks||{}).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
+      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al rango observado.")).join("")+
+    output("Salida original del paquete NCA",result.raw,"Incluye el resumen, los cuellos de botella y los resultados de la prueba disponibles en R.");
+}
+function renderResults(r, prep) {
+  $("results").innerHTML=resultCards(r,prep)+
+    '<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+'</h3>'+
+    '<p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p></div>'+
+    output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra.")+
+    output("R²",r.r2,"Variación explicada en la muestra.")+
+    output("Cargas externas",r.loadings,"Cargas de los indicadores sobre sus constructos.")+
+    output("Fiabilidad y AVE · reflectivos",r.reliability,"Diagnósticos de los bloques reflectivos de varios indicadores.")+
+    output("HTMT · reflectivos",r.HTMT,"Estimaciones puntuales.")+
+    output("Fornell–Larcker · reflectivos",r.fornell_larcker,"Diagonal: raíz cuadrada del AVE. Fuera de la diagonal: correlaciones entre constructos.")+
+    output("Cargas cruzadas",r.cross_loadings,"Cargas de los indicadores respecto a los constructos del modelo.")+
+    output("Pesos externos",r.weights,"Pesos de los indicadores estimados por el motor seleccionado.")+
+    output("VIF formativo",r.formative_VIF,"Revise la colinealidad de los indicadores formativos.")+
+    output("VIF estructural",r.inner_VIF,"Colinealidad entre predictores.")+
+    output("Tamaños del efecto f²",r.f2,"Interprete la magnitud en contexto y consulte el motor utilizado.")+
+    output("Efectos totales",r.total,"Incluyen las vías indirectas del modelo.")+
+    output("Efectos indirectos totales",r.total_indirect,"Suma de vías indirectas por par de constructos.")+
+    output("Mediación simple",r.indirect,"Estimaciones puntuales de las vías de dos trayectorias.")+
+    output("Bootstrap de trayectorias",r.boot_paths,"Intervalos bilaterales al 95 %.")+
+    output("Bootstrap de cargas",r.boot_loadings,"Estabilidad de las cargas.")+
+    output("Bootstrap de pesos",r.boot_weights,"Estabilidad de los pesos.")+
+    output("Bootstrap de HTMT · reflectivos",r.boot_htmt,"Intervalos para pares de constructos reflectivos.")+
+    output("Bootstrap de efectos totales",r.boot_total,"Intervalos para efectos totales.")+
+    output("Bootstrap de efectos indirectos totales",r.boot_indirect,"Intervalos para efectos indirectos totales.")+
+    output("Remuestras",r.boot_metadata,"Recuento informado por SEMinR.")+
+    output("Criterios de información",r.information_criteria,"Salida de SEMinR.")+
+    output("Descriptivos",r.descriptives,"Salida de SEMinR.")+
+    output("Valores ausentes",r.missing_data,"Diagnóstico del paquete sobre los datos entregados al motor.");
+}
 function setBusy(on){busy=on;document.querySelectorAll("button,input,select,textarea").forEach(e=>{if(on){e.dataset.wasDisabled=String(e.disabled);e.disabled=true;}else if(e.dataset.wasDisabled!==undefined){e.disabled=e.dataset.wasDisabled==="true";delete e.dataset.wasDisabled;}});document.querySelectorAll("details.ssel").forEach(d=>{d.open=false;d.classList.toggle("dis",on||!!d._sel?.disabled);});}
 let pyWorker,pyRequest=0;
 function pythonCall(payload){
- if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=1",document.baseURI));
+ if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=2",document.baseURI));
  const w=pyWorker,id=++pyRequest;
  return new Promise((resolve,reject)=>{
   const finish=()=>{clearTimeout(timer);w.removeEventListener("message",onMessage);w.removeEventListener("error",onError);};
@@ -162,15 +292,84 @@ $("code").onclick=guard(()=>{const {code,prep}=makeR();download("analysis_data.c
 $("export").onclick=()=>download("mediaPLS-resultados.json",JSON.stringify({...state.result,nca:state.nca},null,2),"application/json");
 $("contract").onclick=()=>download("mediaPLS-modelo.json",JSON.stringify(contract(),null,2),"application/json");
 function audit(){$("audit-result").innerHTML=table(["Elemento","Estado"],[["Archivo",state.name||"No cargado"],["SHA-256",state.hash||"—"],["N inicial",state.rows.length],["Constructos",state.constructs.length],["Trayectorias",state.paths.length],["Especificación de medida",state.constructs.length&&state.constructs.every(c=>c.items.length)?"Indicadores asignados":"Pendiente"],["Estimación",state.result?"Disponible":"Pendiente"],["NCA",state.nca?"Disponible":"Pendiente"],["Validación de publicación","Revisión independiente requerida"]]);}
-$("run-nca").onclick=guard(async()=>{if(!state.result)throw Error("Estime primero el modelo final.");if(!$("confirmed").checked)throw Error("Confirme la revisión del modelo de medida.");const outcome=$("outcome").value,conds=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);if(!conds.length)throw Error("Seleccione al menos una condición.");const ceiling=$("ceiling").value,perms=+$("perms").value,seed=+$("seed").value;const script='library(NCA)\nset.seed('+seed+')\nscores <- as.data.frame(fit$construct_scores)\nres_nca <- NCA::nca_analysis(scores, c('+conds.map(rstr).join(",")+'), '+rstr(outcome)+', ceilings='+rstr(ceiling)+', test.rep='+perms+')\nnca_text <- paste(capture.output(NCA::nca_output(res_nca,plots=FALSE,summaries=TRUE,bottlenecks=TRUE,test=TRUE)), collapse="\\n")\nwriteLines(nca_text,"nca.txt")\n';
- setBusy(true);try{
- if(state.result.engine==="python"){
-  if(ceiling!=="ce_fdh")throw Error("CR-FDH requiere NCA en R. Estime el modelo con SEMinR o seleccione CE-FDH.");
-  status("NCA local: prueba de permutación CE-FDH…");
-  const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions:conds,ceiling,perms,seed});
-  state.nca={...result,engine:"NCA local (Python)",conditions:conds,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value};
-  $("nca-results").innerHTML='<div class="dsinfo"><h3>NCA local · CE-FDH</h3><p>No es una ejecución del paquete R NCA. Validación cruzada requerida.</p></div>'+output("Efectos de necesidad",result.effects,"Interprete conjuntamente d, p y la teoría.")+Object.entries(result.bottlenecks).map(([k,v])=>output("Cuellos de botella · "+label(k),v,"NN: no se requiere un nivel mínimo para ese objetivo.")).join("");
-  audit();status("NCA local completado.");return;
- }
-const r=await getR(["NCA"]);status("NCA: prueba de permutación en R…");await r.evalRVoid(script);const raw=new TextDecoder().decode(await r.FS.readFile("nca.txt"));const version=await r.evalRString('as.character(packageVersion("NCA"))');state.nca={version,conditions:conds,outcome,ceiling,permutations:perms,seed,scope:"empírico (por defecto)",hypothesis:$("necessity").value,raw,script};$("nca-results").innerHTML='<div class="result-card"><h3>Condiciones necesarias · NCA '+esc(version)+'</h3><p>Scores del modelo final. '+esc(ceiling)+' · '+perms+' permutaciones · scope empírico.</p><p>Interprete d junto con el valor p y la teoría. Una condición necesaria no es suficiente; los cuellos de botella no son efectos causales.</p></div>'+output("Resultados y cuellos de botella",raw,"Salida original de NCA. NN significa que no se requiere un nivel mínimo para ese objetivo.")+'<button id="nca-code">Descargar script NCA</button>';$("nca-code").onclick=()=>download("mediaPLS-NCA.R","# Ejecutar después del script de estimación\n"+script);audit();status("NCA completado.");}finally{setBusy(false);}});
+function makeNcaR(conditions, outcome, ceiling, perms, seed) {
+  return `library(NCA)
+library(jsonlite)
+set.seed(${seed})
+conditions <- c(${conditions.map(rstr).join(",")})
+target <- ${rstr(outcome)}
+method <- ${rstr(ceiling)}
+scores <- as.data.frame(fit$construct_scores)
+res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,
+  bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=${perms})
+raw <- paste(capture.output(NCA::nca_output(res_nca, plots=FALSE, summaries=TRUE,
+  bottlenecks=TRUE, test=TRUE)), collapse="\\n")
+native_table <- res_nca$bottlenecks[[method]]
+numeric_value <- function(v) suppressWarnings(as.numeric(as.character(v)))
+effect <- function(condition, metric) {
+  params <- res_nca$summaries[[condition]]$params
+  if(metric %in% rownames(params) && method %in% colnames(params))
+    return(numeric_value(params[metric,method]))
+  NA_real_
+}
+effects <- do.call(rbind, lapply(conditions, function(condition)
+  data.frame(condition=condition, outcome=target, d=effect(condition,"Effect size"),
+    p_value=effect(condition,"p-value"))))
+bottlenecks <- setNames(lapply(conditions,function(condition) {
+  if(is.null(native_table) || !condition %in% colnames(native_table)) return(NULL)
+  values <- as.character(native_table[,condition])
+  minimum <- numeric_value(values)
+  data.frame(outcome_level_pct=numeric_value(native_table[,1]),
+    required_condition_pct=minimum, estado=ifelse(is.finite(minimum),NA_character_,values))
+}),conditions)
+plots <- setNames(lapply(conditions,function(condition) {
+  p <- res_nca$plots[[condition]]
+  if(is.null(p$scope.theo)) return(NULL)
+  ceiling_line <- p$line_matrices[[method]]
+  if(!is.null(dim(ceiling_line))) {
+    ceiling_line <- ceiling_line[is.finite(ceiling_line[,1]) & is.finite(ceiling_line[,2]),,drop=FALSE]
+    ceiling_line <- ceiling_line[order(ceiling_line[,1],ceiling_line[,2]),,drop=FALSE]
+  } else ceiling_line <- matrix(numeric(),ncol=2)
+  list(points=cbind(as.numeric(p$x),as.numeric(p$y)),ceiling=ceiling_line,scope=p$scope.theo)
+}),conditions)
+writeLines(toJSON(list(version=as.character(packageVersion("NCA")), raw=raw, effects=effects,
+  bottlenecks=bottlenecks, plots=plots, native_fields=names(res_nca)),
+  dataframe="rows", matrix="rowmajor", auto_unbox=TRUE, digits=12, na="null", null="null"),"nca.json")
+`;
+}
+$("run-nca").onclick=guard(async()=>{
+  if(!state.result)throw Error("Estime primero el modelo final.");
+  if(!$("confirmed").checked)throw Error("Confirme la revisión del modelo de medida.");
+  const outcome=$("outcome").value, conditions=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);
+  if(!conditions.length)throw Error("Seleccione al menos una condición.");
+  const ceiling=$("ceiling").value, perms=+$("perms").value, seed=+$("seed").value;
+  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value};
+  const local=state.result.engine==="python";
+  if(local&&ceiling!=="ce_fdh")throw Error("CR-FDH requiere NCA en R. Estime el modelo con SEMinR o seleccione CE-FDH.");
+  setBusy(true);
+  try {
+    if(local) {
+      status("NCA local · prueba de permutación CE-FDH…");
+      const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed});
+      state.nca={...result,...common,engine:"NCA local (Python)"};
+    } else {
+      const script=makeNcaR(conditions,outcome,ceiling,perms,seed);
+      const r=await getR(["NCA","jsonlite"]);
+      status("NCA · prueba de permutación en R…");
+      await r.evalRVoid(script);
+      const result=JSON.parse(new TextDecoder().decode(await r.FS.readFile("nca.json")));
+      state.nca={...result,...common,engine:"Paquete NCA (R)",script};
+    }
+    renderNca(state.nca);
+    if(state.nca.script) {
+      const button=document.createElement("button");
+      button.className="btn";
+      button.textContent="Descargar script NCA";
+      button.onclick=()=>download("mediaPLS-NCA.R","# Ejecutar después del script de estimación\n"+state.nca.script);
+      $("nca-results").append(button);
+    }
+    audit();
+    status("NCA completado.");
+  } finally {setBusy(false);}
+});
 render();
