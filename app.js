@@ -557,6 +557,7 @@ function renderResults(r, prep) {
     '<p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p></div>'+
     output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra.",{open:true})+
     output("R²",r.r2,"Variación explicada en la muestra.",{open:true})+
+    linearityHtml(r)+
     output("Cargas externas",r.loadings,"Cargas de los indicadores sobre sus constructos.")+
     output("Fiabilidad y AVE · reflectivos",r.reliability,"Diagnósticos de los bloques reflectivos de varios indicadores.")+
     output("HTMT · reflectivos",r.HTMT,"Estimaciones puntuales.")+
@@ -1628,6 +1629,8 @@ function buildReport(opts={}){
   else out.push("<details><summary>Versión editable (Mermaid)</summary>","","```mermaid",mermaidModel(r),"```","","</details>","","## 3. Resultados de la estimación","");
   F("Cargas externas",svgLoadings(r));F("HTMT entre constructos",svgHtmt(r));
   for(const [title,key,note] of PLS_SECTIONS)T(title,r[key],note);
+  {const lin=linearityReport(r);if(lin){T("Linealidad de las trayectorias (RESET y término cuadrático)",lin.rows,"Puntuaciones del modelo estimado y mínimos cuadrados; RESET de Ramsey (1969) con potencias 2 y 3; p < 0,05 es un criterio orientativo sin corrección por múltiples pruebas. NCA no asume linealidad.");
+    for(const d of lin.data)d.from.forEach((f,j)=>{const svg=linearitySvg(d,j);if(svg)F("Dispersograma "+label(f)+" → "+label(d.to),svg);});}}
   T("Remuestras bootstrap",r.boot_metadata,bootstrapNote(r.boot_metadata));
   for(const block of r.information_criteria||[])T("Criterios de información"+(block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
   if(hasAdvanced){
@@ -1985,6 +1988,106 @@ function diagReport(){
   if(v.length)out.push({t:"VIF entre indicadores del mismo constructo",rows:v,note:"VIF ≥ 3 revisar y ≥ 5 no cumple (Hair et al., 2022); en constructos reflectivos indica redundancia."});
   const nc=diagNca(groups);if(nc.length)out.push({t:"NCA preliminar: espacio vacío CE-FDH por relación",rows:nc.map(q=>({condicion:q.A.name,resultado:q.B.name,n:q.n,d_preliminar:q.c.d})),note:"Medias de indicadores, no puntuaciones del modelo; el NCA definitivo se informa en su sección."});
   return out;
+}
+
+/* ---------------------------------- Linealidad de las trayectorias (posterior a la estimación) ---------------------------------- */
+function betaCf(a,b,x){
+  let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<1e-300)d=1e-300;d=1/d;let h=d;
+  for(let m=1;m<=300;m++){const m2=2*m;let aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<1e-300)d=1e-300;c=1+aa/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<1e-300)d=1e-300;c=1+aa/c;if(Math.abs(c)<1e-300)c=1e-300;d=1/d;const del=d*c;h*=del;if(Math.abs(del-1)<1e-14)break;}
+  return h;
+}
+function betaI(x,a,b){
+  if(x<=0)return 0;if(x>=1)return 1;
+  const bt=Math.exp(lgammaFn(a+b)-lgammaFn(a)-lgammaFn(b)+a*Math.log(x)+b*Math.log(1-x));
+  return x<(a+1)/(a+b+2)?bt*betaCf(a,b,x)/a:1-bt*betaCf(b,a,1-x)/b;
+}
+const tSf2=(t,df)=>betaI(df/(df+t*t),df/2,.5);
+const fSf=(F,d1,d2)=>betaI(d2/(d2+d1*F),d2/2,d1/2);
+function olsFit(X,y){
+  const n=y.length,k=X[0].length,XtX=Array.from({length:k},()=>Array(k).fill(0)),Xty=Array(k).fill(0);
+  for(let i=0;i<n;i++)for(let a=0;a<k;a++){Xty[a]+=X[i][a]*y[i];for(let b=0;b<k;b++)XtX[a][b]+=X[i][a]*X[i][b];}
+  const inv=invertMatrix(XtX);if(!inv)return null;
+  const beta=inv.map(r=>r.reduce((s,v,b)=>s+v*Xty[b],0)),fit=X.map(r=>r.reduce((s,v,b)=>s+v*beta[b],0));
+  const rss=y.reduce((s,v,i)=>s+(v-fit[i])**2,0),my=y.reduce((a,b)=>a+b,0)/n,tss=y.reduce((s,v)=>s+(v-my)**2,0),df=n-k;
+  return {beta,fit,rss,tss,r2:tss>0?1-rss/tss:NaN,df,se:inv.map((r,i)=>Math.sqrt(Math.max(0,rss/df*r[i])))};
+}
+function scoreColumn(r,id){
+  const s=r?.scores;if(!s)return null;
+  if(Array.isArray(s))return s.map(x=>Number(x?.[id]));
+  const c=s[id];return Array.isArray(c)?c.map(Number):null;
+}
+function resetTest(Xs,y){
+  const n=y.length,X0=Xs.map(r=>[1,...r]),m0=olsFit(X0,y);if(!m0)return null;
+  const mu=m0.fit.reduce((a,b)=>a+b,0)/n,sd=Math.sqrt(m0.fit.reduce((s,v)=>s+(v-mu)**2,0)/n);if(!(sd>0))return null;
+  const z=m0.fit.map(v=>(v-mu)/sd),X1=X0.map((r,i)=>[...r,z[i]**2,z[i]**3]),m1=olsFit(X1,y);if(!m1)return null;
+  const d1=2,d2=n-X1[0].length,F=((m0.rss-m1.rss)/d1)/(m1.rss/d2);
+  return {F,d1,d2,p:fSf(F,d1,d2),r2base:m0.r2,r2aug:m1.r2};
+}
+function quadraticTest(Xs,y,j){
+  const n=y.length,mu=Xs.reduce((s,r)=>s+r[j],0)/n,X0=Xs.map(r=>[1,...r]),X1=Xs.map(r=>[1,...r,(r[j]-mu)**2]);
+  const m0=olsFit(X0,y),m1=olsFit(X1,y);if(!m0||!m1)return null;
+  const k=X1[0].length-1,b=m1.beta[k],t=b/m1.se[k];
+  return {b,t,df:m1.df,p:tSf2(t,m1.df),dR2:m1.r2-m0.r2};
+}
+function localLinear(x,y,span=.5,points=30){
+  const n=x.length,m=Math.max(4,Math.ceil(span*n)),lo=Math.min(...x),hi=Math.max(...x),out=[];
+  for(let g=0;g<points;g++){
+    const x0=lo+(hi-lo)*g/(points-1),dist=x.map(v=>Math.abs(v-x0)),h=[...dist].sort((a,b)=>a-b)[m-1]||1e-9;
+    let sw=0,sx=0,sy=0,sxx=0,sxy=0;
+    for(let i=0;i<n;i++){const u=dist[i]/h;if(u>=1)continue;const w=(1-u**3)**3;sw+=w;sx+=w*x[i];sy+=w*y[i];sxx+=w*x[i]*x[i];sxy+=w*x[i]*y[i];}
+    const den=sw*sxx-sx*sx;out.push([x0,Math.abs(den)>1e-12?(sxx*sy-sx*sxy+x0*(sw*sxy-sx*sy))/den:sy/sw]);
+  }
+  return out;
+}
+function linearityData(r){
+  const paths=(r.paths||r.pathHighlights||[]).filter(p=>p.from&&p.to),targets=[...new Set(paths.map(p=>p.to))],out=[];
+  for(const t of targets){
+    const from=[...new Set(paths.filter(p=>p.to===t).map(p=>p.from))],cols=from.map(f=>scoreColumn(r,f)),y=scoreColumn(r,t);
+    if(!y||cols.some(c=>!c))continue;
+    const keep=y.map((v,i)=>Number.isFinite(v)&&cols.every(c=>Number.isFinite(c[i])));
+    const yy=y.filter((_,i)=>keep[i]),Xs=yy.map((_,k)=>{const idx=keep.map((q,i)=>q?i:-1).filter(i=>i>=0)[k];return cols.map(c=>c[idx]);});
+    if(yy.length<from.length+10)continue;
+    out.push({to:t,from,y:yy,Xs,n:yy.length,reset:resetTest(Xs,yy),quad:from.map((f,j)=>({from:f,...(quadraticTest(Xs,yy,j)||{})}))});
+  }
+  return out;
+}
+function linearityRows(data){
+  const rows=[];
+  for(const d of data){
+    if(d.reset)rows.push({resultado:label(d.to),prueba:"RESET (potencias 2 y 3 del valor ajustado)",estadistico:"F = "+dnum(d.reset.F,2),gl:d.reset.d1+" y "+d.reset.d2,p:pval(d.reset.p),delta_R2:dnum(d.reset.r2aug-d.reset.r2base,3),_f:{p:d.reset.p<.05?"warn":"ok"}});
+    for(const q of d.quad)if(Number.isFinite(q.p))rows.push({resultado:label(d.to),prueba:"Término cuadrático de «"+label(q.from)+"»",estadistico:"t = "+dnum(q.t,2)+" (b² = "+dnum(q.b,3)+")",gl:String(q.df),p:pval(q.p),delta_R2:dnum(q.dR2,3),_f:{p:q.p<.05?"warn":"ok"}});
+  }
+  return rows;
+}
+function linearitySvg(d,j){
+  const W=340,H=260,l=40,t=26,w=W-l-14,h=H-t-38,x=d.Xs.map(r=>r[j]),y=d.y,lo=Math.min(...x),hi=Math.max(...x),ylo=Math.min(...y),yhi=Math.max(...y);
+  if(!(hi>lo&&yhi>ylo))return "";
+  const sx=v=>l+(v-lo)/(hi-lo)*w,sy=v=>t+h-(v-ylo)/(yhi-ylo)*h,m=olsFit(x.map(v=>[1,v]),y),sm=localLinear(x,y);
+  const q=d.quad[j],line=[lo,hi].map(v=>[v,m.beta[0]+m.beta[1]*v]);
+  const dots=x.map((v,i)=>'<circle cx="'+sx(v)+'" cy="'+sy(y[i])+'" r="2.4" fill="'+COL.mute+'" fill-opacity=".35"/>').join("");
+  const inner='<text x="12" y="16" font-weight="800">'+esc(label(d.from[j]))+' → '+esc(label(d.to))+'</text>'+
+    '<text x="'+(l+w)+'" y="16" text-anchor="end" font-size="10" fill="'+COL.mute+'">término cuadrático p = '+pval(q?.p)+'</text>'+dots+
+    '<path d="M'+sx(line[0][0])+' '+sy(line[0][1])+'L'+sx(line[1][0])+' '+sy(line[1][1])+'" stroke="'+COL.ink+'" stroke-width="1.4" stroke-dasharray="5 4" fill="none"/>'+
+    '<path d="'+sm.map((p,i)=>(i?"L":"M")+sx(p[0])+" "+sy(p[1])).join("")+'" stroke="'+COL.bad+'" stroke-width="2" fill="none"/>'+
+    '<path d="M'+l+' '+t+'V'+(t+h)+'H'+(l+w)+'" fill="none" stroke="'+COL.ink+'"/>'+
+    '<text x="'+(l+w/2)+'" y="'+(H-20)+'" text-anchor="middle" font-size="10" fill="'+COL.mute+'">Puntuación de «'+esc(label(d.from[j]))+'»</text>'+
+    '<text x="'+l+'" y="'+(H-6)+'" font-size="9.5" fill="'+COL.mute+'">Discontinua: ajuste lineal · Roja: suavizado local (span 0,5)</text>';
+  return svgDoc(W,H,inner,"Linealidad "+label(d.from[j])+" → "+label(d.to));
+}
+function linearityHtml(r){
+  const data=linearityData(r);
+  if(!data.length)return "";
+  const rows=linearityRows(data),bad=rows.filter(x=>x._f.p!=="ok").length;
+  const figs=data.flatMap(d=>d.from.map((f,j)=>{const svg=linearitySvg(d,j);if(!svg)return "";const key="lin-"+d.to+"-"+f;state.figs[key]=svg;
+    return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';})).join("");
+  return '<details class="result-section"><summary>Linealidad de las trayectorias</summary><p class="hint">Puntuaciones de los constructos del modelo estimado y mínimos cuadrados (enfoque en dos etapas, como en Henseler y Chin, 2010). RESET de Ramsey (1969): añade las potencias 2 y 3 del valor ajustado. Término cuadrático: se añade X² (X centrada) al modelo de cada resultado. Marcado con p &lt; 0,05, criterio orientativo: se realizan varias pruebas sin corrección. La no linealidad es una señal para examinar el dispersograma, no una prueba de que el modelo lineal sea inválido; NCA no asume linealidad.</p>'+
+    fillTable([["resultado","Resultado"],["prueba","Prueba"],["estadistico","Estadístico",1],["gl","gl",1],["p","p",1],["delta_R2","Δ R²",1]],rows,"Linealidad")+
+    '<div class="nca-figures">'+figs+'</div>'+
+    readingBlock([{text:bad?bad+" de "+rows.length+" pruebas sugieren curvilinealidad (p < 0,05).":"Ninguna prueba sugiere curvilinealidad (p < 0,05).",plain:"Si una relación es curva, el coeficiente lineal resume mal el efecto: puede haber un efecto que se debilita o se invierte en niveles altos. Examine el dispersograma antes de modelar un término cuadrático.",worst:bad?"warn":"ok"}])+'</details>';
+}
+function linearityReport(r){
+  const data=linearityData(r);return data.length?{rows:linearityRows(data).map(({_f,...x})=>x),data}:null;
 }
 
 render();
