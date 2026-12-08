@@ -171,10 +171,14 @@ for(const id of ["engine","missing","seed","boot"]){$(id).onchange=invalidate;}
 function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
   return Number.isFinite(v)?Math.min(100000,Math.max(100,v)):1000;}
 document.addEventListener("change",e=>{const t=e.target;if(t?.classList?.contains("reps-sel")){const c=$(t.id+"-custom");if(c){c.hidden=t.value!=="custom";if(!c.hidden)c.focus();}}});
-function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,bootstrap:repsValue("boot"),constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator:"PLS composites Mode A / Mode B",alpha:.05};}
+function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,estimator:$("estimator")?.value||"pls",bootstrap:repsValue("boot"),constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator_label:($("estimator")?.value==="plsc"?"PLSc: reflective common factors (Dijkstra-Henseler); formative composites Mode B":"PLS composites Mode A / Mode B"),alpha:.05};}
 function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length,sourceRows:kept.map(i=>selection[i]+1)};}
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
-function makeR(nca=false){const prep=prepared(),cfg=contract();const mm=cfg.constructs.map(c=>'composite("'+c.id+'", c('+c.items.map(i=>'"I'+i+'"').join(",")+'), weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
+/* Estimador: «pls» = compuestos (Modo A para R, Modo B para F); «plsc» = PLS consistente (Dijkstra y Henseler, 2015):
+   los bloques R se declaran con reflective() y SEMinR aplica la corrección PLSc a cargas y trayectorias (factores comunes).
+   Los bloques F siguen siendo compuestos en Modo B. Validado contra cSEM::csem(.disattenuate = TRUE) en test_R.R. */
+function makeR(nca=false){const prep=prepared(),cfg=contract(),plsc=cfg.estimator==="plsc";const items=c=>'c('+c.items.map(i=>'"I'+i+'"').join(",")+')';
+ const mm=cfg.constructs.map(c=>plsc&&c.type==="R"?'reflective("'+c.id+'", '+items(c)+')':'composite("'+c.id+'", '+items(c)+', weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
  const fitCode=code.slice(0,code.lastIndexOf("s <- summary(fit)"));
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
@@ -582,7 +586,7 @@ function bootstrapNote(meta) {
 function renderResults(r, prep) {
   state.figs={};
   $("results").innerHTML=resultCards(r,prep)+resultFigures(r)+FLAG_LEGEND+
-    '<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+'</h3>'+
+    '<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+(r.estimator?' · '+esc(r.estimator):'')+'</h3>'+
     '<p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p></div>'+
     output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra.",{open:true})+
     output("R²",r.r2,"Variación explicada en la muestra.",{open:true})+
@@ -697,8 +701,9 @@ function pythonCall(payload,job){
 $("run").onclick=guard(async()=>{
  const script=makeR(),{prep}=script,cfg=contract();
  const hasF=cfg.constructs.some(c=>c.type==="F");
- const requested=$("engine").value,engine=requested==="auto"?(hasF?"r":"python"):requested;
+ const requested=$("engine").value,engine=requested==="auto"?(hasF||cfg.estimator==="plsc"?"r":"python"):requested;
  if(engine==="python"&&hasF)throw Error("Los bloques formativos requieren SEMinR (R en navegador). Seleccione ese motor.");
+ if(engine==="python"&&cfg.estimator==="plsc")throw Error("PLSc requiere SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
  const job=beginCalculation("Estimación PLS-SEM",$("run"));
  try{
   let result;
@@ -728,14 +733,14 @@ $("run").onclick=guard(async()=>{
    job.stage("Preparando las tablas");
    await job.wait(r.evalRVoid(script.reportCode));
    result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("results.json"))));
-   result.engine="SEMinR";
+   result.engine="SEMinR";if(cfg.estimator==="plsc")result.estimator="PLSc (Dijkstra y Henseler, 2015)";
    fittedRuntime=r;
   }
   $("confirmed").checked=false;
   invalidateNCA();
   state.result={contract:{...cfg,engine:result.engine},engine,
     data:{n:prep.n,initial:prep.initial,excluded:prep.missing,missingByItem:prep.missingByItem,sourceRows:prep.sourceRows},results:result};
-  renderResults(result,prep);audit();status("Estimación completada · "+result.engine+". Revise las tablas antes de NCA.");
+  renderResults(result,prep);audit();status("Estimación completada · "+result.engine+(result.estimator?" · PLSc":"")+". Revise las tablas antes de NCA.");
  }finally{endCalculation(job);$("export").disabled=!state.result;$("registry").disabled=!state.result;reportState();}
 });
 $("code").onclick=guard(()=>{const {code,prep}=makeR();download("analysis_data.csv",prep.data,"text/csv");download("mediaPLS.R","# Ejecutar junto a analysis_data.csv\n# Nombres internos: ver especificación JSON\n"+code);status("Script R y datos preparados generados. Descargue también la especificación.");});
@@ -1596,6 +1601,7 @@ const REFS={
   ipma:"Ringle, C. M., y Sarstedt, M. (2016). Gain more insight from your PLS-SEM results: The importance-performance map analysis. *Industrial Management & Data Systems, 116*(9), 1865–1886.",
   bipma:"Richter, N. F., Schubring, S., Hauff, S., Ringle, C. M., y Sarstedt, M. (2020). When predictors of outcomes are necessary: Guidelines for the combined use of PLS-SEM and NCA. *Industrial Management & Data Systems, 120*(12), 2243–2267.",
   nca:"Dul, J. (2016). Necessary Condition Analysis (NCA): Logic and methodology of “necessary but not sufficient” causality. *Organizational Research Methods, 19*(1), 10–52.",
+  plsc:"Dijkstra, T. K., y Henseler, J. (2015). Consistent partial least squares path modeling. *MIS Quarterly, 39*(2), 297–316. https://doi.org/10.25300/MISQ/2015/39.2.02",
   davis:"Davis, F. D. (1989). Perceived usefulness, perceived ease of use, and user acceptance of information technology. *MIS Quarterly, 13*(3), 319–340. https://doi.org/10.2307/249008",
   fimix:"Becker, J.-M., Rai, A., Ringle, C. M., y Völckner, F. (2013). Discovering unobserved heterogeneity in structural equation models to avert validity threats. *MIS Quarterly, 37*(3), 665–694."
 };
@@ -1644,7 +1650,7 @@ function extraFigure(kind,res){
 function buildReport(opts={}){
   if(!state.result)throw Error("Estime el modelo antes de generar el informe.");
   const R=state.result,r=R.results,cfg=R.contract,d=R.data||{},today=new Date().toISOString().slice(0,10);
-  let tn=0,fn=0;const refs=new Set(["hair2022",...(/^TAM sintético/.test(state.name)?["davis"]:[])]),out=[];
+  let tn=0,fn=0;const refs=new Set(["hair2022",...(/^TAM sintético/.test(state.name)?["davis"]:[]),...((state.result?.contract?.estimator)==="plsc"?["plsc"]:[])]),out=[];
   const T=(title,value,note)=>{const t=mdTable(tn+1,title,value,note);if(t){tn++;out.push(t,"");}};
   const F=(title,svg)=>{if(svg){fn++;out.push(mdImage("Figura "+fn+". "+title,svg),"","*Figura "+fn+".* "+MD(title)+".","");}};
   const missingText=[...($("missing")?.options||[])].find(o=>o.value===cfg.missing)?.textContent||cfg.missing;
@@ -1663,7 +1669,7 @@ function buildReport(opts={}){
   T("Estadísticos descriptivos de los indicadores",descReport(),"Calculados sobre todos los casos cargados antes de la estimación; asimetría y curtosis (exceso) con momentos muestrales.");
   for(const d of diagReport())T(d.t,d.rows,d.note);
   out.push("### 1.3 Estimación y remuestreo","",
-    "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+"), con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+". "+
+    "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+")"+(cfg.estimator==="plsc"?", con PLS consistente (PLSc; Dijkstra y Henseler, 2015): los constructos reflectivos se trataron como factores comunes y sus cargas y trayectorias se corrigieron por la fiabilidad (ρA)"+(formative?"; los formativos se estimaron como compuestos en Modo B":"")+". ":", con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+" (PLS-SEM clásico, sin corrección PLSc). ")+
     (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
     (local?" **Esta estimación procede del motor local de mediaPLS (Python), no de SEMinR ni de cSEM; verifíquela con R nativo antes de publicar.** Una validación con un conjunto sintético se documenta en docs/validacion-r-nativo.md y no equivale a validez general.":""),"",
     "### 1.4 Criterios de evaluación","",

@@ -171,6 +171,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   fs.writeFileSync(dir+"/demo_nca_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712));
   doc.getElementById("boot").value="200";
   fs.writeFileSync(dir+"/demo_boot.R",w.api.makeR().code);
+  /* PLSc: los bloques R pasan a reflective() (SEMinR aplica la corrección consistente); F sigue en Modo B. */
+  doc.getElementById("estimator").value="plsc";
+  const plsc=w.api.makeR().code;
+  assert.match(plsc,/reflective\("C1", c\("I0","I1","I2"\)\)/);
+  assert.doesNotMatch(plsc,/mode_A/);
+  fs.writeFileSync(dir+"/demo_plsc.R",plsc);
+  doc.getElementById("boot").value="0";
+  fs.writeFileSync(dir+"/demo_plsc_noboot.R",w.api.makeR().code);
+  doc.getElementById("estimator").value="pls";
+  doc.getElementById("boot").value="200";
   w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}],
     formative_VIF:[{construct:"C1",indicator:"I0",VIF:2.1}],
     inner_VIF:[{outcome:"C3",predictor:"C2",VIF:1.6}],
