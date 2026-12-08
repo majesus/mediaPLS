@@ -29,6 +29,12 @@ def call(action, data=df, **options):
     payload = {"action": action, "csv": data.to_csv(index=False), "contract": cfg, "options": options}
     return json.loads(bridge.dispatch(json.dumps(payload)))
 
+def call_power(**options):
+    options.setdefault("slope", 1); options.setdefault("p", .05); options.setdefault("seed", 5)
+    return json.loads(bridge.dispatch(json.dumps({"action": "power", "options": options})))
+
+spec_obj = bridge.build({"action": "x", "csv": df.to_csv(index=False), "contract": cfg, "options": {}})[1]
+
 r = call("indirect", reps=200)
 main = next(e for e in r["effects"] if e["path"] == "C1 → C2 → C3")
 assert abs(main["total_effect"]-(main["direct"]+main["beta"]))<1e-9 and main["significativo"] and main["ci2.5"] < main["beta"] < main["ci97.5"] and main["p_value"] < .001
@@ -61,11 +67,46 @@ assert sum(s["n"] for s in r["segments"]) == n
 grp = np.arange(n) % 2
 same = df.copy(); same["GROUP"] = grp
 r = call("micom", same, perms=60)
-assert all(e["paso2"] for e in r["micom"]), r["micom"]
+# Reference values from cSEM 0.7.1 testMICOM on the same data and split (validation/validate_native.R, rows M1-M3).
+ref = {"C1": (0.9999814, -0.02469, 0.1144), "C2": (0.9996579, -0.12834, -0.0304), "C3": (0.9982913, -0.09667, -0.1771), "C4": (0.9718974, -0.00036, 0.2248)}
+for e in r["micom"]:
+    c, dm, dv = ref[e["construct"]]
+    assert abs(e["c_corr"] - c) < 5e-4 and abs(e["dif_media"] - dm) < 5e-4 and abs(e["dif_logvar"] - dv) < 5e-4, e
+assert [e["paso2"] for e in r["micom"]] == [True, True, False, True]   # C3 fails step 2 in cSEM too (p = 0.030)
 broken = df.copy()
 broken.loc[grp == 1, ["I0", "I1", "I2"]] = rng.normal(4, 1.5, size=(int((grp == 1).sum()), 3)).round().clip(1, 7)
 broken.loc[grp == 1, "I0"] = 8 - broken.loc[grp == 1, "I0"]
 broken["GROUP"] = grp
 r = call("micom", broken, perms=60)
 assert not next(e for e in r["micom"] if e["construct"] == "C1")["paso2"]
-print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS and MICOM")
+
+# LM benchmark uses direct antecedents (DA), as seminr::predict_DA; the mediator's indicators must enter the model for C3
+tr, te = df.iloc[:200], df.iloc[200:]
+lm = extras._lm_da(tr, te, spec_obj)
+assert set(lm.columns) == {"I3","I4","I5","I6","I7","I8"}
+Xda = np.column_stack([np.ones(200), tr[["I3","I4","I5","I0","I1","I2","I9","I10","I11"]].astype(float).to_numpy()])
+b, *_ = np.linalg.lstsq(Xda, tr["I6"].astype(float).to_numpy(), rcond=None)
+Xte = np.column_stack([np.ones(len(te)), te[["I3","I4","I5","I0","I1","I2","I9","I10","I11"]].astype(float).to_numpy()])
+assert np.allclose(lm["I6"].to_numpy(), Xte @ b)
+
+# BIPMA: importance/performance joined with NCA; necessity only when d >= 0.10 and p < 0.05
+r = call("bipma", target="C3", perms=100, level=80)
+assert {x["construct"] for x in r["bipma"]} == {"C1", "C2", "C4"}
+for x in r["bipma"]:
+    assert (x["necesidad"] == "Respaldada") == (x["d"] >= .10 and x["p_value"] < .05)
+    assert (x["nivel_requerido_pct"] is None) == (x["necesidad"] != "Respaldada")
+assert next(x for x in r["bipma"] if x["construct"] == "C1")["d"] == 0.2174   # equals NCA 5.1.0 CE-FDH on the 0-100 scores
+
+# NCA robustness: 3 local checks, 6 required, scale declaration adds the theoretical-scope check
+r = call("ncarob", outcome="C3", perms=100)
+assert r["required"] == 6 and r["executed_local"] == 3 and not r["scale_declared"]
+r2 = call("ncarob", outcome="C3", perms=100, scale_min=1, scale_max=7)
+assert r2["executed_local"] == 4 and r2["scale_declared"]
+assert all(x["c2_alcance_teorico"] is not None for x in r2["robustness"])
+
+# NCA power: monotone in n and in d; no result without enough replications is called adequate
+rp = call_power(sizes=[30, 150], effects=[0.2, 0.5], rep=60, test_rep=60)
+pw = {(x["n"], x["d_objetivo"]): x["potencia"] for x in rp["power"]}
+assert pw[(150, 0.5)] >= pw[(30, 0.5)] and pw[(150, 0.5)] >= pw[(150, 0.2)] and pw[(150, 0.5)] > .8
+assert all(x["adecuada"] == (x["potencia"] >= .8) for x in rp["power"])
+print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

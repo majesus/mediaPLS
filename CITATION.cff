@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "Si usa mediaPLS en una publicación, cite el software y, además, los paquetes y métodos que haya empleado (ver NOTICE.md)."
+title: "mediaPLS: laboratorio web de PLS-SEM y NCA"
+type: software
+authors:
+  - given-names: "Manuel Jesús"
+    family-names: "Sánchez Franco"
+repository-code: "https://github.com/majesus/mediaPLS"
+license: MIT
+references:
+  - type: software
+    title: "seminr: Building and Estimating Structural Equation Models"
+    authors:
+      - {given-names: "Soumya", family-names: "Ray"}
+      - {given-names: "Nicholas Patrick", family-names: "Danks"}
+      - {given-names: "André", family-names: "Calero Valdez"}
+    version: "2.6.0"
+    license: GPL-3
+  - type: software
+    title: "NCA: Necessary Condition Analysis"
+    authors:
+      - {given-names: "Jan", family-names: "Dul"}
+      - {given-names: "Govert", family-names: "Buijs"}
+    version: "5.1.0"
+    license: GPL-3.0-or-later
+  - type: software
+    title: "cSEM: Composite-Based Structural Equation Modeling"
+    authors:
+      - {given-names: "Manuel E.", family-names: "Rademaker"}
+      - {given-names: "Florian", family-names: "Schuberth"}
+    version: "0.7.1"
+    license: GPL-3

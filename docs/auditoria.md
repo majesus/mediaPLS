@@ -52,9 +52,10 @@ Se leyeron `SKILL.md`, los módulos `references/` aplicables y la política del 
 | Registro de resultados trazable (`result_id, analysis, object, metric, value_raw, value_reported, source_file`) | **Añadido**: botón «Descargar registro CSV» (estimación, NCA y análisis adicionales) |
 | NCA: d ≥ 0,10 **y** p < 0,05; etiquetas Dul (2016) | **Corregido**: veredicto cuantitativo explícito; el criterio teórico queda como paso aparte |
 | NCA: tabla de cuellos de botella solo para condiciones no rechazadas (ítem 33 SCoRe) | **Corregido**: se omiten para las rechazadas |
-| NCA: robustez (6 comprobaciones, ítem 36) | **Parcial**: sensibilidad a umbrales d y p. Faltan ceiling alternativo automático, alcance alternativo, valores atípicos y objetivo de cuello de botella alternativo |
+| NCA: robustez (6 comprobaciones, ítem 36) | **Implementado** (análisis «Robustez NCA»): los 6 controles de SCoRe 36. Umbrales d y p, alcance teórico (si se declara la escala) y niveles del resultado 50/80/90 % se ejecutan en el motor local; el ceiling alternativo CE-FDH frente a CR-FDH y la exclusión de atípicos se ejecutan con el paquete NCA en WebR (`assets/robustness.R`). Sin R se avisa de que quedan 4 de 6 como máximo |
 | NCA: preferir `ncapackage` frente a `nca_fallback.py` cuando no hay R | No aplicable en navegador (Pyodide); la app usa el paquete R `NCA` en WebR y, en su defecto, el motor local CE-FDH, que declara no ser el paquete R |
-| NCA: power pre-estudio, auditoría de transformaciones, inspección visual y de atípicos con ID, plan a priori inmutable | **No implementado** |
+| NCA: power pre-estudio | **Implementado** (simulación al estilo `NCA::nca_power`, esquina 1, X e Y uniformes) |
+| NCA: auditoría de transformaciones, inspección visual y de atípicos con ID, plan a priori inmutable | **No implementado** (los ID de atípicos solo se informan en el paso de R) |
 | Contrato de análisis (`analysis_contract.yml`), entrevista, Method/Results, SCoRe, panel multiagente | **Fuera del alcance de una aplicación interactiva**; la app exporta ficha técnica y modelo en JSON pero no sustituye estos flujos |
 
 ## Contraste con la skill `review-academic-nca-pls` (v2.1)
@@ -66,30 +67,30 @@ Es una skill de revisión por pares multiagente (EIC, tres revisores y abogado d
 | HTMT < 0,90 y su IC superior; ρA en [0,70; 0,95]; VIF estructural tabulado | Cumple (HTMT puntual «revisar»; IC con el 1 «no cumple») |
 | Bootstrap: n.º de remuestras, bilateral, tipo de IC declarados | Declarado (percentil, bilateral); por defecto 1000 «preliminar»; la skill pide ≥ 5000 para entrega final |
 | CVPAT: IA y LM, nivel global y por constructo, k-folds y repeticiones declarados; no sobreafirmar si LM p > 0,05 | Cumple; **añadido** aviso de que superar IA no equivale a validez predictiva fuerte |
-| IPMA: efectos totales, desempeño 0-100, marco exploratorio | Cumple; **añadido** el aviso de herramienta exploratoria. No integra BIPMA (necesidad NCA × importancia PLS) |
+| IPMA: efectos totales, desempeño 0-100, marco exploratorio | Cumple; **añadido** el aviso de herramienta exploratoria. **Añadido** el análisis BIPMA (Richter et al., 2020): importancia, desempeño, d, p, nivel requerido y % de casos por debajo |
 | MICOM: pasos 1-3; paso 2 con c, media de permutación, cuantil y p; paso 3 con diferencias y p; «parcial» solo con paso 3 ejecutado | Cumple; **añadida** la media de permutación y el aviso de carácter exploratorio si falla el paso 3. El tipo de MGA (permutación, Chin–Dibbern) se declara |
 | NCA: d con 2 decimales, p con 3 decimales, nunca «0,000», sin asteriscos, alcance declarado | **Corregido** el formato de d y p; ya cumplía sin asteriscos y con alcance |
 | NCA: gráficos XY de todas las relaciones; cuellos de botella solo en condiciones no rechazadas | Cumple |
-| NCA: robustez completa (ceiling alternativo, alcance, d, p, atípicos, objetivo) | Parcial (solo umbrales d y p) |
+| NCA: robustez completa (ceiling alternativo, alcance, d, p, atípicos, objetivo) | Cumple los 6 controles; 2 exigen R (WebR o escritorio) |
 | NCA: tres preguntas causales por condición; NCA no presentado como chequeo de robustez de PLS | La app presenta NCA como lógica distinta; **no recoge** las tres preguntas (solo un campo libre de hipótesis) |
 
 ### ¿Supera la app a las skills?
 
 **Sí, en estos aspectos:** funciona sin instalar R ni Python; cubre IPMA, CVPAT, FIMIX-PLS, mediación moderada con IC y MICOM local, que el fallback de la skill excluye; marca visualmente cada tabla frente a umbrales y añade lectura sencilla para no técnicos; las skills no producen una interfaz.
 
-**No, en estos otros:** las skills exigen contrato previo, auditoría anti-alucinación, manuscrito trazable, SCoRe de 42 ítems, robustez NCA completa, power analysis y verificación con R nativo; la app no los reemplaza y no debe presentarse como validada para publicación. En NCA local solo hay CE-FDH. Afirmar «supera» sin esta distinción no sería correcto.
+**No, en estos otros:** las skills exigen contrato previo, auditoría anti-alucinación, manuscrito trazable y SCoRe de 42 ítems; la app no los reemplaza (robustez, power y verificación con R nativo están ahora cubiertos en la medida descrita en `validacion-r-nativo.md`) y no debe presentarse como validada para publicación. En NCA local solo hay CE-FDH. Afirmar «supera» sin esta distinción no sería correcto.
 
 ## Pruebas
 
 - `test_extras.py` (nuevo, Python, sin R): función t frente a valor de referencia de SciPy, bootstrap de indirectos, IPMA, PLSpredict, CVPAT, mediación moderada en ambas etapas, FIMIX y MICOM (caso de invariancia y caso con constructo no invariante forzado).
 - `test_dom.cjs` ampliado: reglas de umbral, lectura sencilla, panel y gráfico IPMA.
 - Añadido a `.github/workflows/validate.yml`.
-- **No ejecutado:** `test_R.R`, `test_advanced.R` y las comparaciones con SEMinR/cSEM/NCA nativos (sin R en el entorno).
+- Fase posterior: se instaló R 4.3.3 y se ejecutó la validación nativa (`validation/`); `test_R.R` y `test_advanced.R` siguen ejecutándose solo en CI.
 
 ## Pendientes para CRAN
 
 1. Crear un paquete de R separado (`DESCRIPTION`, `NAMESPACE`, `R/`, `man/` con roxygen2, `tests/testthat`, viñetas) que envuelva `seminr` y `cSEM`; el valor añadido para CRAN estaría en IPMA, CVPAT, mediación moderada, FIMIX y MICOM con la salida interpretada. Hay una hoja de ruta análoga en `mediaESS/docs/paquete_R.md`.
 2. Licencia: el motor local reutiliza PLS-PM 1.2.0 y NCA 1.0.0 bajo CC BY 4.0 (no es una licencia habitual de CRAN para código); habría que reescribirlo en R o elegir licencia compatible.
-3. Validar cada módulo nuevo contra `seminr`, `cSEM` (`testCVPAT`, `testMICOM`), `plspm` y `NCA` en R nativo, con tolerancias documentadas.
+3. ~~Validar cada módulo nuevo contra R nativo~~ Hecho en parte: ver `docs/validacion-r-nativo.md`. Falta repetirlo con datos empíricos reales, modelos con constructos formativos y muestras pequeñas, y buscar un benchmark independiente para FIMIX, IPMA y CVPAT-IA.
 4. Comprobar el comportamiento de WebR en navegadores móviles y con modelos grandes.
 5. Decidir si el paquete se limita a Mode A/B de SEMinR o replica el motor local.

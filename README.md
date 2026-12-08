@@ -68,6 +68,15 @@ CVPAT, efectos indirectos específicos con IC bootstrap, mediación moderada,
 FIMIX-PLS y MICOM local. Todas las tablas marcan con ✓ ▲ ✕ los valores que
 cumplen o incumplen los umbrales habituales e incluyen un bloque «En palabras
 sencillas». Detalles, límites y pendientes en [docs/auditoria.md](docs/auditoria.md).
+
+**Figuras e informe.** Con la estimación terminada, la aplicación dibuja con los
+resultados calculados (nunca con datos de ejemplo) el diagrama estructural con β y R²,
+las cargas, el HTMT y, según los análisis ejecutados, PLSpredict, MICOM, FIMIX e IPMA;
+cada figura se descarga como SVG. El botón **Descargar informe (.md)** genera un borrador
+con sección de métodos, diagrama estructural, todas las tablas (con ✓ ▲ ✕), figuras
+incrustadas (SVG en base64), análisis adicionales, NCA, limitaciones y referencias.
+Los pasajes **[COMPLETAR]** (procedencia de los datos, justificación teórica, tamaño
+muestral) los debe redactar la persona autora; el informe nunca los inventa.
 Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
 y [NCA](https://cran.r-project.org/package=NCA).
 
@@ -85,7 +94,7 @@ La auditoría inicial no equivale a PLS-Score o SCoRe.
 
 ## Licencias y avisos
 
-El repositorio **no tiene licencia definida** (decisión pendiente del titular). Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; las licencias de SEMinR, NCA y cSEM no se pudieron verificar. Los análisis añadidos son implementaciones propias, no validadas contra R nativo. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
+mediaPLS se distribuye bajo **licencia MIT** (© 2026 Manuel Jesús Sánchez Franco; ver `LICENSE`), sin perjuicio de las licencias de terceros: autoría y licencia de cada motor, paquete y método en [NOTICE.md](NOTICE.md). Para citar el software, `CITATION.cff`. Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; SEMinR (GPL-3), NCA (GPL ≥ 3) y cSEM (GPL-3) son GPL (verificado en su `DESCRIPTION`). Los análisis añadidos son implementaciones propias; se contrastaron con SEMinR, cSEM y NCA nativos en un conjunto de datos sintético (`docs/validacion-r-nativo.md`), con excepciones documentadas (FIMIX, IPMA, CVPAT-IA); no son una validación general. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
 
 ## Hacia CRAN
 

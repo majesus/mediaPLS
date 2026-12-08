@@ -28,3 +28,12 @@ jobs:
           packages: any::seminr, any::NCA, any::jsonlite, any::cSEM
       - run: cp test_R.R /tmp/mediapls-test/ && cd /tmp/mediapls-test && Rscript test_R.R
       - run: Rscript test_advanced.R
+      - name: Validación contra R nativo (SEMinR, cSEM, NCA)
+        run: |
+          python validation/run_python.py
+          Rscript validation/validate_native.R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validacion-r-nativo
+          path: validation/resultados_validacion.csv
