@@ -39,6 +39,29 @@ requieren WebR/los paquetes R o R de escritorio; no se simulan.
 
 ## Estado beta y validación pendiente
 
+### Cobertura de salidas
+
+| Bloque | SEMinR / NCA en R | PLS-PM / CE-FDH local |
+|---|---|---|
+| Estimación PLS | Trayectorias, R², efectos directos e indirectos, cargas, pesos, fiabilidad, AVE, HTMT, Fornell–Larcker, cargas cruzadas, VIF, f², descriptivos y criterios de información, según el modelo y la versión | Trayectorias, R², cargas, pesos, alfa, rhoC, AVE, HTMT puntual, VIF, f² y mediación puntual de dos pasos |
+| Bootstrap | Trayectorias, cargas, pesos, HTMT reflectivo y efectos totales e indirectos, si la versión los devuelve | Intervalos percentiles de trayectorias |
+| NCA | CE-FDH y CR-FDH, salida original de resumen, pruebas y cuellos de botella. Los gráficos toman la línea de techo y la tabla del objeto de NCA | CE-FDH, d, prueba de permutación y cuellos de botella. Los gráficos usan los puntos y umbrales de su propio motor |
+
+La estimación local y SEMinR pueden diferir por el algoritmo, la orientación
+de los compuestos y el protocolo de remuestreo. La prueba NCA local emplea
+una corrección de recuento de permutaciones de tipo +1. Tampoco ofrece
+diagnósticos nativos como precisión del valor p, exactitud del techo e
+ineficiencias. El resumen original de NCA conserva esos valores cuando
+la versión instalada los produce. Los gráficos de cuellos de botella
+representan niveles discretos de la tabla y omiten marcas numéricas en
+filas NN o sin umbral estimable.
+
+La cobertura de mediaPLS corresponde al modelo estimado en la consola.
+Los procedimientos independientes de los paquetes, como PLSpredict,
+MGA/MICOM y análisis NCA con techos adicionales, quedan fuera de esta
+comparación. Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
+y [NCA](https://cran.r-project.org/package=NCA).
+
 Esta versión no es una herramienta validada para publicación científica.
 Se necesita contrastar resultados de ejecución WebR con SEMinR y NCA nativos
 en R, probar múltiples especificaciones (incluyendo Mode B), bootstrap,
