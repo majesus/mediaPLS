@@ -105,3 +105,17 @@
 .nca-figure svg{width:100%;height:auto;display:block;font:13px Inter,Arial,sans-serif}
 .nca-figure .hint{font-weight:400}
 @media(max-width:560px){#grid th,#path-grid th{font-size:8.5px}#grid td,#path-grid td{padding:2px 3px}.matrix-ticks{gap:2px}.matrix-key{gap:9px}.page .row>label{flex:1 1 130px}}
+
+/* Umbrales críticos y lectura sencilla (estilo mediaESS): ok = verde, revisar = dorado, no cumple = rojo; siempre con símbolo */
+td.fl::before{font-weight:800;margin-right:4px}
+td.fl-ok{background:rgba(47,107,79,.10)}td.fl-ok::before{content:"✓";color:#2F6B4F}
+td.fl-warn{background:rgba(214,158,46,.18)}td.fl-warn::before{content:"▲";color:#8a5a00}
+td.fl-bad{background:rgba(200,16,46,.10);font-weight:700}td.fl-bad::before{content:"✕";color:#C8102E}
+.flag-legend{font-size:12px;border-left:4px solid var(--dark);padding:6px 10px;margin:10px 0;background:var(--white)}
+span.fl{display:inline-block;padding:1px 7px;font-weight:700;font-size:11.5px;margin:0 2px}
+span.fl-ok{background:rgba(47,107,79,.14);color:#2F6B4F}span.fl-warn{background:rgba(214,158,46,.25);color:#7a4f00}span.fl-bad{background:rgba(200,16,46,.12);color:#C8102E}
+.reading{border-left:4px solid var(--accent);background:var(--white);padding:7px 11px;margin:8px 0;font-size:13px}
+.reading .kick{font:800 9.5px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:3px}
+.reading ul{margin:0;padding-left:18px}.reading li{margin:3px 0}.reading small{display:block;opacity:.75}
+.reading li.rd-bad b{color:#C8102E}.reading li.rd-warn b{color:#8a5a00}.reading li.rd-ok b{color:#2F6B4F}
+.reading-main{border-left-color:var(--dark);margin-bottom:12px}

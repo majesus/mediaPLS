@@ -61,8 +61,13 @@ usa dos etapas en SEMinR, bootstrap y tres pendientes simples (−1 DE, media
 y +1 DE). El módulo multigrupo estima dos grupos en cSEM, aplica MICOM y,
 si se establece invariancia composicional, contrasta las trayectorias por
 permutación (Chin–Dibbern, p ajustada por Holm). Ambos se ejecutan en WebR y
-requieren que el navegador pueda cargar sus paquetes. PLSpredict y los techos
-NCA adicionales quedan fuera de esta cobertura.
+requieren que el navegador pueda cargar sus paquetes. Los techos NCA adicionales quedan fuera de esta cobertura.
+
+**Análisis adicionales** (motor local, modelos reflectivos): IPMA, PLSpredict,
+CVPAT, efectos indirectos específicos con IC bootstrap, mediación moderada,
+FIMIX-PLS y MICOM local. Todas las tablas marcan con ✓ ▲ ✕ los valores que
+cumplen o incumplen los umbrales habituales e incluyen un bloque «En palabras
+sencillas». Detalles, límites y pendientes en [docs/auditoria.md](docs/auditoria.md).
 Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
 y [NCA](https://cran.r-project.org/package=NCA).
 
@@ -73,10 +78,14 @@ convergencia, límites numéricos y dispositivos móviles físicos.
 El diseño metodológico sigue las dos guías aportadas por Manuel J.
 Sánchez-Franco, sin redistribuir las guías de revisión ni sus checklists.
 
-Pendientes: PLSc, rho_A/HTMT inferencial según versión de SEMinR, predicción
-fuera de muestra, mediación con IC, HOC, IPMA/cIPMA,
+Pendientes: PLSc, rho_A/HTMT inferencial según versión de SEMinR, HOC, cIPMA,
+IPMA de indicadores,
 NCA con scope teórico, análisis de sensibilidad y gráfico exportable.
 La auditoría inicial no equivale a PLS-Score o SCoRe.
+
+## Licencias y avisos
+
+El repositorio **no tiene licencia definida** (decisión pendiente del titular). Los motores originales son CC BY 4.0 (atribución obligatoria). Pyodide es MPL-2.0; las licencias de SEMinR, NCA y cSEM no se pudieron verificar. Los análisis añadidos son implementaciones propias, no validadas contra R nativo. Detalle, atribuciones y referencias en [docs/LICENCIAS.md](docs/LICENCIAS.md).
 
 ## Hacia CRAN
 

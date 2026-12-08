@@ -6,8 +6,8 @@ async function initialize(){
   importScripts(indexURL+"pyodide.js");
   const instance=await loadPyodide({indexURL});
   await instance.loadPackage(["numpy","pandas","pyyaml"]);
-  for(const name of ["plspm_fallback.py","nca_fallback.py","bridge.py"]){
-    const r=await fetch(new URL("assets/py/"+name+(name==="bridge.py"?"?v=3":""),self.location.href));
+  for(const name of ["plspm_fallback.py","nca_fallback.py","extras.py","bridge.py"]){
+    const r=await fetch(new URL("assets/py/"+name+(name==="bridge.py"||name==="extras.py"?"?v=4":""),self.location.href));
     if(!r.ok)throw Error("No se pudo cargar "+name);
     instance.FS.writeFile(name,await r.text());
   }
