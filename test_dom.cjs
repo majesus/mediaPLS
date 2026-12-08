@@ -273,6 +273,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
     assert.match(md,/No se ejecutó bootstrap/);assert.match(md,/CITATION\.cff/);assert.doesNotMatch(md,/^---\ntitle:/);
     const qmd=w.api.buildReport({quarto:true});
     assert.match(qmd,/^---\ntitle: "Informe de resultados PLS-SEM"\nlang: es\nformat:\n  pdf: default/);assert.match(qmd,/```\{mermaid\}/);assert.doesNotMatch(qmd,/<details>/);
+    // Rediseño: lecturas plegadas, leyenda de una línea sin iconos, relleno sin ticks, informe accesible desde NCA y análisis adicionales
+    {
+      const html=w.api.resultFigures(res);
+      assert.match(html,/class="fig-actions"/);assert.doesNotMatch(html,/<p class="hint">[^<]*<button/);
+      const cargas=w.api.svgLoadings(res);
+      assert.equal(new Set([...cargas.matchAll(/<rect x="\d+" y="[\d.]+" width="[\d.]+" height="12" fill="(#[0-9A-F]+)"/g)].map(m=>m[1])).size>=3,true);
+      assert.equal(w.document.querySelectorAll("#estimate .rep-md,#nca .rep-md,#advanced .rep-md").length,3);
+      w.eval("reportState()");
+      assert.equal([...w.document.querySelectorAll(".rep-md,.rep-qmd")].every(b=>b.disabled===false),true);
+      assert.match(w.document.querySelector("#nca .rep-scope").textContent,/NCA \(aún no ejecutado\)/);
+      if(process.env.PREVIEW)fs.writeFileSync(process.env.PREVIEW,'<link rel="stylesheet" href="assets/css/consola.css"><link rel="stylesheet" href="style.css"><body><div class="page"><div class="panel">'+html+'</div></div>'+w.document.querySelector("footer.pie").outerHTML+'</body>');
+    }
     assert.match(md,/✓/);assert.match(md,/✕/);                      // marcas de umbral en las tablas (cargas 0,55)
     assert.doesNotMatch(md,/Ringle y Sarstedt, 2016|ipma\)/);   // solo se citan los análisis ejecutados: IPMA no se ejecutó
     const svg=w.api.structuralSvg(res);
