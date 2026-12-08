@@ -420,7 +420,8 @@ function output(title,value,note,{open=false,extra=[]}={}) {
   if(!rows.length)return "";
   const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))]
     .filter(key=>key!=="_row"&&(key!=="estado"||rows.some(row=>row[key])));
-  const heads=columns.map(key=>'<th scope="col">'+esc(resultLabel(key))+'</th>').join("");
+  const numeric=key=>rows.some(row=>typeof row[key]==="number")&&rows.every(row=>row[key]==null||typeof row[key]==="number");
+  const heads=columns.map(key=>'<th scope="col"'+(numeric(key)?' class="result-number"':'')+'>'+esc(resultLabel(key))+'</th>').join("");
   const body=rows.map(row=>'<tr>'+columns.map(key=>{
     const f=cellFlag(key,row[key],row,title),cls=(typeof row[key]==="number"?"result-number":"")+(f?" fl fl-"+f.flag:"");
     return '<td'+(cls?' class="'+cls.trim()+'"':'')+(f?' title="'+FLAG_TEXT[f.flag]+'"':'')+'>'+esc(resultCell(row[key],key))+'</td>';

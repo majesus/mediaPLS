@@ -50,7 +50,7 @@
 .result-table{overscroll-behavior-x:contain;max-height:24rem}
 .result-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .result-table td,.result-table th{padding:5px 8px;white-space:nowrap}
-.result-table .result-number{text-align:right;font-variant-numeric:tabular-nums}
+.result-table .result-number,.result-table th.result-number{text-align:center;font-variant-numeric:tabular-nums}
 .result-table tbody tr:hover td{background:var(--cream)}
 @media(max-width:560px){.pls-cases{grid-template-columns:1fr}.pls-dialog{width:calc(100% - 20px);max-height:94dvh}.dialog-head,.dialog-foot{padding:12px}.dialog-head h2{font-size:28px}.dialog-body{padding:12px}.construct-list{grid-template-columns:repeat(2,minmax(0,1fr))}.pls-controls .ctl{min-width:90px}.pls-controls .btn{width:100%}.graphwrap svg.graph{min-width:0}.tabs10 button:nth-child(2n){border-right:0}}
 /* Shared, compact matrix grammar for measurement and structural specification. */
@@ -110,12 +110,12 @@
 td.fl-ok{background:rgba(47,107,79,.13)}
 td.fl-warn{background:rgba(214,158,46,.22)}
 td.fl-bad{background:rgba(200,16,46,.14);font-weight:700}
-span.fl{display:inline-block;padding:1px 6px;font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+span.fl{display:inline-block;padding:1px 5px;font-weight:700;font-size:9.5px;letter-spacing:.03em;text-transform:uppercase}
 span.fl-ok{background:rgba(47,107,79,.16);color:#1f5a3f}span.fl-warn{background:rgba(214,158,46,.28);color:#6b4500}span.fl-bad{background:rgba(200,16,46,.15);color:#a30d25}
 .modhead{border-top:var(--rule-sub) solid var(--dark);padding-top:8px;margin:18px 0 8px}
-.legend-line{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;font-size:11.5px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.legend-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:11px;white-space:nowrap}
 .legend-line::-webkit-scrollbar{display:none}
-.legend-line b{font:800 10px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--dark)}
+.legend-line b{font:800 9px 'Inter',sans-serif;letter-spacing:.08em;margin-right:2px;text-transform:uppercase;color:var(--dark)}
 .legend-tail{opacity:.72;font-size:11px}
 .thresholds{margin-top:4px}
 .thresholds summary,.reading summary{cursor:pointer;list-style:none;font:800 9.5px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase}
