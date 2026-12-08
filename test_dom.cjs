@@ -182,7 +182,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(w.api.cellFlag("ci2.5",.1,{"ci2.5":.1,"ci97.5":.3},"Efectos").flag,"ok");
   // Panel de análisis adicionales
   w.api.tab("advanced");w.api.renderExtraControls();
-  assert.equal(doc.querySelectorAll("#x-kind option").length,7);
+  assert.equal(doc.querySelectorAll("#x-kind option").length,10);
   doc.getElementById("x-kind").value="ipma";w.api.renderExtraControls();
   assert.equal(doc.querySelectorAll("#x-target option").length,3);
   doc.getElementById("x-kind").value="modmed";w.api.renderExtraControls();
@@ -194,6 +194,34 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  // BIPMA, robustez NCA y potencia
+  doc.getElementById("x-kind").value="bipma";w.api.renderExtraControls();
+  assert.equal(doc.querySelectorAll("#x-target option").length,3);
+  assert.equal(w.api.xRequest("bipma").options.level,80);
+  w.api.renderExtra("bipma",{target:"C3",bipma:[
+    {construct:"C1",importance:.5,importance_std:.5,performance:40,prioridad:"Prioridad de mejora",d:.22,p_value:.002,necesidad:"Respaldada",nivel_requerido_pct:39.5,casos_bajo_pct:31.7},
+    {construct:"C2",importance:.2,importance_std:.2,performance:70,prioridad:"Baja prioridad",d:.06,p_value:.4,necesidad:"No respaldada",nivel_requerido_pct:null,casos_bajo_pct:null}],
+    mean_importance:.35,mean_performance:55,performance_target:50,lectura:["Prioridad máxima: C1."],nota:"n"},{});
+  assert.match(doc.getElementById("x-results").textContent,/1 necesaria\(s\)/);
+  assert.ok(doc.querySelectorAll("#x-results td.fl-ok").length>=3);
+  doc.getElementById("x-kind").value="ncarob";w.api.renderExtraControls();
+  assert.equal(w.api.xRequest("ncarob").options.scale_min,null);
+  doc.getElementById("x-scale").value="1,7";assert.equal(w.api.xRequest("ncarob").options.scale_max,7);
+  const rob={outcome:"C3",executed_local:3,required:6,scale_declared:false,permutations:500,seed:1,lectura:["Se ejecutaron 3 de las 6 comprobaciones en el motor local."],
+    robustness:[{construct:"C1",d:.22,p_value:.002,veredicto_base:true,c3_d_alternativo_0_20:true,c4_p_alternativo_0_01:true,c6_nivel_requerido_50_80_90:"1 / 2 / 3",coherente_con_base:true}]};
+  w.api.renderExtra("ncarob",rob,{});
+  assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/3 de 6 comprobaciones/);
+  w.__mediaplsMergeRobustness(rob,{version:"5.1.0",rows:[{construct:"C1",c1_ceiling_alternativo:true,d_cr_fdh:.2,c5_sin_atipicos:false,n_atipicos:4,d_sin_atipicos:.08}]});
+  assert.equal(rob.robustness[0].coherente_con_base,false);   // sin atípicos la conclusión cambia
+  assert.match(rob.lectura[0],/5 de las 6/);
+  w.api.renderExtra("ncarob",rob,{});
+  assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/5 de 6 comprobaciones/);
+  assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/frágil/);
+  doc.getElementById("x-kind").value="power";w.api.renderExtraControls();
+  const pq=w.api.xRequest("power");assert.equal(pq.prep,null);assert.equal(JSON.stringify(pq.options.sizes),"[50,100,200,300]");
+  w.api.renderExtra("power",{power:[{n:50,d_objetivo:.3,potencia:.52,adecuada:false},{n:100,d_objetivo:.3,potencia:.86,adecuada:true}],lectura:["x"],nota:"n"},{});
+  assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length>=1,true);
+  assert.match(doc.getElementById("x-results").textContent,/n ≥ 100/);
   assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");
   // NCA: veredicto y cuellos de botella solo para condiciones respaldadas
   w.api.state.nca=null;

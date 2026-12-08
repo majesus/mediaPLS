@@ -148,6 +148,26 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
 
 # ---------------------------------------------------------------- IPMA
 
+def _scores100(data, spec, fit, scale=None):
+    """Construct scores on a 0-100 scale (Ringle & Sarstedt, 2016): unstandardised weights rescaled to sum 1,
+    indicators rescaled with the observed range or, if given, the declared scale (min, max)."""
+    out, neg = {}, []
+    for c, cfg in spec.constructs.items():
+        inds = cfg["indicators"]
+        raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
+        if (raw_w < 0).any() and len(inds) > 1:
+            neg.append(c)
+        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
+        X = data[inds].astype(float).to_numpy()
+        if scale is not None:
+            lo, hi = np.full(X.shape[1], float(scale[0])), np.full(X.shape[1], float(scale[1]))
+        else:
+            lo, hi = X.min(axis=0), X.max(axis=0)
+        span = np.where(hi > lo, hi - lo, 1.0)
+        out[c] = ((X - lo) / span * 100) @ w
+    return out, neg
+
+
 def ipma(data, spec, target, nboot=0, seed=1):
     fit = pls.fit_plspm(data, spec)
     if target not in spec.constructs:
@@ -155,20 +175,8 @@ def ipma(data, spec, target, nboot=0, seed=1):
     names = list(spec.constructs)
     def total(pc, x):
         return sum(_path_value(pc, t) for t in all_paths(spec, x, target))
-    perf, wlog = {}, []
-    scores100 = {}
-    for c, cfg in spec.constructs.items():
-        inds = cfg["indicators"]
-        raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
-        if (raw_w < 0).any() and len(inds) > 1:
-            wlog.append(c)
-        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
-        X = data[inds].astype(float).to_numpy()
-        lo, hi = X.min(axis=0), X.max(axis=0)
-        span = np.where(hi > lo, hi - lo, 1.0)
-        s = ((X - lo) / span * 100) @ w
-        scores100[c] = s
-        perf[c] = float(s.mean())
+    scores100, wlog = _scores100(data, spec, fit)
+    perf = {c: float(v.mean()) for c, v in scores100.items()}
     pc = fit["path_coefficients"]
     rows = []
     for c in names:
@@ -202,8 +210,36 @@ def ipma(data, spec, target, nboot=0, seed=1):
 
 # ---------------------------------------------------------------- PLSpredict + CVPAT
 
+def _lm_da(train, test, spec):
+    """LM benchmark with the direct-antecedent (DA) scheme: each endogenous indicator is regressed on the indicators of the
+    constructs that point directly at its construct (same scheme as seminr::predict_DA and cSEM's 'direct' approach).
+    The original engine uses only the exogenous constructs (EA scheme); a native validation against SEMinR showed that
+    this mixes schemes when PLS is evaluated with DA."""
+    out = pd.DataFrame(index=test.index)
+    for c in pls._endogenous_constructs(spec):
+        ants = [a for a, b in spec.paths if b == c]
+        x_items = [i for a in ants for i in spec.constructs[a]["indicators"]]
+        Xtr = np.column_stack([np.ones(len(train)), train[x_items].astype(float).to_numpy()])
+        Xte = np.column_stack([np.ones(len(test)), test[x_items].astype(float).to_numpy()])
+        for it in spec.constructs[c]["indicators"]:
+            beta, *_ = np.linalg.lstsq(Xtr, train[it].astype(float).to_numpy(), rcond=None)
+            out[it] = Xte @ beta
+    return out
+
+
+class _use_lm_da:
+    """Context manager: pls._linear_benchmark_predictions -> _lm_da while it runs; restores the original (unmodified) engine."""
+    def __enter__(self):
+        self._orig = pls._linear_benchmark_predictions
+        pls._linear_benchmark_predictions = _lm_da
+    def __exit__(self, *exc):
+        pls._linear_benchmark_predictions = self._orig
+        return False
+
+
 def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
-    res = pls.plspredict(data, spec, folds=folds, repetitions=repetitions, seed=seed)
+    with _use_lm_da():
+        res = pls.plspredict(data, spec, folds=folds, repetitions=repetitions, seed=seed)
     met, pred = res["metrics"].copy(), res["predictions"]
     fit = pls.fit_plspm(data, spec)
     insample = pls.predict_endogenous_indicators(data, fit, spec)
@@ -259,7 +295,7 @@ def cvpat(data, spec, folds=10, seed=20260712):
         train, test = data.iloc[tr], data.iloc[te]
         fit = pls.fit_plspm(train, spec)
         pp = pls.predict_endogenous_indicators(test, fit, spec)
-        lp = pls._linear_benchmark_predictions(train, test, spec)
+        lp = _lm_da(train, test, spec)
         for c in endo:
             ia = _ia_predictions(train, test, spec, c)
             for it in items[c]:
@@ -461,12 +497,9 @@ def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None):
 
 # ---------------------------------------------------------------- MICOM
 
-def _weights_raw(fit, spec):
-    out = {}
-    for c, cfg in spec.constructs.items():
-        inds = cfg["indicators"]
-        out[c] = np.array([fit["weights"][c][i] / fit["indicator_sds"][ind] for i, ind in enumerate(inds)])
-    return out
+def _weights_std(fit, spec):
+    """Outer weights of a group fit, defined on its standardised indicators."""
+    return {c: np.asarray(fit["weights"][c], dtype=float) for c in spec.constructs}
 
 
 def micom(data, spec, groups, perms, seed, progress=None):
@@ -478,14 +511,19 @@ def micom(data, spec, groups, perms, seed, progress=None):
     ia, ib = groups == levels[0], groups == levels[1]
     multi = [c for c, cfg in spec.constructs.items() if len(cfg["indicators"]) > 1]
     names = list(spec.constructs)
+    # Henseler et al. (2016): group weights (defined on standardised indicators) applied to the pooled, standardised data.
+    zpool = {}
+    for c in names:
+        X = data[spec.constructs[c]["indicators"]].astype(float).to_numpy()
+        zpool[c] = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
     def comp(mask_a, mask_b):
         fa = pls.fit_plspm(data[mask_a].reset_index(drop=True), spec)
         fb = pls.fit_plspm(data[mask_b].reset_index(drop=True), spec)
-        wa, wb = _weights_raw(fa, spec), _weights_raw(fb, spec)
+        wa, wb = _weights_std(fa, spec), _weights_std(fb, spec)
         out = {}
         for c in multi:
-            X = data[spec.constructs[c]["indicators"]].astype(float).to_numpy()
-            out[c] = float(np.corrcoef(X @ wa[c], X @ wb[c])[0, 1])
+            Z = zpool[c]
+            out[c] = float(np.corrcoef(Z @ wa[c], Z @ wb[c])[0, 1])
         return out
     obs = comp(ia, ib)
     perm_c = {c: [] for c in multi}
@@ -499,8 +537,9 @@ def micom(data, spec, groups, perms, seed, progress=None):
         except Exception:
             continue
     pooled = pls.fit_plspm(data, spec)
-    wp = _weights_raw(pooled, spec)
-    scores = {c: data[spec.constructs[c]["indicators"]].astype(float).to_numpy() @ wp[c] for c in names}
+    wp = _weights_std(pooled, spec)
+    scores = {c: zpool[c] @ wp[c] for c in names}
+    scores = {c: (v - v.mean()) / v.std(ddof=1) for c, v in scores.items()}   # unit variance in the pooled sample (Henseler et al., 2016)
     def mv(mask):
         return {c: (float(scores[c][mask].mean()), float(scores[c][mask].var(ddof=1))) for c in names}
     ma, mb = mv(ia), mv(ib)
@@ -546,3 +585,140 @@ def micom(data, spec, groups, perms, seed, progress=None):
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
             "permutations": perms, "lectura": lectura,
             "nota": "Los pasos 2 y 3 se evalúan por permutación; el paso 3 usa las ponderaciones del modelo conjunto."}
+
+
+# ---------------------------------------------------------------- NCA: BIPMA, robustness and power
+import nca_fallback as ncaf
+
+
+def _antecedents(spec, target):
+    return [c for c in spec.constructs if c != target and all_paths(spec, c, target)]
+
+
+def _nca_rows(scores, outcome, conditions, perms, seed, scope="empirical", bounds=None):
+    df = pd.DataFrame(scores)
+    res = ncaf.run_nca(df, outcome, conditions, scope, bounds or {}, perms, seed, 10)
+    return {r["condition"]: r for r in res["effect_sizes"].to_dict(orient="records")}, res["bottlenecks"]
+
+
+def bipma(data, spec, target, perms, seed, outcome_level=80):
+    """Combined IPMA + NCA (Richter et al., 2020): importance, performance and necessity in kind and in degree."""
+    base = ipma(data, spec, target)
+    fit = pls.fit_plspm(data, spec)
+    sc, _ = _scores100(data, spec, fit)
+    conds = [r["construct"] for r in base["ipma"]]
+    eff, bott = _nca_rows(sc, target, conds, perms, seed)
+    lvl = float(round(outcome_level / 10.0) * 10)
+    rows = []
+    for r in base["ipma"]:
+        c = r["construct"]; e = eff[c]
+        row = [b for b in bott[c].to_dict(orient="records") if abs(b["outcome_level_pct"] - lvl) < 1e-9][0]
+        supported = bool(e["d"] >= .10 and e["p_value"] < .05)
+        rows.append({**r, "d": e["d"], "p_value": e["p_value"], "necesidad": "Respaldada" if supported else "No respaldada",
+                     "nivel_requerido_pct": row["required_condition_pct"] if supported else None,
+                     "casos_bajo_pct": row["pct_cases_below"] if supported else None})
+    lectura = list(base["lectura"][:2])
+    both = [r["construct"] for r in rows if r["necesidad"] == "Respaldada" and r["prioridad"] == "Prioridad de mejora"]
+    nec_only = [r["construct"] for r in rows if r["necesidad"] == "Respaldada"]
+    lectura.append("La importancia (PLS) mide cuánto aporta un constructo en promedio; la necesidad (NCA) mide si su ausencia impide alcanzar niveles altos del resultado. Son lógicas distintas y complementarias: ninguna sustituye a la otra.")
+    if nec_only:
+        lectura.append("Con necesidad cuantitativa respaldada (d ≥ 0,10 y p < 0,05): " + ", ".join(nec_only) + ". Falta el argumento teórico en cada caso.")
+    else:
+        lectura.append("Ningún constructo cumple el criterio cuantitativo de necesidad (d ≥ 0,10 y p < 0,05).")
+    if both:
+        lectura.append("Prioridad máxima (importante, necesario y con desempeño bajo): " + ", ".join(both) + ".")
+    return {"target": target, "bipma": rows, "mean_importance": base["mean_importance"],
+            "mean_performance": base["mean_performance"], "outcome_level": lvl, "permutations": perms, "seed": seed,
+            "ipma": base["ipma"], "lectura": lectura,
+            "nota": f"Necesidad: CE-FDH sobre puntuaciones 0-100, alcance empírico, nivel objetivo del resultado = {lvl:.0f} % de su rango, {perms} permutaciones, semilla {seed}."}
+
+
+def nca_robustness(data, spec, outcome, perms, seed, scale=None):
+    """SCoRe item 36: local part of the six robustness checks (the other two need R: alternative ceiling and outliers)."""
+    fit = pls.fit_plspm(data, spec)
+    sc, _ = _scores100(data, spec, fit, scale)
+    conds = _antecedents(spec, outcome)
+    if not conds:
+        raise ValueError("Ningún constructo precede al resultado elegido.")
+    base, bott = _nca_rows(sc, outcome, conds, perms, seed)
+    verdict = lambda d, p, dt=.10, pt=.05: bool(d >= dt and p < pt)
+    theo = None
+    if scale is not None:
+        b = {c: {"min": 0.0, "max": 100.0} for c in sc}
+        theo, _ = _nca_rows(sc, outcome, conds, perms, seed, "theoretical", b)
+    rows, summary = [], []
+    for c in conds:
+        e = base[c]; v0 = verdict(e["d"], e["p_value"])
+        r = {"construct": c, "d": e["d"], "p_value": e["p_value"], "veredicto_base": v0}
+        r["c2_alcance_teorico"] = (None if theo is None else verdict(theo[c]["d"], theo[c]["p_value"]))
+        r["c2_d_teorico"] = None if theo is None else theo[c]["d"]
+        r["c3_d_alternativo_0_20"] = verdict(e["d"], e["p_value"], dt=.20)
+        r["c4_p_alternativo_0_01"] = verdict(e["d"], e["p_value"], pt=.01)
+        levels = {b["outcome_level_pct"]: b for b in bott[c].to_dict(orient="records")}
+        r["c6_nivel_requerido_50_80_90"] = " / ".join(str(levels[l]["required_condition_pct"]) for l in (50.0, 80.0, 90.0))
+        executed = [r["c3_d_alternativo_0_20"], r["c4_p_alternativo_0_01"]] + ([] if theo is None else [r["c2_alcance_teorico"]])
+        r["coherente_con_base"] = all(x == v0 for x in executed)
+        rows.append(r)
+    n_exec = 2 + (0 if theo is None else 1) + 1
+    lectura = [f"Se ejecutaron {n_exec} de las 6 comprobaciones de robustez en el motor local (umbral de d, umbral de p, niveles objetivo del resultado" + ("" if theo is None else ", alcance teórico") + "). Faltan " + ("el alcance teórico (declare el rango de la escala), " if theo is None else "") + "el ceiling alternativo (CE-FDH frente a CR-FDH) y el análisis con y sin atípicos, que requieren R."]
+    for r in rows:
+        if r["veredicto_base"]:
+            lectura.append(f"{r['construct']}: la necesidad cuantitativa " + ("se mantiene" if r["coherente_con_base"] else "es frágil: cambia con algún umbral o alcance alternativo") + ".")
+        else:
+            lectura.append(f"{r['construct']}: no se respalda la necesidad en la base; " + ("sigue sin respaldarse" if r["coherente_con_base"] else "algún criterio alternativo la respaldaría, pero eso no justifica ajustar los umbrales después de ver los datos") + ".")
+    scores_csv = pd.DataFrame({k: v for k, v in sc.items() if k == outcome or k in conds}).round(8).to_csv(index=False)
+    return {"outcome": outcome, "robustness": rows, "executed_local": n_exec, "required": 6, "scale_declared": scale is not None,
+            "permutations": perms, "seed": seed, "scores_csv": scores_csv, "lectura": lectura,
+            "nota": "Los umbrales alternativos (d ≥ 0,20; p < 0,01) se fijaron antes del análisis. Los umbrales base no deben cambiarse tras ver los resultados."}
+
+
+def _p_intercept_1_4(slope, effect):
+    b = 1 - effect - slope / 2
+    if b >= 0 and b + slope <= 1: return b
+    b = 1 - math.sqrt(2 * effect * slope)
+    if b >= 0 and b + slope >= 1: return b
+    b = 0.5 - effect * slope
+    if b < 0 and b + slope >= 1: return b
+    return math.sqrt(2 * (1 - effect) * slope) - slope
+
+
+def _nca_random(n, intercept, slope, rng):
+    """Uniform X and Y in the feasible area under the ceiling line (corner 1), as NCA::nca_random."""
+    xs, ys = [], []
+    while len(xs) < n:
+        x, y = rng.random(2 * n), rng.random(2 * n)
+        ok = y < np.minimum(1.0, intercept + slope * x)
+        xs.extend(x[ok].tolist()); ys.extend(y[ok].tolist())
+    return np.array(xs[:n]), np.array(ys[:n])
+
+
+def nca_power(sizes, effects, slope, p_threshold, rep, test_rep, seed, progress=None):
+    """Simulation-based power of the CE-FDH permutation test (port of NCA::nca_power, corner 1, uniform X and Y)."""
+    rng = np.random.default_rng(seed)
+    b = {"X": {"min": 0.0, "max": 1.0}, "Y": {"min": 0.0, "max": 1.0}}
+    rows = []
+    for n in sizes:
+        for eff in effects:
+            if not 0 < eff < 1:
+                raise ValueError("El tamaño del efecto debe estar entre 0 y 1.")
+            icpt = _p_intercept_1_4(slope, eff)
+            hits = 0
+            for r in range(rep):
+                if progress and r % max(1, rep // 5) == 0:
+                    progress(f"Potencia · n = {n}, d = {eff} · {r}/{rep}")
+                x, y = _nca_random(n, icpt, slope, rng)
+                bd = ncaf.Bounds(0.0, 1.0, 0.0, 1.0)
+                d_obs, *_ = ncaf.effect_size_ce_fdh(x, y, bd)
+                cnt = 0
+                for _ in range(test_rep):
+                    d_p, *_ = ncaf.effect_size_ce_fdh(x[rng.permutation(n)], y, bd)
+                    cnt += d_p >= d_obs
+                hits += ((cnt + 1) / (test_rep + 1)) <= p_threshold
+            rows.append({"n": int(n), "d_objetivo": float(eff), "potencia": hits / rep, "adecuada": hits / rep >= .80})
+    lectura = ["La potencia es la probabilidad de detectar una condición necesaria que realmente existe con ese tamaño del efecto y esa muestra; se considera adecuada a partir de 0,80.",
+               "Úsela antes del estudio, con un tamaño del efecto objetivo justificado. Calculada con el efecto observado (a posteriori) solo informa para estudios futuros y no justifica el tamaño de la muestra actual."]
+    ok = [r for r in rows if r["adecuada"]]
+    lectura.append(("Combinaciones con potencia ≥ 0,80: " + "; ".join(f"n = {r['n']}, d = {r['d_objetivo']}" for r in ok) + ".") if ok
+                   else "Ninguna combinación alcanza potencia 0,80: aumente la muestra o apunte a un efecto mayor.")
+    return {"power": rows, "rep": rep, "test_rep": test_rep, "slope": slope, "p_threshold": p_threshold, "seed": seed,
+            "lectura": lectura, "nota": f"Simulación con {rep} réplicas y {test_rep} permutaciones por prueba; X e Y uniformes, línea de techo con pendiente {slope}, alcance (0, 1). Error de Monte Carlo aproximado ±{1.96*math.sqrt(.25/rep):.2f}."}

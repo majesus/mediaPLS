@@ -23,7 +23,7 @@ La skill declara CC BY 4.0, una licencia no pensada para software y no aceptada 
 |---|---|---|
 | Pyodide 0.27.7 | Motor Python en el navegador | MPL-2.0 (verificado en su repositorio) |
 | WebR | R en el navegador | El repositorio de WebR indica que incluye R bajo GNU GPL v2 y v3 (verificado). La licencia propia de WebR no se verificó |
-| SEMinR, NCA, cSEM, jsonlite (CRAN) | Estimación, NCA y multigrupo en WebR | **No verificado**: CRAN no era accesible desde esta sesión. Consulte el campo `License` en CRAN. Es habitual que SEMinR, NCA y cSEM se publiquen bajo GPL, pero debe comprobarse |
+| SEMinR, NCA, cSEM, jsonlite (CRAN) | Estimación, NCA y multigrupo en WebR | Verificado en el campo `License` del `DESCRIPTION` de las versiones instaladas para la validación (2026-12-08): seminr 2.6.0 **GPL-3**, NCA 5.1.0 **GPL (≥ 3)**, cSEM 0.7.1 **GPL-3**. jsonlite **MIT + file LICENSE**. Son copyleft: no se redistribuye su código en este repositorio (WebR los descarga en el navegador del usuario). Una futura envoltura en R tendría que ser GPL-compatible |
 | numpy, pandas, pyyaml | Motor local | **No verificado** (suelen ser BSD/MIT) |
 
 Si algún paquete es GPL, redistribuirlo o enlazarlo en un producto empaquetado conlleva obligaciones de licencia que no se analizan aquí; cargarlos en el navegador del usuario desde su origen no es lo mismo que redistribuirlos.
@@ -31,7 +31,7 @@ Si algún paquete es GPL, redistribuirlo o enlazarlo en un producto empaquetado 
 ## Avisos de integridad académica
 
 - La aplicación es **experimental y no está validada para publicación científica**. Sus resultados no sustituyen una verificación con SEMinR, cSEM y NCA nativos en R, ni una revisión metodológica independiente.
-- Los análisis añadidos (IPMA, CVPAT, mediación moderada, FIMIX-PLS, MICOM local) son **implementaciones propias sobre el motor local**: no son ejecuciones de SEMinR ni de cSEM y no se han contrastado numéricamente con ellos. Solo se probaron con pruebas internas y datos sintéticos.
+- Los análisis añadidos (IPMA, CVPAT, mediación moderada, FIMIX-PLS, MICOM local) son **implementaciones propias sobre el motor local**: no son ejecuciones de SEMinR ni de cSEM. Se contrastaron numéricamente en R nativo con unos datos sintéticos (21 comparaciones, ver [validacion-r-nativo.md](validacion-r-nativo.md)); **FIMIX-PLS, el IPMA completo y el benchmark IA de CVPAT no tienen equivalente nativo** y solo se comprobaron por recomputación independiente y simulación. La validación con un conjunto de datos no equivale a validez general ni a validación para publicación.
 - La definición del benchmark IA de CVPAT es una **interpretación** no contrastada con el texto original.
 - Umbrales (cargas, fiabilidad, AVE, HTMT, VIF, R², f², d de NCA) son **guías**, no veredictos. El criterio de necesidad de NCA exige además argumento teórico.
 - Ningún resultado establece causalidad. El ejemplo TAM es sintético.
