@@ -56,10 +56,14 @@ la versión instalada los produce. Los gráficos de cuellos de botella
 representan niveles discretos de la tabla y omiten marcas numéricas en
 filas NN o sin umbral estimable.
 
-La cobertura de mediaPLS corresponde al modelo estimado en la consola.
-Los procedimientos independientes de los paquetes, como PLSpredict,
-MGA/MICOM y análisis NCA con techos adicionales, quedan fuera de esta
-comparación. Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
+La cobertura de mediaPLS incluye dos análisis en **Avanzados**. La moderación
+usa dos etapas en SEMinR, bootstrap y tres pendientes simples (−1 DE, media
+y +1 DE). El módulo multigrupo estima dos grupos en cSEM, aplica MICOM y,
+si se establece invariancia composicional, contrasta las trayectorias por
+permutación (Chin–Dibbern, p ajustada por Holm). Ambos se ejecutan en WebR y
+requieren que el navegador pueda cargar sus paquetes. PLSpredict y los techos
+NCA adicionales quedan fuera de esta cobertura.
+Referencias de API: [SEMinR](https://cran.r-project.org/package=seminr)
 y [NCA](https://cran.r-project.org/package=NCA).
 
 Esta versión no es una herramienta validada para publicación científica.
@@ -70,7 +74,7 @@ El diseño metodológico sigue las dos guías aportadas por Manuel J.
 Sánchez-Franco, sin redistribuir las guías de revisión ni sus checklists.
 
 Pendientes: PLSc, rho_A/HTMT inferencial según versión de SEMinR, predicción
-fuera de muestra, mediación con IC, moderación, MGA/MICOM, HOC, IPMA/cIPMA,
+fuera de muestra, mediación con IC, HOC, IPMA/cIPMA,
 NCA con scope teórico, análisis de sensibilidad y gráfico exportable.
 La auditoría inicial no equivale a PLS-Score o SCoRe.
 
