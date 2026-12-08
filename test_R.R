@@ -51,3 +51,24 @@ stopifnot(nrow(out$formative_VIF)==3, all(out$formative_VIF$construct=="C1"),
           all(out$formative_VIF$indicator %in% c("I0","I1","I2")),
           all(is.finite(out$formative_VIF$VIF)))
 message("PASS: native R SEMinR and NCA smoke test")
+
+# PLSc (Dijkstra y Henseler, 2015): el script de mediaPLS con reflective() debe coincidir con cSEM con .disattenuate = TRUE.
+source("demo_plsc_noboot.R")
+plsc_seminr <- out$pathHighlights
+plsc_model <- "C2 ~ C1\nC3 ~ C1 + C2\nC1 =~ I0 + I1 + I2\nC2 =~ I3 + I4 + I5\nC3 =~ I6 + I7 + I8"
+plsc_csem <- cSEM::csem(analysis_data, plsc_model, .disattenuate=TRUE, .PLS_weight_scheme_inner="path")
+plsc_ref <- plsc_csem$Estimates$Path_estimates
+plsc_seminr$beta_cSEM <- mapply(function(from,to) plsc_ref[to,from], plsc_seminr$from, plsc_seminr$to)
+print(transform(plsc_seminr, difference=beta-beta_cSEM))
+stopifnot(max(abs(plsc_seminr$beta-plsc_seminr$beta_cSEM)) < 1e-4)
+plsc_load <- plsc_csem$Estimates$Loading_estimates
+plsc_items <- out$loadings
+for (k in c("C1","C2","C3")) for (i in plsc_items$Termino[plsc_items[[k]]!=0])
+  stopifnot(abs(plsc_items[plsc_items$Termino==i,k]-plsc_load[k,i]) < 1e-4)
+# La corrección debe aumentar las trayectorias mediadas frente a PLS clásico (sesgo de atenuación del Modo A).
+source("demo.R")
+classic <- out$pathHighlights
+stopifnot(with(plsc_seminr, beta[from=="C1"&to=="C2"]) > with(classic, beta[from=="C1"&to=="C2"]))
+source("demo_plsc.R")
+stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths)>0)
+cat("PLSc: SEMinR coincide con cSEM (.disattenuate = TRUE)\n")

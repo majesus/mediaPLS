@@ -60,3 +60,7 @@ Sobre el ejemplo sintético (240 casos, 9 indicadores) se compararon con R 4.3.3
 ## Linealidad de las trayectorias (JavaScript frente a R nativo)
 
 Con puntuaciones sintéticas de semilla fija (n = 200; B con efecto cuadrático de A) se comparó el RESET de Ramsey (potencias 2 y 3 del valor ajustado; `lm` y `anova` en R) y el término cuadrático de cada predictor (`lm` con X² centrada). Coinciden: RESET de B ~ A, F = 19,89376 y p = 1,361612e-8; término cuadrático de A, b = 0,223121, t = 6,197655, p = 3,290691e-9 y ΔR² = 0,09608336; RESET de C ~ A + B, F = 0,7631662 y p = 0,4675753. `test_dom.cjs` conserva estas referencias. El marcado con p < 0,05 es orientativo y no corrige por múltiples pruebas; el suavizado es una regresión local lineal con ponderación tricúbica (span 0,5) sin iteraciones robustas.
+
+## PLSc (PLS consistente)
+
+El script que genera mediaPLS con el estimador PLSc (bloques reflectivos declarados con `reflective()` en SEMinR) se compara en `test_R.R` con `cSEM::csem(..., .disattenuate = TRUE)` sobre el ejemplo TAM. Comprobado con R 4.3.3, SEMinR 2.6.0 y cSEM 0.7.1: trayectorias C1→C2 = 0,7170, C1→C3 = 0,1608 y C2→C3 = 0,5100 en ambos paquetes (diferencias < 1e-8), con las cargas también coincidentes. Frente a PLS clásico (0,619; 0,195; 0,424), la corrección aumenta las trayectorias entre constructos fiables, como predice el sesgo de atenuación del Modo A. Tolerancia de la prueba: 1e-4.

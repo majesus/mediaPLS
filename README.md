@@ -26,8 +26,12 @@ requieren WebR/los paquetes R o R de escritorio; no se simulan.
 
 ## Decisiones metodológicas
 
-- R significa especificación reflectiva estimada como compuesto Mode A, no
-  un factor común PLSc. F significa compuesto Mode B; no se mezclan modos en
+- R significa especificación reflectiva. Con el estimador «PLS-SEM clásico» se
+  estima como compuesto en Modo A; con «PLSc» (Dijkstra y Henseler, 2015) se
+  declara con `reflective()` y SEMinR aplica la corrección consistente para
+  factores comunes (validado contra `cSEM::csem(.disattenuate = TRUE)` en
+  `test_R.R`). PLSc solo está disponible con SEMinR; Interacción, multigrupo y
+  el motor local siguen estimando compuestos. F significa compuesto Mode B; no se mezclan modos en
   un mismo bloque. Los indicadores no se asignan simultáneamente a varios
   constructos en esta versión.
 - El modelo estructural es recursivo. No se eliminan indicadores de manera
@@ -93,7 +97,7 @@ convergencia, límites numéricos y dispositivos móviles físicos.
 El diseño metodológico sigue las dos guías aportadas por Manuel J.
 Sánchez-Franco, sin redistribuir las guías de revisión ni sus checklists.
 
-Pendientes: PLSc, rho_A/HTMT inferencial según versión de SEMinR, HOC, cIPMA,
+Pendientes: PLSc en el motor local y en Avanzados, rho_A/HTMT inferencial según versión de SEMinR, HOC, cIPMA,
 IPMA de indicadores,
 NCA con scope teórico, análisis de sensibilidad y gráfico exportable.
 La auditoría inicial no equivale a PLS-Score o SCoRe.
