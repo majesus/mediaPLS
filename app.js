@@ -477,7 +477,7 @@ $("run").onclick=guard(async()=>{
     job.stage("Bootstrap · "+cfg.bootstrap+" remuestras");
     const needsSerial=await job.wait(r.evalRBoolean('utils::packageVersion("seminr") < "2.6.0"'));
     if(needsSerial){
-     const response=await job.wait(fetch(new URL("assets/bootstrap.R?v=1",document.baseURI),{signal:job.signal}));
+     const response=await job.wait(fetch(new URL("assets/bootstrap.R?v=2",document.baseURI),{signal:job.signal}));
      if(!response.ok)throw Error("No se pudo cargar el módulo de bootstrap para WebR.");
      const adapter=await job.wait(response.text());
      const code=script.bootstrapCode.replace("bootstrap_model(seminr_model=", "mediapls_browser_bootstrap(seminr_model=");

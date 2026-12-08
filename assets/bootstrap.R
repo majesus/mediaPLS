@@ -2,9 +2,7 @@
 # replicate function and summary in one process when running in WebR.
 mediapls_browser_bootstrap <- function(seminr_model, nboot, cores, seed) {
   bootstrap <- seminr::bootstrap_model
-  source <- paste(deparse(body(bootstrap)), collapse=" ")
-  if (!grepl("parallel::parSapply", source, fixed=TRUE))
-    stop("Esta versión de SEMinR no admite el adaptador de bootstrap del navegador.")
+  source <- paste(deparse(body(bootstrap)), collapse="\n")
 
   serial_apply <- function(cl, X, FUN, ...) {
     total <- length(X)
@@ -25,15 +23,15 @@ mediapls_browser_bootstrap <- function(seminr_model, nboot, cores, seed) {
   serial <- list(makeCluster=function(...) TRUE, clusterExport=function(...) invisible(NULL),
                  parSapply=serial_apply, stopCluster=function(...) invisible(NULL))
   scope <- new.env(parent=environment(bootstrap))
-  scope[["::"]] <- function(pkg, name) {
-    package <- as.character(substitute(pkg))
-    symbol <- as.character(substitute(name))
-    if (package=="parallel") {
-      if (is.null(serial[[symbol]])) stop(paste("Operación de bootstrap desconocida",symbol))
-      return(serial[[symbol]])
-    }
-    getExportedValue(package, symbol)
+  for (operation in names(serial)) {
+    original <- paste0("parallel::",operation,"(")
+    if (!grepl(original,source,fixed=TRUE))
+      stop("Esta versión de SEMinR no admite el adaptador de bootstrap del navegador.")
+    replacement <- paste0("mediapls_serial_",operation)
+    scope[[replacement]] <- serial[[operation]]
+    source <- gsub(original,paste0(replacement,"("),source,fixed=TRUE)
   }
+  body(bootstrap) <- parse(text=source,keep.source=FALSE)[[1L]]
   environment(bootstrap) <- scope
   fit <- bootstrap(seminr_model=seminr_model,nboot=nboot,cores=cores,seed=seed)
   if (!inherits(fit,"boot_seminr_model")) stop("SEMinR no pudo completar el bootstrap del modelo.")
