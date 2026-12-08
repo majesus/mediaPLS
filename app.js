@@ -9,8 +9,47 @@ function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="functi
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
 $("open-measure").onclick=()=>{tab("model","measure");openEditor("measure");};$("open-structure").onclick=()=>{tab("model","structure");openEditor("structure");};$("graph-full").onclick=()=>openEditor("graph");
 for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
-function tab(id,editor){document.querySelectorAll(".page").forEach(e=>e.hidden=e.id!==id);document.querySelectorAll("[data-tab]").forEach(b=>{const on=b.dataset.tab===id&&(id!=="model"||b.dataset.editor===(editor||"measure"));b.classList.toggle("on",on);b.setAttribute("aria-current",on?"page":"false");});}
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab(b.dataset.tab,b.dataset.editor);if(b.dataset.editor)openEditor(b.dataset.editor);});
+const stages=[...document.querySelectorAll(".tabs [data-tab]")];
+const pipelineButtons=[...document.querySelectorAll("[data-pipeline]")];
+let currentStage=0;
+function adjacentStage(direction){
+  return stages[currentStage+(direction==="previous"?-1:1)];
+}
+function tab(id,editor){
+  document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
+  currentStage=stages.findIndex(button=>button.dataset.tab===id&&
+    (id!=="model"||button.dataset.editor===(editor||"measure")));
+  stages.forEach((button,index)=>{
+    const on=index===currentStage;
+    button.classList.toggle("on",on);
+    button.setAttribute("aria-current",on?"page":"false");
+  });
+  pipelineButtons.forEach(button=>{
+    const target=adjacentStage(button.dataset.pipeline);
+    button.hidden=!target;
+    button.querySelector("[data-pipeline-label]").textContent=target?.textContent.replace(/^\d+\s*/,"")||"";
+  });
+}
+function openStage(button,fromPipeline=false){
+  const {tab:id,editor}=button.dataset;
+  tab(id,editor);
+  if(fromPipeline){
+    const page=$(id);
+    const heading=page.querySelector("h2")||page;
+    heading.tabIndex=-1;
+    heading.focus({preventScroll:true});
+    page.scrollIntoView?.({block:"start"});
+  }
+  if(editor)openEditor(editor);
+}
+stages.forEach(button=>button.onclick=()=>openStage(button));
+pipelineButtons.forEach(button=>button.onclick=()=>{
+  const target=adjacentStage(button.dataset.pipeline);
+  if(!target||busy)return;
+  const dialog=button.closest("dialog");
+  if(dialog)closeEditor(dialog.id.replace(/-dialog$/,""));
+  openStage(target,true);
+});
 function invalidate(){clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};$("report")&&($("report").disabled=true);$("report-qmd")&&($("report-qmd").disabled=true);$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
 function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else status(e.message||String(e),true);}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
@@ -1621,3 +1660,4 @@ function buildReport(opts={}){
 }
 
 render();
+tab("data");
