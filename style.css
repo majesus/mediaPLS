@@ -129,3 +129,7 @@ span.fl-ok{background:rgba(47,107,79,.14);color:#2F6B4F}span.fl-warn{background:
 .pipeline-dialog [data-pipeline="next"]{grid-column:3}
 .pipeline-nav [data-pipeline="next"]{justify-self:end}
 .pipeline-nav [aria-hidden="true"]{font-size:15px;line-height:1}
+@media(max-width:560px){
+  .wrap > h1{font-size:clamp(30px,9vw,44px);overflow-wrap:anywhere}
+  .pipeline-dialog .btn{padding-inline:6px;letter-spacing:.04em}
+}
