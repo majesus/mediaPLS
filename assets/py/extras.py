@@ -63,6 +63,8 @@ def boot_fits(data, spec, nboot, seed, progress=None):
     """Bootstrap path coefficients with sign alignment of every composite to the base fit."""
     rng = np.random.default_rng(seed)
     base = pls.fit_plspm(data, spec)
+    if not base["engine"]["converged"]:
+        raise ValueError("El modelo no ha convergido.")
     n = len(data)
     out = []
     for b in range(nboot):
@@ -71,11 +73,11 @@ def boot_fits(data, spec, nboot, seed, progress=None):
         sample = data.iloc[rng.integers(0, n, size=n)].reset_index(drop=True)
         try:
             fit = pls.fit_plspm(sample, spec)
-            s = {c: (1.0 if float(np.dot(fit["weights"][c], base["weights"][c])) >= 0 else -1.0)
-                 for c in spec.constructs}
-            pc = {k: v * s[k.split("->")[0]] * s[k.split("->")[1]] for k, v in fit["path_coefficients"].items()}
-            out.append(pc)
-        except Exception:
+            if fit["engine"]["converged"]:
+                paths = pls.aligned_paths(fit, base)
+                if all(math.isfinite(value) for value in paths.values()):
+                    out.append(paths)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
             continue
     return base, out
 
@@ -106,8 +108,9 @@ def _path_value(pc, trail):
 
 def specific_indirect(data, spec, nboot, seed, progress=None):
     base, fits = boot_fits(data, spec, nboot, seed, progress)
-    if len(fits) < 50:
-        raise ValueError("Remuestras bootstrap válidas insuficientes.")
+    minimum = pls.minimum_bootstrap_draws(nboot)
+    if len(fits) < minimum:
+        raise ValueError(f"Remuestras bootstrap válidas insuficientes: {len(fits)} de {nboot} ({minimum} requeridas).")
     names = list(spec.constructs)
     rows, totals = [], []
     for x in names:
@@ -296,16 +299,18 @@ def cvpat(data, spec, folds=10, seed=20260712):
                 loss["LM"][c][te] += (y - lp[it].to_numpy()) ** 2 / len(items[c])
                 loss["IA"][c][te] += (y - train[it].astype(float).mean()) ** 2 / len(items[c])
     rows = []
-    groups = [(c, loss, [c]) for c in endo] + [("Global", loss, endo)]
-    for name, _, cs in groups:
-        total = lambda m: np.mean([loss[m][c] for c in cs], axis=0) if len(cs) > 1 else loss[m][cs[0]]
+    groups = [(c, [c]) for c in endo] + [("Global", endo)]
+    for name, cs in groups:
+        weights = [len(items[c]) for c in cs]
+        total = {method: np.average([loss[method][c] for c in cs], axis=0, weights=weights)
+                 for method in loss}
         for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)")):
-            d = total("PLS") - total(bench)
+            d = total["PLS"] - total[bench]
             sd = d.std(ddof=1)
             t = d.mean() / (sd / math.sqrt(n)) if sd > 0 else (-math.inf if d.mean() < 0 else math.inf)
             p_one = float(t_cdf(t, n - 1)) if math.isfinite(t) else (0.0 if t < 0 else 1.0)
-            rows.append({"construct": name, "benchmark": label, "loss_PLS": float(total("PLS").mean()),
-                         "loss_benchmark": float(total(bench).mean()), "diferencia": float(d.mean()),
+            rows.append({"construct": name, "benchmark": label, "loss_PLS": float(total["PLS"].mean()),
+                         "loss_benchmark": float(total[bench].mean()), "diferencia": float(d.mean()),
                          "t": float(t), "p_one": p_one, "p_value": p_two_sided(t, n - 1), "n": n})
     lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
     for r in rows:
@@ -320,24 +325,40 @@ def cvpat(data, spec, folds=10, seed=20260712):
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
         lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
     return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
-            "nota": "Validación cruzada con 1 repetición. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: media de entrenamiento de cada indicador endógeno (definición de seminrExtras::assess_cvpat; no se ha contrastado con el texto original de Liengaard et al., 2021)."}
+            "nota": "Validación cruzada con 1 repetición. La pérdida global da el mismo peso a cada indicador endógeno. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: media de entrenamiento de cada indicador endógeno (definición de seminrExtras::assess_cvpat; no se ha contrastado con el texto original de Liengaard et al., 2021)."}
 
 # ---------------------------------------------------------------- moderated mediation
 
-def _ols(X, y):
-    X1 = np.column_stack([np.ones(len(X)), X])
-    b, *_ = np.linalg.lstsq(X1, y, rcond=None)
-    return b[1:]
+def _modmed_terms(spec, x, m, y, w, stage):
+    if (x, m) not in spec.paths or (m, y) not in spec.paths:
+        raise ValueError("El modelo debe incluir las trayectorias X → M y M → Y.")
+    response = m if stage == "first" else y
+    terms = {target: [(source,) for source, dest in spec.paths if dest == target] for target in (m, y)}
+    if (w,) not in terms[response]:
+        if all_paths(spec, response, w):
+            raise ValueError("El efecto principal del moderador introduciría un ciclo.")
+        terms[response].append((w,))
+    terms[response].append((x if stage == "first" else m, w))
+    return terms
 
 
-def _modmed_coefs(s, x, m, y, w, stage):
+def _modmed_coefs(scores, terms, x, m, y, w, stage):
+    equations = {}
+    for target, predictors in terms.items():
+        columns = [np.prod([scores[c] for c in term], axis=0) for term in predictors]
+        design = np.column_stack([np.ones(len(scores[target])), *columns])
+        beta, _, rank, _ = np.linalg.lstsq(design, scores[target], rcond=None)
+        if rank < design.shape[1]:
+            raise ValueError(f"Colinealidad perfecta en la ecuación de {target}.")
+        equations[target] = dict(zip(predictors, beta[1:]))
+    a, b = equations[m], equations[y]
     if stage == "first":
-        a = _ols(np.column_stack([s[x], s[w], s[x] * s[w]]), s[m])
-        b = _ols(np.column_stack([s[m], s[x]]), s[y])
-        return {"a1": a[0], "a2": a[1], "a3": a[2], "b": b[0], "c": b[1]}
-    a = _ols(s[x][:, None], s[m])
-    b = _ols(np.column_stack([s[m], s[x], s[w], s[m] * s[w]]), s[y])
-    return {"a": a[0], "b1": b[0], "c": b[1], "b2": b[2], "b3": b[3]}
+        core = {"a1": a[(x,)], "a2": a[(w,)], "a3": a[(x,w)], "b": b[(m,)]}
+    else:
+        core = {"a": a[(x,)], "b1": b[(m,)], "b2": b[(w,)], "b3": b[(m,w)]}
+    if (x,) in b:
+        core["c"] = b[(x,)]
+    return core, equations
 
 
 def _modmed_effects(co, stage):
@@ -354,31 +375,36 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
         raise ValueError("X, M, Y y el moderador deben ser constructos distintos.")
     if stage not in ("first", "second"):
         raise ValueError("Etapa de moderación desconocida.")
+    terms = _modmed_terms(spec, x, m, y, w, stage)
     rng = np.random.default_rng(seed)
     n = len(data)
     base = pls.fit_plspm(data, spec)
+
     def coefs(fit, ref=None):
-        s = {c: np.asarray(fit["scores"][c], dtype=float) for c in (x, m, y, w)}
-        if ref is not None:
-            for c in s:
-                if float(np.dot(fit["weights"][c], ref["weights"][c])) < 0: s[c] = -s[c]
-        s = {c: (v - v.mean()) / v.std(ddof=1) for c, v in s.items()}
-        return _modmed_coefs(s, x, m, y, w, stage)
-    co = coefs(base)
+        if not fit["engine"]["converged"]:
+            raise ValueError("El modelo no ha convergido.")
+        signs = pls.score_alignment(fit, ref) if ref is not None else dict.fromkeys(fit["scores"], 1)
+        scores = {c: np.asarray(v) * signs[c] for c, v in fit["scores"].items()}
+        return _modmed_coefs(scores, terms, x, m, y, w, stage)
+
+    co, equations = coefs(base)
     idx0, cond0 = _modmed_effects(co, stage)
-    draws_i, draws_c, dco = [], [], []
+    draws_i, draws_c = [], []
     for b in range(nboot):
         if progress and b % max(1, nboot // 10) == 0:
             progress(f"Bootstrap · {b}/{nboot}")
         sample = data.iloc[rng.integers(0, n, size=n)].reset_index(drop=True)
         try:
-            c2 = coefs(pls.fit_plspm(sample, spec), base)
-            i2, cd2 = _modmed_effects(c2, stage)
-            draws_i.append(i2); draws_c.append(cd2); dco.append(c2)
-        except Exception:
+            coefficients, _ = coefs(pls.fit_plspm(sample, spec), base)
+            i2, cd2 = _modmed_effects(coefficients, stage)
+            if math.isfinite(i2) and all(math.isfinite(v) for v in cd2):
+                draws_i.append(i2)
+                draws_c.append(cd2)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
             continue
-    if len(draws_i) < 50:
-        raise ValueError("Remuestras bootstrap válidas insuficientes.")
+    minimum = pls.minimum_bootstrap_draws(nboot)
+    if len(draws_i) < minimum:
+        raise ValueError(f"Remuestras bootstrap válidas insuficientes: {len(draws_i)} de {nboot} ({minimum} requeridas).")
     di, dc = np.array(draws_i), np.array(draws_c)
     def summ(est, d):
         se = float(d.std(ddof=1)); t = est / se if se > 0 else float("inf")
@@ -390,6 +416,8 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
     conditional = [{"effect": f"Efecto indirecto condicional · {nm}", "moderator": lv, **summ(cond0[k], dc[:, k])}
                    for k, (nm, lv) in enumerate(zip(names, (-1, 0, 1)))]
     paths = [{"coefficient": k, "beta": float(v)} for k, v in co.items()]
+    equation_rows = [{"outcome": target, "predictor": " × ".join(term), "beta": float(value)}
+                     for target, coefficients in equations.items() for term, value in coefficients.items()]
     lectura = []
     if index["significativo"]:
         lectura.append(f"El efecto indirecto de {x} sobre {y} a través de {m} depende de {w}: el índice ({index['estimate']:.3f}) tiene un intervalo ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) que no incluye el cero.")
@@ -397,8 +425,8 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
         lectura.append(f"No hay evidencia de que el efecto indirecto cambie con {w}: el intervalo del índice ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) incluye el cero.")
     lectura.append("Los efectos condicionales muestran la fuerza de la mediación cuando el moderador es bajo, medio o alto; los que tienen intervalo sin cero son significativos.")
     return {"index": [index], "conditional": conditional, "coefficients": paths, "stage": stage,
-            "n_boot_valid": len(di), "lectura": lectura,
-            "nota": "Dos etapas con puntuaciones de constructo estandarizadas; el término de interacción es el producto de las puntuaciones. Moderador en −1, 0 y +1 DE."}
+            "n_boot_valid": len(di), "lectura": lectura, "equations": equation_rows,
+            "nota": "Regresiones sobre puntuaciones estandarizadas con los antecedentes del grafo. En el tramo moderado se incluyen el efecto principal del moderador y el producto de las puntuaciones. Moderador en −1, 0 y +1 DE."}
 
 # ---------------------------------------------------------------- FIMIX-PLS
 

@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent/"assets"/"py"))
 import bridge
+import numpy as np
+import pandas as pd
 
 workdir=Path(os.getenv("MEDIAPLS_TEST_DIR","/tmp/mediapls-test"))
 payload=json.loads((workdir/"payload.json").read_text())
@@ -26,4 +28,33 @@ for condition, plot in nca["plots"].items():
 (workdir/"python_reference.json").write_text(json.dumps({
     "paths":result["paths"],"r2":result["r2"],"scores":result["scores"],"nca":nca["effects"]
 }))
+# Audit regressions: rare indicator, exact collinearity and unrounded NCA decisions.
+rare = pd.DataFrame({"I0": [0]*11+[1], "I1": range(12)})
+model = {"paths": [["C1", "C2"]], "seed": 731, "bootstrap": 200,
+         "constructs": [{"id": f"C{i+1}", "type": "R", "items": [i]} for i in range(2)]}
+rare_fit = json.loads(bridge.dispatch(json.dumps({"action": "estimate", "csv": rare.to_csv(index=False), "contract": model})))
+assert rare_fit["boot_metadata"] == {"nboot":129, "nboot_requested":200, "nboot_converged":129,
+                                     "nboot_dropped":71, "nboot_minimum":180}
+row = rare_fit["boot_paths"][0]
+assert row["ci2.5"] is None and row["p_two"] is None and row["evidencia"] == "Remuestras válidas insuficientes"
+assert math.isfinite(row["beta"])
+
+singular = pd.DataFrame({"I0": range(20), "I1": range(20), "I2": np.arange(20)+np.sin(np.arange(20))*4})
+model["constructs"].append({"id":"C3", "type":"R", "items":[2]})
+model["paths"] = [["C1", "C3"], ["C2", "C3"]]
+try:
+    bridge.estimate({"csv": singular.to_csv(index=False), "contract": model}, lambda _: None)
+except ValueError as exc:
+    assert "Colinealidad perfecta en la ecuación de C3" in str(exc)
+else:
+    raise AssertionError("Collinearity should block the fit")
+
+aligned = bridge.pls.aligned_paths({"weights":{"C1":[-1], "C2":[1]}, "path_coefficients":{"C1->C2":-.6}},
+                                   {"weights":{"C1":[1], "C2":[1]}})
+assert aligned == {"C1->C2": .6}
+
+boundary = json.loads(bridge.dispatch(json.dumps({"action":"nca", "scores":{"C1":[0]*25+[.09996]*25+[1]*25,
+                                                                              "C2":[0]*25+[1]*50},
+    "outcome":"C2", "conditions":["C1"], "ceiling":"ce_fdh", "perms":1000, "seed":731})))["effects"][0]
+assert math.isclose(boundary["d"], .09996) and boundary["d"] < .1 and boundary["p_value"] < .05
 print("PASS: PLS-PM, bootstrap and NCA CE-FDH without R")

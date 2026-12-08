@@ -8,7 +8,7 @@ import nca_fallback as nca
 import extras
 
 def records(df):
-    return json.loads(df.to_json(orient="records", double_precision=12))
+    return df.to_dict(orient="records")
 
 def estimate(payload, progress):
     progress("Preparando los datos")
@@ -44,9 +44,11 @@ def estimate(payload, progress):
     }
     if cfg["bootstrap"]:
         progress(f"Bootstrap · {cfg['bootstrap']} remuestras")
-        boot=pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"])
-        boot["t"]=boot["beta"]/boot["boot_se"]
-        boot["evidencia"]=["Efecto distinto de cero" if (lo>0 or hi<0) else "Evidencia insuficiente"
+        boot=pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"],base=fit,progress=progress)
+        result["boot_metadata"]=boot.attrs
+        enough=boot.attrs["nboot"]>=boot.attrs["nboot_minimum"]
+        boot["evidencia"]=[("Efecto distinto de cero" if lo>0 or hi<0 else "Evidencia insuficiente")
+                           if enough else "Remuestras válidas insuficientes"
                            for lo,hi in zip(boot["ci2.5"],boot["ci97.5"])]
         result["boot_paths"]=records(boot)
     progress("Preparando las tablas")

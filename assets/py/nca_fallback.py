@@ -57,7 +57,7 @@ import numpy as np
 import pandas as pd
 
 ENGINE_NAME = "nca-python-fallback"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.0.0+mediapls.1"
 CEILING_TECHNIQUE = "CE-FDH"
 
 
@@ -294,11 +294,11 @@ def run_nca(
             "outcome": outcome,
             "ceiling_technique": CEILING_TECHNIQUE,
             "scope": scope,
-            "d": round(d, 4),
+            "d": d,
             "effect_size_label": effect_size_label(d),
             "ceiling_zone": round(c_area, 6),
             "scope_area": round(s_area, 6),
-            "p_value": round(p_value, 4),
+            "p_value": p_value,
             "n_peers": len(peers),
             "permutations": permutations,
         })

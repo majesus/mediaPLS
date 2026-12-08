@@ -49,7 +49,7 @@ except ImportError as exc:
 
 
 ENGINE_NAME = "pls-pm-python-fallback"
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.2.0+mediapls.1"
 
 
 @dataclass
@@ -240,7 +240,10 @@ def fit_plspm(
         preds = predecessors[dst]
         X = np.column_stack([scores[p] for p in preds])
         y = scores[dst]
-        beta, *_ = np.linalg.lstsq(X, y, rcond=None)
+        beta, _, rank, _ = np.linalg.lstsq(X, y, rcond=None)
+        if rank < len(preds):
+            raise ValueError(f"Colinealidad perfecta en la ecuación de {dst} ({', '.join(preds)}). "
+                             "Los efectos individuales no se pueden estimar de forma única.")
         yhat = X @ beta
         r2[dst] = float(1 - np.sum((y-yhat)**2) / np.sum((y-y.mean())**2))
         for src, b in zip(preds, beta):
@@ -374,11 +377,11 @@ def inner_vif(fit: Dict[str, Any], spec: ModelSpec) -> pd.DataFrame:
             others = np.delete(X, j, axis=1)
             beta, *_ = np.linalg.lstsq(others, y, rcond=None)
             yhat = others @ beta
-            r2_j = 1 - np.sum((y-yhat)**2) / np.sum((y-y.mean())**2)
+            residual_ss = float(np.sum((y-yhat)**2))
             rows.append({
                 "outcome": dst,
                 "predictor": p,
-                "VIF": float(1 / (1-r2_j))
+                "VIF": float(np.sum((y-y.mean())**2)) / residual_ss if residual_ss > 0 else math.inf
             })
     return pd.DataFrame(rows)
 
@@ -412,52 +415,80 @@ def effect_sizes_f2(
     return pd.DataFrame(rows)
 
 
+def score_alignment(fit, reference):
+    """Orient each resampled composite toward its reference weights."""
+    alignment = {c: float(np.dot(w, reference["weights"][c])) for c, w in fit["weights"].items()}
+    if any(not math.isfinite(v) or abs(v) < 1e-8 for v in alignment.values()):
+        raise ValueError("Orientación indeterminada en la remuestra.")
+    return {c: 1 if value > 0 else -1 for c, value in alignment.items()}
+
+
+def aligned_paths(fit, reference):
+    sign = score_alignment(fit, reference)
+    result = {}
+    for edge, value in fit["path_coefficients"].items():
+        source, target = edge.split("->")
+        result[edge] = value * sign[source] * sign[target]
+    return result
+
+
+def minimum_bootstrap_draws(nboot):
+    return max(100, math.ceil(.9 * nboot))
+
+
 def bootstrap_paths(
     data: pd.DataFrame,
     spec: ModelSpec,
     nboot: int,
-    seed: int
+    seed: int,
+    *,
+    base=None,
+    progress=None,
 ) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
-    base = fit_plspm(data, spec)
+    if base is None:
+        base = fit_plspm(data, spec)
+    if not base["engine"]["converged"]:
+        raise ValueError("El modelo no ha convergido.")
     keys = list(base["path_coefficients"])
-    draws = {k: [] for k in keys}
+    draws = []
+    converged = 0
     n = len(data)
-
-    for _ in range(nboot):
-        idx = rng.integers(0, n, size=n)
-        sample = data.iloc[idx].reset_index(drop=True)
+    for i in range(nboot):
+        sample = data.iloc[rng.integers(0, n, size=n)].reset_index(drop=True)
         try:
             fit = fit_plspm(sample, spec)
-            for k in keys:
-                draws[k].append(fit["path_coefficients"][k])
-        except Exception:
-            for k in keys:
-                draws[k].append(np.nan)
+            if fit["engine"]["converged"]:
+                converged += 1
+                aligned = aligned_paths(fit, base)
+                row = [aligned[edge] for edge in keys]
+                if np.isfinite(row).all():
+                    draws.append(row)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
+            pass
+        if progress and ((i + 1) % max(1, nboot // 20) == 0 or i + 1 == nboot):
+            progress(f"Bootstrap · {i + 1}/{nboot} remuestras procesadas")
 
+    valid = len(draws)
+    minimum = minimum_bootstrap_draws(nboot)
+    data_draws = np.asarray(draws).reshape(valid, len(keys))
     rows = []
-    for k in keys:
-        arr = np.asarray(draws[k], dtype=float)
-        arr = arr[np.isfinite(arr)]
-        if len(arr) < max(100, int(.8*nboot)):
-            warnings.warn(f"Too many failed bootstrap draws for {k}.")
+    for k, arr in zip(keys, data_draws.T):
         beta = base["path_coefficients"][k]
-        se = float(np.std(arr, ddof=1))
-        z = abs(beta / se) if se > 0 else float("inf")
-        p_two = float(math.erfc(z / math.sqrt(2)))
-        q = np.quantile(arr, [0.025, 0.975])
+        se = lo = hi = p_two = t = math.nan
+        if valid >= minimum:
+            se = float(np.std(arr, ddof=1))
+            lo, hi = np.quantile(arr, [0.025, 0.975])
+            if se > 0:
+                t = beta / se
+                p_two = math.erfc(abs(t) / math.sqrt(2))
         src, dst = k.split("->")
-        rows.append({
-            "from": src,
-            "to": dst,
-            "beta": beta,
-            "boot_se": se,
-            "p_two": p_two,
-            "ci2.5": float(q[0]),
-            "ci97.5": float(q[1]),
-            "valid_boot": int(len(arr)),
-        })
-    return pd.DataFrame(rows)
+        rows.append({"from": src, "to": dst, "beta": beta, "boot_se": se, "t": t, "p_two": p_two,
+                     "ci2.5": float(lo), "ci97.5": float(hi), "valid_boot": valid})
+    result = pd.DataFrame(rows)
+    result.attrs.update(nboot=valid, nboot_requested=nboot, nboot_converged=converged,
+                        nboot_dropped=nboot-valid, nboot_minimum=minimum)
+    return result
 
 
 def _mediation_triples(spec: ModelSpec) -> List[Tuple[str, str, str]]:

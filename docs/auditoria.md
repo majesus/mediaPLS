@@ -1,5 +1,7 @@
 # Informe de auditoría de mediaPLS
 
+Documento histórico de la auditoría inicial. Las adaptaciones posteriores de los motores se describen en `NOTICE.md`.
+
 ## Hallazgo principal: mediaPLS no es (todavía) un paquete de R
 
 El repositorio es una aplicación web estática (`index.html`, `app.js`, WebR y Pyodide). No contiene `DESCRIPTION`, `NAMESPACE`, `R/`, `man/`, `tests/testthat` ni viñetas, de modo que `R CMD check` no es aplicable. Se decidió, con el usuario, mantener la aplicación web y dejar la ruta a CRAN como fase posterior (ver «Pendientes para CRAN»). En este entorno no hay R instalado: el código R existente (SEMinR, cSEM, NCA en WebR) **no se ha podido ejecutar** en esta auditoría; solo se ejecutaron las pruebas de Python y de DOM.
