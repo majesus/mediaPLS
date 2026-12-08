@@ -185,6 +185,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(doc.querySelectorAll("#x-kind option").length,10);
   doc.getElementById("x-kind").value="ipma";w.api.renderExtraControls();
   assert.equal(doc.querySelectorAll("#x-target option").length,3);
+  assert.equal(w.api.xRequest("ipma").options.scale_min,null);
+  doc.getElementById("x-scale").value="1,7";assert.equal(w.api.xRequest("ipma").options.scale_max,7);
   doc.getElementById("x-kind").value="modmed";w.api.renderExtraControls();
   assert.throws(()=>w.api.xRequest("modmed"),/cuatro constructos|trayectorias/);
   doc.getElementById("x-kind").value="ipma";w.api.renderExtraControls();
