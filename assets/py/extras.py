@@ -1,0 +1,536 @@
+"""Additional analyses for mediaPLS: IPMA, PLSpredict, specific indirect effects,
+moderated mediation, CVPAT, FIMIX-PLS and MICOM.
+
+Every function takes a pandas DataFrame, a ``plspm_fallback.ModelSpec`` and returns
+JSON-serialisable records plus a ``lectura`` list of plain-language messages (Spanish).
+Only reflective (Mode A) and single-item constructs are supported, as in the local engine.
+"""
+import math
+import numpy as np
+import pandas as pd
+import plspm_fallback as pls
+
+# ---------------------------------------------------------------- statistics helpers
+
+def _betacf(a, b, x):
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c, d = 1.0, 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d; d = d if abs(d) > tiny else tiny
+        c = 1.0 + aa / c; c = c if abs(c) > tiny else tiny
+        d = 1.0 / d; h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d; d = d if abs(d) > tiny else tiny
+        c = 1.0 + aa / c; c = c if abs(c) > tiny else tiny
+        d = 1.0 / d; delta = d * c; h *= delta
+        if abs(delta - 1.0) < 1e-12:
+            break
+    return h
+
+
+def _betainc(a, b, x):
+    if x <= 0: return 0.0
+    if x >= 1: return 1.0
+    lbeta = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
+    front = math.exp(lbeta + a * math.log(x) + b * math.log1p(-x))
+    if x < (a + 1.0) / (a + b + 2.0):
+        return front * _betacf(a, b, x) / a
+    return 1.0 - front * _betacf(b, a, 1.0 - x) / b
+
+
+def t_cdf(t, df):
+    """Student t cumulative distribution function."""
+    x = df / (df + t * t)
+    tail = 0.5 * _betainc(df / 2.0, 0.5, x)
+    return 1.0 - tail if t > 0 else tail
+
+
+def p_two_sided(t, df):
+    return float(2 * (1 - t_cdf(abs(t), df))) if math.isfinite(t) else 0.0
+
+
+def _sig(lo, hi):
+    return bool(lo > 0 or hi < 0)
+
+# ---------------------------------------------------------------- bootstrap core
+
+def boot_fits(data, spec, nboot, seed, progress=None):
+    """Bootstrap path coefficients with sign alignment of every composite to the base fit."""
+    rng = np.random.default_rng(seed)
+    base = pls.fit_plspm(data, spec)
+    n = len(data)
+    out = []
+    for b in range(nboot):
+        if progress and b % max(1, nboot // 10) == 0:
+            progress(f"Bootstrap · {b}/{nboot}")
+        sample = data.iloc[rng.integers(0, n, size=n)].reset_index(drop=True)
+        try:
+            fit = pls.fit_plspm(sample, spec)
+            s = {c: (1.0 if float(np.dot(fit["weights"][c], base["weights"][c])) >= 0 else -1.0)
+                 for c in spec.constructs}
+            pc = {k: v * s[k.split("->")[0]] * s[k.split("->")[1]] for k, v in fit["path_coefficients"].items()}
+            out.append(pc)
+        except Exception:
+            continue
+    return base, out
+
+
+def all_paths(spec, x, y):
+    """All directed paths x -> ... -> y of length >= 1 as lists of constructs."""
+    nxt = {}
+    for a, b in spec.paths:
+        nxt.setdefault(a, []).append(b)
+    found = []
+    def walk(node, trail):
+        if node == y:
+            found.append(trail); return
+        for m in nxt.get(node, []):
+            if m not in trail:
+                walk(m, trail + [m])
+    walk(x, [x])
+    return found
+
+
+def _path_value(pc, trail):
+    v = 1.0
+    for a, b in zip(trail, trail[1:]):
+        v *= pc.get(f"{a}->{b}", 0.0)
+    return v
+
+# ---------------------------------------------------------------- specific indirect effects
+
+def specific_indirect(data, spec, nboot, seed, progress=None):
+    base, fits = boot_fits(data, spec, nboot, seed, progress)
+    if len(fits) < 50:
+        raise ValueError("Remuestras bootstrap válidas insuficientes.")
+    names = list(spec.constructs)
+    rows, totals = [], []
+    for x in names:
+        for y in names:
+            if x == y: continue
+            trails = [t for t in all_paths(spec, x, y) if len(t) >= 3]
+            if not trails: continue
+            for trail in trails + [None]:
+                if trail is None:
+                    if len(trails) < 2: continue
+                    est = sum(_path_value(base["path_coefficients"], t) for t in trails)
+                    draws = np.array([sum(_path_value(f, t) for t in trails) for f in fits])
+                    label = "Total indirecto"
+                else:
+                    est = _path_value(base["path_coefficients"], trail)
+                    draws = np.array([_path_value(f, trail) for f in fits])
+                    label = " → ".join(trail)
+                se = float(draws.std(ddof=1))
+                tval = est / se if se > 0 else float("inf")
+                lo, hi = (float(v) for v in np.quantile(draws, [.025, .975]))
+                row = {"from": x, "to": y, "path": label, "beta": float(est), "boot_se": se,
+                       "t": float(tval), "p_value": p_two_sided(tval, len(fits) - 1),
+                       "ci2.5": lo, "ci97.5": hi, "significativo": _sig(lo, hi)}
+                (totals if trail is None else rows).append(row)
+    lectura = []
+    if not rows:
+        lectura.append("El modelo no contiene cadenas de mediación (X → M → Y). Añada una trayectoria que conecte un constructo con otro a través de un mediador.")
+    for r in rows + totals:
+        nm = r["path"]
+        if r["significativo"]:
+            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero, de modo que existe mediación.")
+        else:
+            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) no se distingue de cero; el intervalo ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) incluye el cero.")
+    return {"effects": rows + totals, "n_boot_valid": len(fits), "lectura": lectura[:12]}
+
+# ---------------------------------------------------------------- IPMA
+
+def ipma(data, spec, target, nboot=0, seed=1):
+    fit = pls.fit_plspm(data, spec)
+    if target not in spec.constructs:
+        raise ValueError("Constructo objetivo desconocido.")
+    names = list(spec.constructs)
+    def total(pc, x):
+        return sum(_path_value(pc, t) for t in all_paths(spec, x, target))
+    perf, wlog = {}, []
+    scores100 = {}
+    for c, cfg in spec.constructs.items():
+        inds = cfg["indicators"]
+        raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
+        if (raw_w < 0).any() and len(inds) > 1:
+            wlog.append(c)
+        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
+        X = data[inds].astype(float).to_numpy()
+        lo, hi = X.min(axis=0), X.max(axis=0)
+        span = np.where(hi > lo, hi - lo, 1.0)
+        s = ((X - lo) / span * 100) @ w
+        scores100[c] = s
+        perf[c] = float(s.mean())
+    pc = fit["path_coefficients"]
+    rows = []
+    for c in names:
+        if c == target: continue
+        te = total(pc, c)
+        if te == 0 and not all_paths(spec, c, target): continue
+        sd_x, sd_y = scores100[c].std(ddof=1), scores100[target].std(ddof=1)
+        rows.append({"construct": c, "importance_std": float(te),
+                     "importance": float(te * sd_y / sd_x) if sd_x > 0 else float("nan"),
+                     "performance": perf[c]})
+    if not rows:
+        raise ValueError("Ningún constructo tiene efecto sobre el constructo objetivo.")
+    mi = float(np.mean([r["importance"] for r in rows]))
+    mp = float(np.mean([r["performance"] for r in rows]))
+    for r in rows:
+        hi_imp, low_perf = r["importance"] >= mi, r["performance"] < mp
+        r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else
+                          "Mantener" if hi_imp else
+                          "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+    lectura = []
+    pr = [r["construct"] for r in rows if r["prioridad"] == "Prioridad de mejora"]
+    lectura.append("Importancia: cuánto cambia el resultado cuando el constructo sube una unidad. Desempeño: nivel medio del constructo en una escala 0-100.")
+    lectura.append(("Conviene priorizar: " + ", ".join(pr) + " (importancia superior a la media y desempeño inferior a la media).") if pr
+                   else "Ningún constructo combina importancia superior a la media y desempeño inferior a la media.")
+    if wlog:
+        lectura.append("Atención: " + ", ".join(wlog) + " tiene pesos negativos; el desempeño no es interpretable de forma estricta.")
+    return {"target": target, "ipma": rows, "mean_importance": mi, "mean_performance": mp,
+            "performance_target": perf[target], "lectura": lectura,
+            "nota": "Escala de cada indicador tomada del mínimo y máximo observados; use el rango teórico si difiere."}
+
+# ---------------------------------------------------------------- PLSpredict + CVPAT
+
+def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
+    res = pls.plspredict(data, spec, folds=folds, repetitions=repetitions, seed=seed)
+    met, pred = res["metrics"].copy(), res["predictions"]
+    fit = pls.fit_plspm(data, spec)
+    insample = pls.predict_endogenous_indicators(data, fit, spec)
+    rows, ins = [], []
+    for _, m in met.iterrows():
+        it = m["indicator"]
+        a = pred[f"actual_{it}"].to_numpy(); p = pred[f"PLS_pred_{it}"].to_numpy()
+        l = pred[f"LM_pred_{it}"].to_numpy(); mn = pred[f"mean_pred_{it}"].to_numpy()
+        nz = a != 0
+        mape = lambda q: float(np.mean(np.abs((a[nz] - q[nz]) / a[nz])) * 100) if nz.any() else float("nan")
+        r = m.to_dict()
+        r.update({"MEAN_RMSE": float(np.sqrt(np.mean((a - mn) ** 2))),
+                  "PLS_MAPE": mape(p), "LM_MAPE": mape(l)})
+        rows.append(r)
+        e = a - insample[it].to_numpy()
+        ins.append({"indicator": it, "RMSE_in": float(np.sqrt(np.mean(e ** 2))), "MAE_in": float(np.mean(np.abs(e))),
+                    "RMSE_out": r["PLS_RMSE"], "MAE_out": r["PLS_MAE"]})
+    cons = []
+    for c in pls._endogenous_constructs(spec):
+        its = spec.constructs[c]["indicators"]
+        sub = [r for r in rows if r["indicator"] in its]
+        k = sum(r["PLS_RMSE"] < r["LM_RMSE"] for r in sub)
+        verdict = ("Poder predictivo alto" if k == len(sub) else "Poder predictivo medio" if k > len(sub) / 2
+                   else "Poder predictivo bajo" if k > 0 else "Sin poder predictivo frente al modelo lineal")
+        q2neg = any(r["Q2_predict"] <= 0 for r in sub)
+        if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if all(r["Q2_predict"] <= 0 for r in sub) else verdict + " · Q² ≤ 0 en algún indicador"
+        cons.append({"construct": c, "indicadores": len(sub), "PLS_mejor_que_LM": k, "valoracion": verdict})
+    lectura = ["Q²predict mayor que 0 indica que el modelo predice mejor que usar simplemente la media. Un RMSE de PLS menor que el del modelo lineal indica buena capacidad predictiva fuera de muestra."]
+    for c in cons:
+        lectura.append(f"{c['construct']}: PLS supera al modelo lineal en {c['PLS_mejor_que_LM']} de {c['indicadores']} indicadores → {c['valoracion']}.")
+    return {"metrics": rows, "insample": ins, "constructs": cons, "folds": folds,
+            "repetitions": repetitions, "lectura": lectura}
+
+
+def _ia_predictions(train, test, spec, construct):
+    ants = [s for s, d in spec.paths if d == construct]
+    cols = [i for a in ants for i in spec.constructs[a]["indicators"]]
+    m = test[cols].astype(float).mean(axis=1).to_numpy()
+    return m
+
+
+def cvpat(data, spec, folds=10, seed=20260712):
+    rng = np.random.default_rng(seed)
+    n = len(data)
+    fold = pls._make_folds(n, folds, rng)
+    endo = pls._endogenous_constructs(spec)
+    items = {c: spec.constructs[c]["indicators"] for c in endo}
+    loss = {m: {c: np.zeros(n) for c in endo} for m in ("PLS", "IA", "LM", "MEDIA")}
+    for k in range(folds):
+        te, tr = np.where(fold == k)[0], np.where(fold != k)[0]
+        train, test = data.iloc[tr], data.iloc[te]
+        fit = pls.fit_plspm(train, spec)
+        pp = pls.predict_endogenous_indicators(test, fit, spec)
+        lp = pls._linear_benchmark_predictions(train, test, spec)
+        for c in endo:
+            ia = _ia_predictions(train, test, spec, c)
+            for it in items[c]:
+                y = test[it].astype(float).to_numpy()
+                loss["PLS"][c][te] += (y - pp[it].to_numpy()) ** 2 / len(items[c])
+                loss["LM"][c][te] += (y - lp[it].to_numpy()) ** 2 / len(items[c])
+                loss["IA"][c][te] += (y - ia) ** 2 / len(items[c])
+                loss["MEDIA"][c][te] += (y - train[it].astype(float).mean()) ** 2 / len(items[c])
+    rows = []
+    groups = [(c, loss, [c]) for c in endo] + [("Global", loss, endo)]
+    for name, _, cs in groups:
+        total = lambda m: np.mean([loss[m][c] for c in cs], axis=0) if len(cs) > 1 else loss[m][cs[0]]
+        for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)"), ("MEDIA", "Media muestral")):
+            d = total("PLS") - total(bench)
+            sd = d.std(ddof=1)
+            t = d.mean() / (sd / math.sqrt(n)) if sd > 0 else (-math.inf if d.mean() < 0 else math.inf)
+            p_one = float(t_cdf(t, n - 1)) if math.isfinite(t) else (0.0 if t < 0 else 1.0)
+            rows.append({"construct": name, "benchmark": label, "loss_PLS": float(total("PLS").mean()),
+                         "loss_benchmark": float(total(bench).mean()), "diferencia": float(d.mean()),
+                         "t": float(t), "p_one": p_one, "p_value": p_two_sided(t, n - 1), "n": n})
+    lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
+    for r in rows:
+        if r["benchmark"].startswith("Media muestral"): continue
+        if r["p_one"] < .05:
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p = {r['p_one']:.3f}).")
+        elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
+        else:
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p = {r['p_one']:.3f}).")
+    return {"cvpat": rows, "folds": folds, "lectura": lectura[:14],
+            "nota": "p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: promedio de los indicadores de los antecedentes directos."}
+
+# ---------------------------------------------------------------- moderated mediation
+
+def _ols(X, y):
+    X1 = np.column_stack([np.ones(len(X)), X])
+    b, *_ = np.linalg.lstsq(X1, y, rcond=None)
+    return b[1:]
+
+
+def _modmed_coefs(s, x, m, y, w, stage):
+    if stage == "first":
+        a = _ols(np.column_stack([s[x], s[w], s[x] * s[w]]), s[m])
+        b = _ols(np.column_stack([s[m], s[x]]), s[y])
+        return {"a1": a[0], "a2": a[1], "a3": a[2], "b": b[0], "c": b[1]}
+    a = _ols(s[x][:, None], s[m])
+    b = _ols(np.column_stack([s[m], s[x], s[w], s[m] * s[w]]), s[y])
+    return {"a": a[0], "b1": b[0], "c": b[1], "b2": b[2], "b3": b[3]}
+
+
+def _modmed_effects(co, stage):
+    lv = (-1.0, 0.0, 1.0)
+    if stage == "first":
+        cond = [(co["a1"] + co["a3"] * v) * co["b"] for v in lv]
+        return co["a3"] * co["b"], cond
+    cond = [co["a"] * (co["b1"] + co["b3"] * v) for v in lv]
+    return co["a"] * co["b3"], cond
+
+
+def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=None):
+    if len({x, m, y, w}) != 4:
+        raise ValueError("X, M, Y y el moderador deben ser constructos distintos.")
+    if stage not in ("first", "second"):
+        raise ValueError("Etapa de moderación desconocida.")
+    rng = np.random.default_rng(seed)
+    n = len(data)
+    base = pls.fit_plspm(data, spec)
+    def coefs(fit, ref=None):
+        s = {c: np.asarray(fit["scores"][c], dtype=float) for c in (x, m, y, w)}
+        if ref is not None:
+            for c in s:
+                if float(np.dot(fit["weights"][c], ref["weights"][c])) < 0: s[c] = -s[c]
+        s = {c: (v - v.mean()) / v.std(ddof=1) for c, v in s.items()}
+        return _modmed_coefs(s, x, m, y, w, stage)
+    co = coefs(base)
+    idx0, cond0 = _modmed_effects(co, stage)
+    draws_i, draws_c, dco = [], [], []
+    for b in range(nboot):
+        if progress and b % max(1, nboot // 10) == 0:
+            progress(f"Bootstrap · {b}/{nboot}")
+        sample = data.iloc[rng.integers(0, n, size=n)].reset_index(drop=True)
+        try:
+            c2 = coefs(pls.fit_plspm(sample, spec), base)
+            i2, cd2 = _modmed_effects(c2, stage)
+            draws_i.append(i2); draws_c.append(cd2); dco.append(c2)
+        except Exception:
+            continue
+    if len(draws_i) < 50:
+        raise ValueError("Remuestras bootstrap válidas insuficientes.")
+    di, dc = np.array(draws_i), np.array(draws_c)
+    def summ(est, d):
+        se = float(d.std(ddof=1)); t = est / se if se > 0 else float("inf")
+        lo, hi = (float(v) for v in np.quantile(d, [.025, .975]))
+        return {"estimate": float(est), "boot_se": se, "t": float(t), "p_value": p_two_sided(t, len(d) - 1),
+                "ci2.5": lo, "ci97.5": hi, "significativo": _sig(lo, hi)}
+    index = {"effect": "Índice de mediación moderada (Hayes, 2015)", **summ(idx0, di)}
+    names = ["Bajo (−1 DE)", "Medio (media)", "Alto (+1 DE)"]
+    conditional = [{"effect": f"Efecto indirecto condicional · {nm}", "moderator": lv, **summ(cond0[k], dc[:, k])}
+                   for k, (nm, lv) in enumerate(zip(names, (-1, 0, 1)))]
+    paths = [{"coefficient": k, "beta": float(v)} for k, v in co.items()]
+    lectura = []
+    if index["significativo"]:
+        lectura.append(f"El efecto indirecto de {x} sobre {y} a través de {m} depende de {w}: el índice ({index['estimate']:.3f}) tiene un intervalo ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) que no incluye el cero.")
+    else:
+        lectura.append(f"No hay evidencia de que el efecto indirecto cambie con {w}: el intervalo del índice ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) incluye el cero.")
+    lectura.append("Los efectos condicionales muestran la fuerza de la mediación cuando el moderador es bajo, medio o alto; los que tienen intervalo sin cero son significativos.")
+    return {"index": [index], "conditional": conditional, "coefficients": paths, "stage": stage,
+            "n_boot_valid": len(di), "lectura": lectura,
+            "nota": "Dos etapas con puntuaciones de constructo estandarizadas; el término de interacción es el producto de las puntuaciones. Moderador en −1, 0 y +1 DE."}
+
+# ---------------------------------------------------------------- FIMIX-PLS
+
+def _fimix_em(Y, X, K, rng, iters=300, tol=1e-7):
+    """Finite mixture of regressions (one or several equations) on construct scores.
+    Y: list of target vectors, X: list of design matrices (with intercept)."""
+    n = len(Y[0])
+    R = rng.dirichlet(np.ones(K), size=n)
+    prev = -np.inf
+    for _ in range(iters):
+        pi = R.mean(axis=0).clip(1e-6)
+        pi = pi / pi.sum()
+        logp = np.zeros((n, K)); params = []
+        for k in range(K):
+            wk = R[:, k].clip(1e-10)
+            pk = []
+            for y, Xd in zip(Y, X):
+                W = Xd * wk[:, None]
+                b = np.linalg.solve(Xd.T @ W + 1e-8 * np.eye(Xd.shape[1]), W.T @ y)
+                res = y - Xd @ b
+                s2 = max(float((wk * res ** 2).sum() / wk.sum()), 1e-8)
+                logp[:, k] += -0.5 * (np.log(2 * np.pi * s2) + res ** 2 / s2)
+                pk.append((b, s2))
+            params.append(pk)
+        a = logp + np.log(pi)
+        mx = a.max(axis=1, keepdims=True)
+        ll_i = mx[:, 0] + np.log(np.exp(a - mx).sum(axis=1))
+        R = np.exp(a - ll_i[:, None])
+        ll = float(ll_i.sum())
+        if abs(ll - prev) < tol * (1 + abs(ll)):
+            break
+        prev = ll
+    return ll, R, pi, params
+
+
+def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None):
+    base = pls.fit_plspm(data, spec)
+    sc = {c: np.asarray(v, dtype=float) for c, v in base["scores"].items()}
+    endo = pls._endogenous_constructs(spec)
+    preds = {d: [s for s, t in spec.paths if t == d] for d in endo}
+    Y = [sc[d] for d in endo]
+    X = [np.column_stack([np.ones(len(data))] + [sc[p] for p in preds[d]]) for d in endo]
+    n = len(data); rng = np.random.default_rng(seed)
+    npar_eq = sum(len(preds[d]) + 2 for d in endo)
+    sols, rows = {}, []
+    for K in range(1, kmax + 1):
+        if progress: progress(f"FIMIX-PLS · {K} segmentos")
+        best = None
+        for _ in range(starts if K > 1 else 1):
+            try:
+                r = _fimix_em(Y, X, K, rng)
+            except np.linalg.LinAlgError:
+                continue
+            if best is None or r[0] > best[0]: best = r
+        ll, R, pi, params = best
+        npar = K * npar_eq + (K - 1)
+        en = 1 - (-(R * np.log(R.clip(1e-300))).sum()) / (n * np.log(K)) if K > 1 else 1.0
+        rows.append({"K": K, "logL": ll, "AIC": -2 * ll + 2 * npar, "AIC3": -2 * ll + 3 * npar,
+                     "AIC4": -2 * ll + 4 * npar, "BIC": -2 * ll + npar * math.log(n),
+                     "CAIC": -2 * ll + npar * (math.log(n) + 1), "HQ": -2 * ll + 2 * npar * math.log(math.log(n)),
+                     "EN": float(en) if K > 1 else float("nan"),
+                     "tamano_min_pct": float(100 * pi.min())})
+        sols[K] = (R, pi, params)
+    best_k = min(rows, key=lambda r: r["BIC"])["K"] if kselect is None else int(kselect)
+    best_k = min(max(best_k, 1), kmax)
+    R, pi, params = sols[best_k]
+    seg = R.argmax(axis=1)
+    seg_rows, paths = [], []
+    for k in range(best_k):
+        seg_rows.append({"segmento": k + 1, "n": int((seg == k).sum()), "proporcion_pct": float(100 * pi[k])})
+        for d, (b, s2) in zip(endo, params[k]):
+            for p, v in zip(preds[d], b[1:]):
+                paths.append({"segmento": k + 1, "from": p, "to": d, "beta": float(v)})
+    lectura = ["FIMIX-PLS busca grupos ocultos de personas con relaciones distintas entre los constructos. Es exploratorio: sirve para sugerir segmentos, no para confirmarlos."]
+    lectura.append(f"El número de segmentos con menor BIC es {min(rows, key=lambda r: r['BIC'])['K']}; con menor AIC3, {min(rows, key=lambda r: r['AIC3'])['K']}. Cuando los criterios discrepan, prefiera la solución con segmentos interpretables.")
+    if best_k > 1:
+        en = rows[best_k - 1]["EN"]
+        lectura.append("Entropía normalizada (EN) = %.2f: %s" % (en, "segmentos bien separados (≥ 0,50)." if en >= .5 else "segmentos poco separados (< 0,50); la solución es poco fiable."))
+        if min(s["proporcion_pct"] for s in seg_rows) < 5:
+            lectura.append("Hay un segmento con menos del 5 % de los casos: probablemente espurio.")
+    else:
+        lectura.append("Con un único segmento no se detecta heterogeneidad no observada.")
+    return {"criteria": rows, "selected_k": best_k, "segments": seg_rows, "paths": paths,
+            "assignment": [int(v) + 1 for v in seg], "lectura": lectura,
+            "nota": "Mezcla finita de regresiones sobre las puntuaciones de PLS-PM (con intercepto y varianza por segmento); se conserva el mejor de varios inicios aleatorios."}
+
+# ---------------------------------------------------------------- MICOM
+
+def _weights_raw(fit, spec):
+    out = {}
+    for c, cfg in spec.constructs.items():
+        inds = cfg["indicators"]
+        out[c] = np.array([fit["weights"][c][i] / fit["indicator_sds"][ind] for i, ind in enumerate(inds)])
+    return out
+
+
+def micom(data, spec, groups, perms, seed, progress=None):
+    groups = np.asarray(groups)
+    levels = sorted(set(groups.tolist()))
+    if len(levels) != 2:
+        raise ValueError("MICOM requiere exactamente dos grupos.")
+    rng = np.random.default_rng(seed)
+    ia, ib = groups == levels[0], groups == levels[1]
+    multi = [c for c, cfg in spec.constructs.items() if len(cfg["indicators"]) > 1]
+    names = list(spec.constructs)
+    def comp(mask_a, mask_b):
+        fa = pls.fit_plspm(data[mask_a].reset_index(drop=True), spec)
+        fb = pls.fit_plspm(data[mask_b].reset_index(drop=True), spec)
+        wa, wb = _weights_raw(fa, spec), _weights_raw(fb, spec)
+        out = {}
+        for c in multi:
+            X = data[spec.constructs[c]["indicators"]].astype(float).to_numpy()
+            out[c] = float(np.corrcoef(X @ wa[c], X @ wb[c])[0, 1])
+        return out
+    obs = comp(ia, ib)
+    perm_c = {c: [] for c in multi}
+    for p in range(perms):
+        if progress and p % max(1, perms // 10) == 0:
+            progress(f"MICOM · permutación {p}/{perms}")
+        sh = rng.permutation(groups)
+        try:
+            r = comp(sh == levels[0], sh == levels[1])
+            for c in multi: perm_c[c].append(r[c])
+        except Exception:
+            continue
+    pooled = pls.fit_plspm(data, spec)
+    wp = _weights_raw(pooled, spec)
+    scores = {c: data[spec.constructs[c]["indicators"]].astype(float).to_numpy() @ wp[c] for c in names}
+    def mv(mask):
+        return {c: (float(scores[c][mask].mean()), float(scores[c][mask].var(ddof=1))) for c in names}
+    ma, mb = mv(ia), mv(ib)
+    rows = []
+    mean_d = {c: ma[c][0] - mb[c][0] for c in names}
+    var_d = {c: math.log(ma[c][1] / mb[c][1]) for c in names}
+    pm = {c: [] for c in names}; pv = {c: [] for c in names}
+    for _ in range(perms):
+        sh = rng.permutation(groups)
+        a, b = sh == levels[0], sh == levels[1]
+        for c in names:
+            pm[c].append(scores[c][a].mean() - scores[c][b].mean())
+            pv[c].append(math.log(scores[c][a].var(ddof=1) / scores[c][b].var(ddof=1)))
+    for c in names:
+        r = {"construct": c}
+        if c in multi and perm_c[c]:
+            pcs = np.array(perm_c[c])
+            q = float(np.quantile(pcs, .05))
+            r.update({"c_corr": obs[c], "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
+                      "paso2": bool(obs[c] >= q)})
+        else:
+            r.update({"c_corr": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"), "paso2": True})
+        lo, hi = np.quantile(pm[c], [.025, .975]); vlo, vhi = np.quantile(pv[c], [.025, .975])
+        r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi),
+                  "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
+                  "dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi),
+                  "p_varianza": float((np.abs(pv[c]) >= abs(var_d[c])).mean()),
+                  "paso3_media": bool(lo <= mean_d[c] <= hi), "paso3_var": bool(vlo <= var_d[c] <= vhi)})
+        r["resultado"] = ("Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
+                          "Invariancia parcial" if r["paso2"] else "Sin invariancia composicional")
+        rows.append(r)
+    lectura = ["MICOM comprueba que el instrumento mide lo mismo en los dos grupos antes de comparar sus resultados."]
+    lectura.append("Paso 1 (configural): se cumple por diseño si ambos grupos usan los mismos indicadores, el mismo tratamiento de los datos y el mismo algoritmo.")
+    bad = [r["construct"] for r in rows if not r["paso2"]]
+    if bad:
+        lectura.append("Paso 2 no superado en: " + ", ".join(bad) + ". No compare trayectorias entre grupos con estos constructos.")
+    else:
+        lectura.append("Paso 2 superado en todos los constructos: se puede comparar trayectorias entre grupos (invariancia parcial).")
+    if all(r["resultado"] == "Invariancia total" for r in rows):
+        lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
+    return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
+            "permutations": perms, "lectura": lectura,
+            "nota": "Los pasos 2 y 3 se evalúan por permutación; el paso 3 usa las ponderaciones del modelo conjunto."}

@@ -1,9 +1,11 @@
 """Adapt the supplied, versioned fallback engines to the console's JSON interface."""
 import io
 import json
+import math
 import pandas as pd
 import plspm_fallback as pls
 import nca_fallback as nca
+import extras
 
 def records(df):
     return json.loads(df.to_json(orient="records", double_precision=12))
@@ -73,7 +75,40 @@ def necessity(payload, progress):
             "bottlenecks":{k:records(v) for k,v in result["bottlenecks"].items()},
             "plots":plots}
 
+def build(payload):
+    data=pd.read_csv(io.StringIO(payload["csv"]))
+    cfg=payload["contract"]
+    if any(c["type"]!="R" for c in cfg["constructs"]):
+        raise ValueError("Este módulo local no admite bloques formativos (Mode B).")
+    spec=pls.ModelSpec(
+        {c["id"]: {"type":"single_item" if len(c["items"])==1 else "reflective",
+                   "indicators":["I"+str(i) for i in c["items"]]} for c in cfg["constructs"]},
+        [tuple(p) for p in cfg["paths"]], {})
+    groups=data.pop("GROUP").tolist() if "GROUP" in data.columns else None
+    return data,spec,cfg,groups
+
+def extra(payload, progress):
+    data,spec,cfg,groups=build(payload)
+    a=payload["action"]; o=payload.get("options",{}); seed=cfg["seed"]
+    if a=="indirect": return extras.specific_indirect(data,spec,o["reps"],seed,progress)
+    if a=="ipma": return extras.ipma(data,spec,o["target"])
+    if a=="predict": return extras.plspredict_full(data,spec,o["folds"],o.get("repetitions",1),seed)
+    if a=="cvpat": return extras.cvpat(data,spec,o["folds"],seed)
+    if a=="modmed": return extras.moderated_mediation(data,spec,o["x"],o["m"],o["y"],o["w"],o["stage"],o["reps"],seed,progress)
+    if a=="fimix": return extras.fimix(data,spec,o["kmax"],o.get("starts",10),seed,o.get("k"),progress)
+    if a=="micom":
+        if groups is None: raise ValueError("Falta la variable de grupo.")
+        return extras.micom(data,spec,groups,o["perms"],seed,progress)
+    raise ValueError("Acción desconocida: "+a)
+
+def clean(x):
+    if isinstance(x,dict): return {k:clean(v) for k,v in x.items()}
+    if isinstance(x,list): return [clean(v) for v in x]
+    if isinstance(x,float) and not math.isfinite(x): return None
+    return x
+
 def dispatch(raw, progress=lambda _: None):
     payload=json.loads(raw)
-    result=estimate(payload, progress) if payload["action"]=="estimate" else necessity(payload, progress)
-    return json.dumps(result,allow_nan=False)
+    a=payload["action"]
+    result=estimate(payload, progress) if a=="estimate" else necessity(payload, progress) if a=="nca" else extra(payload, progress)
+    return json.dumps(clean(result),allow_nan=False)

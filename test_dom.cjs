@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,setRuntime(r){runtime=r;}};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -168,5 +168,31 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
   assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
   assert.match(groups.code,/C3 ~ C2/);
+  // Umbrales críticos y lectura sencilla
+  const html=w.api.output("Cargas externas",[{construct:"C1",indicator:"I0",loading:.82},{construct:"C1",indicator:"I1",loading:.55},{construct:"C1",indicator:"I2",loading:.31}],"x");
+  const box=doc.createElement("div");box.innerHTML=html;
+  assert.equal(box.querySelectorAll("td.fl-ok").length,1);
+  assert.equal(box.querySelectorAll("td.fl-warn").length,1);
+  assert.equal(box.querySelectorAll("td.fl-bad").length,1);
+  assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
+  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("p_value",.01,{},"Bootstrap").flag,"ok");
+  assert.equal(w.api.cellFlag("p_compositional",.2,{},"MICOM").flag,"ok");
+  assert.equal(w.api.cellFlag("ci2.5",-.1,{"ci2.5":-.1,"ci97.5":.3},"Efectos").flag,"bad");
+  assert.equal(w.api.cellFlag("ci2.5",.1,{"ci2.5":.1,"ci97.5":.3},"Efectos").flag,"ok");
+  // Panel de análisis adicionales
+  w.api.tab("advanced");w.api.renderExtraControls();
+  assert.equal(doc.querySelectorAll("#x-kind option").length,7);
+  doc.getElementById("x-kind").value="ipma";w.api.renderExtraControls();
+  assert.equal(doc.querySelectorAll("#x-target option").length,3);
+  doc.getElementById("x-kind").value="modmed";w.api.renderExtraControls();
+  assert.throws(()=>w.api.xRequest("modmed"),/cuatro constructos|trayectorias/);
+  doc.getElementById("x-kind").value="ipma";w.api.renderExtraControls();
+  w.api.renderExtra("ipma",{target:"C3",ipma:[{construct:"C1",importance:.5,importance_std:.5,performance:40,prioridad:"Prioridad de mejora"},
+    {construct:"C2",importance:.2,importance_std:.2,performance:70,prioridad:"Baja prioridad"}],mean_importance:.35,mean_performance:55,
+    performance_target:50,lectura:["Conviene priorizar: C1."],nota:"n"},{});
+  assert.equal(doc.querySelectorAll("#x-results circle").length,2);
+  assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
+  assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
