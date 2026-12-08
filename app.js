@@ -469,19 +469,24 @@ function moderationPlot(result,meta) {
   const keys=["−1 DE","Media","+1 DE"];
   const ys=result.lines.map(row=>row.y);
   const lo=Math.min(...ys), hi=Math.max(...ys), pad=Math.max((hi-lo)*.08,.015);
-  const graph=ncaFigure("Pendientes simples",label(meta.predictor)+" (DE)",label(meta.outcome)+" (DE)",
+  const graph=ncaFigure("Pendientes simples · "+label(meta.moderator),label(meta.predictor)+" (DE)",label(meta.outcome)+" (DE)",
     [-1,1],[lo-pad,hi+pad],(sx,sy)=>levels.map((level,i)=>{
       const points=result.lines.filter(row=>row.moderator===level).map(row=>sx(row.x)+","+sy(row.y)).join(" ");
       return '<polyline points="'+points+'" fill="none" stroke="'+colors[i]+'" stroke-width="2.6" stroke-dasharray="'+styles[i]+'"/>';
     }).join(""),"Predicciones del modelo con los demás predictores en su media.");
-  return '<div class="nca-figures">'+graph+'</div><p class="hint"><b>'+esc(label(meta.moderator))+'</b> · '+
-    keys.map((key,i)=>'<span style="color:'+colors[i]+'">'+key+'</span>').join(" · ")+'</p>';
+  const legend=keys.map((key,i)=>{
+    const x=66+i*128;
+    return '<path d="M'+x+' 280h25" stroke="'+colors[i]+'" stroke-width="2.6" stroke-dasharray="'+styles[i]+'"/>'+
+      '<text x="'+(x+32)+'" y="284">'+key+'</text>';
+  }).join("");
+  return '<div class="nca-figures">'+graph.replace('viewBox="0 0 472 269"','viewBox="0 0 472 299" font-family="Arial, sans-serif"')
+    .replace("</svg>",legend+"</svg>")+'</div>';
 }
 async function runAdvanced(kind, request) {
   setBusy(true);
   try {
     const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await fetch(new URL("assets/advanced.R?v=1",document.baseURI));
+    const response=await fetch(new URL("assets/advanced.R?v=2",document.baseURI));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const code=(await response.text())+"\n"+request.code;
     const r=await getR([packageName,"jsonlite"]);
@@ -496,7 +501,7 @@ async function runAdvanced(kind, request) {
         '<p>SEMinR '+esc(result.version)+' · '+result.n+' casos · '+result.usable+' de '+result.reps+' remuestras válidas.</p>'+
         moderationPlot(result,request.meta)+
         output("Pendientes simples",result.slopes,"Niveles del moderador en desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.")+
-        output("Coeficientes e intervalos del modelo",result.bootstrap,"Salida de bootstrap de SEMinR.");
+        output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".");
     } else {
       const summary=result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
       const note=result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
@@ -510,6 +515,15 @@ async function runAdvanced(kind, request) {
     }
     const actions=document.createElement("div");
     actions.className="row";
+    if(kind==="mod") {
+      const button=document.createElement("button");
+      button.className="btn";button.textContent="Descargar gráfico SVG";
+      button.onclick=()=>{
+        const chart=el.querySelector("figure svg");
+        download("mediaPLS-pendientes-simples.svg",new XMLSerializer().serializeToString(chart),"image/svg+xml");
+      };
+      actions.append(button);
+    }
     for(const [caption, filename, content] of [
       ["Descargar resultados",kind+"-resultados.json",JSON.stringify({model:contract(),configuration:request.meta,result},null,2)],
       ["Descargar script R",kind+"-mediaPLS.R",code+'\nprint(result)\n'],
