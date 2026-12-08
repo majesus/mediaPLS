@@ -17,6 +17,8 @@ stopifnot(moderation$beta>.3, moderation$ci[1]>0, nrow(moderation$lines)==9,
           all(diff(moderation$slopes$slope)>0),
           isTRUE(all.equal(diff(moderation$slopes$slope),rep(moderation$beta,2))))
 print(moderation$slopes)
+serial <- mediapls_fit_moderation(d,mm,sm,"X","W","Y",30,21,serial=TRUE)
+stopifnot(serial$usable>=27,serial$ci[1]>0,nrow(serial$bootstrap)==3)
 
 # Single-item composites ensure the measurement definition is identical.
 set.seed(42)
