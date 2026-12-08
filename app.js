@@ -396,11 +396,23 @@ function renderGroupLevels() {
 }
 function renderModerators() {
   const edge=state.paths[+$("mod-path").value]||[];
-  selectAdvanced("mod-w",state.constructs.filter(c=>!edge.includes(c.id)).map(c=>[c.id,c.name]));
+  selectAdvanced("mod-w",availableModerators(edge).map(c=>[c.id,c.name]));
+}
+function availableModerators([x,y]) {
+  if(!x||!y)return [];
+  const downstream=new Set([y]), pending=[y];
+  for(let i=0;i<pending.length;i++) {
+    for(const [from,to] of state.paths)if(from===pending[i]&&!downstream.has(to)) {
+      downstream.add(to);
+      pending.push(to);
+    }
+  }
+  return state.constructs.filter(c=>c.id!==x&&!downstream.has(c.id));
 }
 function renderAdvanced() {
   if(!$("advanced"))return;
-  selectAdvanced("mod-path",state.paths.map(([x,y],i)=>[String(i),label(x)+" → "+label(y)]));
+  selectAdvanced("mod-path",state.paths.flatMap(([x,y],i)=>
+    availableModerators([x,y]).length?[[String(i),label(x)+" → "+label(y)]]:[]));
   renderModerators();
   const indicators=new Set(state.constructs.flatMap(c=>c.items));
   const categories=state.headers.flatMap((name,i)=>{
@@ -422,13 +434,7 @@ function makeModeration(x,w,y,reps) {
      !cfg.paths.some(([a,b])=>a===x&&b===y))throw Error("Selecciona una trayectoria y un moderador distinto de sus extremos.");
   const edges=cfg.paths.map(edge=>[...edge]);
   if(!edges.some(([a,b])=>a===w&&b===y)) {
-    const reachable=new Set([y]);
-    while(true) {
-      const size=reachable.size;
-      edges.forEach(([a,b])=>{if(reachable.has(a))reachable.add(b);});
-      if(reachable.size===size)break;
-    }
-    if(reachable.has(w))throw Error("El efecto del moderador sobre el resultado introduciría un ciclo.");
+    if(!availableModerators([x,y]).some(c=>c.id===w))throw Error("El efecto del moderador sobre el resultado introduciría un ciclo.");
     edges.push([w,y]);
   }
   edges.push([x+"*"+w,y]);
@@ -544,6 +550,7 @@ for(const id of ["mod-w","mod-reps"])$(id).onchange=()=>$("mod-results").replace
 $("mga-var").onchange=()=>{renderGroupLevels();$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
 for(const id of ["mga-a","mga-b","mga-reps"])$(id).onchange=()=>{$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
 $("run-mod").onclick=guard(async()=>{
+  if(!$("mod-path").value)throw Error("El modelo necesita una trayectoria con al menos un moderador admisible.");
   const [x,y]=state.paths[+$("mod-path").value]||[];
   $("mod-results").replaceChildren();
   await runAdvanced("mod",makeModeration(x,$("mod-w").value,y,+$("mod-reps").value));
