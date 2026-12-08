@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -85,5 +85,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
   w.eval(fs.readFileSync(__dirname+"/assets/js/selectores.js","utf8"));
   assert.equal(doc.querySelectorAll("details.ssel").length,doc.querySelectorAll("select").length);
+  const mod=w.api.makeModeration("C1","C2","C3",200);
+  assert.match(mod.code,/interaction_term\(iv="C1", moderator="C2", method=two_stage\)/);
+  assert.match(mod.code,/paths\(from="C1\*C2", to="C3"\)/);
+  assert.throws(()=>w.api.makeModeration("C1","C3","C2",200),/ciclo/);
+  const points=[-1,0,1].flatMap(m=>[-1,0,1].map(x=>({moderator:m,x,y:x*(1+m)})));
+  doc.getElementById("mod-results").innerHTML=w.api.moderationPlot({lines:points}, mod.meta);
+  assert.equal(doc.querySelectorAll("#mod-results polyline").length,3);
+  w.api.state.headers.push("Grupo");
+  w.api.state.rows.forEach((row,i)=>row.push(i%2?"B":"A"));
+  const groups=w.api.makeGroups("9","A","B",199);
+  assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
+  assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
+  assert.match(groups.code,/C3 ~ C2/);
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
