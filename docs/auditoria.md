@@ -35,6 +35,34 @@ El repositorio es una aplicación web estática (`index.html`, `app.js`, WebR y 
 9. Las remuestras bootstrap alinean el signo de cada compuesto con el modelo base para evitar intervalos espurios por indeterminación de signo.
 10. El README mencionaba como pendientes IPMA, mediación con IC y predicción fuera de muestra: actualizado.
 
+## Conformidad con las skills `pls-sem-seminr` (v2.4.0) y `nca-multiagent-study` (v3.0)
+
+Se leyeron `SKILL.md`, los módulos `references/` aplicables y la política del motor de contingencia. Los motores `plspm_fallback.py` (1.2.0) y `nca_fallback.py` (1.0.0) del repositorio son **idénticos byte a byte** a los de la skill (SHA-256 coincidente con `ENGINE_SHA256.txt`).
+
+| Requisito de la skill | Estado en la app tras este PR |
+|---|---|
+| Etiquetar los resultados según el motor real; no atribuir resultados del fallback a SEMinR | Cumple; los análisis nuevos muestran un aviso: «no es una ejecución de SEMinR ni de cSEM» |
+| No generar un motor ad hoc; el fallback solo cubre PLS-PM Mode A, PLSpredict y mediación X→M→Y | **Tensión declarada**: `extras.py` añade IPMA, CVPAT, mediación moderada, FIMIX y MICOM sobre el motor original sin modificarlo. La skill ordena detenerse y preparar SEMinR para moderación e invariancia; la app lo mantiene en WebR (SEMinR/cSEM) y ofrece lo local como complemento exploratorio y verificable |
+| Umbrales como guías, no leyes; valor exacto visible | Cumple: se marca, no se bloquea; se muestra el valor completo |
+| HTMT puntual no equivale a fallo de validez discriminante; contrastar con el IC bootstrap (no debe incluir 1) | **Corregido**: el HTMT puntual elevado ahora es «revisar» (señal limítrofe), y el IC de HTMT que incluye 1 es «no cumple» |
+| No eliminar indicadores mecánicamente | **Corregido** el texto de ayuda de las cargas |
+| Mediación: estimación, SE bootstrap, IC, y efecto directo y total | **Corregido**: los efectos indirectos específicos incluyen ahora directo y total |
+| Tabla de hipótesis (β, SE, t, p, IC, evidencia «apoyada/insuficiente») | **Añadido** t y «evidencia» en el bootstrap local (sin signo esperado no se declara «apoyada») |
+| PLSpredict: folds, repeticiones, semilla, esquema DA, predicciones por observación, benchmark LM y media con datos de entrenamiento | Cumple; se muestran configuración y se incluyen las predicciones por observación en la descarga |
+| Registro de resultados trazable (`result_id, analysis, object, metric, value_raw, value_reported, source_file`) | **Añadido**: botón «Descargar registro CSV» (estimación, NCA y análisis adicionales) |
+| NCA: d ≥ 0,10 **y** p < 0,05; etiquetas Dul (2016) | **Corregido**: veredicto cuantitativo explícito; el criterio teórico queda como paso aparte |
+| NCA: tabla de cuellos de botella solo para condiciones no rechazadas (ítem 33 SCoRe) | **Corregido**: se omiten para las rechazadas |
+| NCA: robustez (6 comprobaciones, ítem 36) | **Parcial**: sensibilidad a umbrales d y p. Faltan ceiling alternativo automático, alcance alternativo, valores atípicos y objetivo de cuello de botella alternativo |
+| NCA: preferir `ncapackage` frente a `nca_fallback.py` cuando no hay R | No aplicable en navegador (Pyodide); la app usa el paquete R `NCA` en WebR y, en su defecto, el motor local CE-FDH, que declara no ser el paquete R |
+| NCA: power pre-estudio, auditoría de transformaciones, inspección visual y de atípicos con ID, plan a priori inmutable | **No implementado** |
+| Contrato de análisis (`analysis_contract.yml`), entrevista, Method/Results, SCoRe, panel multiagente | **Fuera del alcance de una aplicación interactiva**; la app exporta ficha técnica y modelo en JSON pero no sustituye estos flujos |
+
+### ¿Supera la app a las skills?
+
+**Sí, en estos aspectos:** funciona sin instalar R ni Python; cubre IPMA, CVPAT, FIMIX-PLS, mediación moderada con IC y MICOM local, que el fallback de la skill excluye; marca visualmente cada tabla frente a umbrales y añade lectura sencilla para no técnicos; las skills no producen una interfaz.
+
+**No, en estos otros:** las skills exigen contrato previo, auditoría anti-alucinación, manuscrito trazable, SCoRe de 42 ítems, robustez NCA completa, power analysis y verificación con R nativo; la app no los reemplaza y no debe presentarse como validada para publicación. En NCA local solo hay CE-FDH. Afirmar «supera» sin esta distinción no sería correcto.
+
 ## Pruebas
 
 - `test_extras.py` (nuevo, Python, sin R): función t frente a valor de referencia de SciPy, bootstrap de indirectos, IPMA, PLSpredict, CVPAT, mediación moderada en ambas etapas, FIMIX y MICOM (caso de invariancia y caso con constructo no invariante forzado).

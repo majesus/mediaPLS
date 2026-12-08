@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,renderNca,setRuntime(r){runtime=r;}};");
 (async()=>{
   await w.document.getElementById("demo").onclick();
   assert.equal(w.api.state.rows.length,240);
@@ -175,7 +175,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(box.querySelectorAll("td.fl-warn").length,1);
   assert.equal(box.querySelectorAll("td.fl-bad").length,1);
   assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
-  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"warn");
   assert.equal(w.api.cellFlag("p_value",.01,{},"Bootstrap").flag,"ok");
   assert.equal(w.api.cellFlag("p_compositional",.2,{},"MICOM").flag,"ok");
   assert.equal(w.api.cellFlag("ci2.5",-.1,{"ci2.5":-.1,"ci97.5":.3},"Efectos").flag,"bad");
@@ -194,5 +194,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={state,makeR,ma
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  // NCA: veredicto y cuellos de botella solo para condiciones respaldadas
+  w.api.state.nca=null;
+  w.api.renderNca({conditions:[],engine:"NCA",version:"1",ceiling:"ce_fdh",permutations:1000,outcome:"C3",
+    effects:[{condition:"C1",d:.25,p_value:.01,effect_size_label:"medium"},{condition:"C2",d:.05,p_value:.4,effect_size_label:"small"}],
+    bottlenecks:{C1:[{y:50,x:20}],C2:[{y:50,x:10}]},plots:{},diagnostics:[]});
+  const ncaHtml=doc.getElementById("nca-results").textContent;
+  assert.match(ncaHtml,/Veredicto cuantitativo de necesidad/);
+  assert.match(ncaHtml,/Respaldada/);
+  assert.equal([...doc.querySelectorAll("#nca-results summary")].filter(e=>/Cuellos de botella/.test(e.textContent)).length,1);
+  assert.match(ncaHtml,/pequeño/);
+  assert.match(w.api.registryCsv({pls:{r2:[{construct:"C3",R2:.5}]}}),/"R00001","pls","r2 · [^"]*","R2","0.5","0,500"/);
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

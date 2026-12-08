@@ -31,7 +31,7 @@ def call(action, data=df, **options):
 
 r = call("indirect", reps=200)
 main = next(e for e in r["effects"] if e["path"] == "C1 → C2 → C3")
-assert main["significativo"] and main["ci2.5"] < main["beta"] < main["ci97.5"] and main["p_value"] < .001
+assert abs(main["total_effect"]-(main["direct"]+main["beta"]))<1e-9 and main["significativo"] and main["ci2.5"] < main["beta"] < main["ci97.5"] and main["p_value"] < .001
 assert math.isclose(main["t"], main["beta"] / main["boot_se"], rel_tol=1e-9)
 
 r = call("ipma", target="C3")
@@ -39,6 +39,7 @@ assert {e["construct"] for e in r["ipma"]} == {"C1", "C2", "C4"}
 assert all(0 <= e["performance"] <= 100 for e in r["ipma"])
 
 r = call("predict", folds=5)
+assert r["esquema"] == "DA" and len(r["predictions"]) == n
 assert len(r["metrics"]) == 6 and all(m["PLS_MAPE"] > 0 for m in r["metrics"]) and len(r["insample"]) == 6
 
 r = call("cvpat", folds=5)

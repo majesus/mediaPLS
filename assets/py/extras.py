@@ -128,7 +128,10 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
                 se = float(draws.std(ddof=1))
                 tval = est / se if se > 0 else float("inf")
                 lo, hi = (float(v) for v in np.quantile(draws, [.025, .975]))
-                row = {"from": x, "to": y, "path": label, "beta": float(est), "boot_se": se,
+                direct = base["path_coefficients"].get(f"{x}->{y}", 0.0)
+                tot_ind = sum(_path_value(base["path_coefficients"], t) for t in trails)
+                row = {"from": x, "to": y, "path": label, "beta": float(est), "direct": float(direct),
+                       "total_effect": float(direct + tot_ind), "boot_se": se,
                        "t": float(tval), "p_value": p_two_sided(tval, len(fits) - 1),
                        "ci2.5": lo, "ci97.5": hi, "significativo": _sig(lo, hi)}
                 (totals if trail is None else rows).append(row)
@@ -230,8 +233,10 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
     lectura = ["Q²predict mayor que 0 indica que el modelo predice mejor que usar simplemente la media. Un RMSE de PLS menor que el del modelo lineal indica buena capacidad predictiva fuera de muestra."]
     for c in cons:
         lectura.append(f"{c['construct']}: PLS supera al modelo lineal en {c['PLS_mejor_que_LM']} de {c['indicadores']} indicadores → {c['valoracion']}.")
+    lectura.append(f"Configuración: {folds} pliegues, {repetitions} repetición(es), semilla {seed}, esquema de antecedentes directos (DA); la media y el modelo lineal se calculan solo con los datos de entrenamiento.")
     return {"metrics": rows, "insample": ins, "constructs": cons, "folds": folds,
-            "repetitions": repetitions, "lectura": lectura}
+            "repetitions": repetitions, "seed": seed, "esquema": "DA",
+            "predictions": pred.round(6).to_dict(orient="records"), "lectura": lectura}
 
 
 def _ia_predictions(train, test, spec, construct):

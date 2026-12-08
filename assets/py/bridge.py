@@ -44,7 +44,11 @@ def estimate(payload, progress):
     }
     if cfg["bootstrap"]:
         progress(f"Bootstrap · {cfg['bootstrap']} remuestras")
-        result["boot_paths"]=records(pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"]))
+        boot=pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"])
+        boot["t"]=boot["beta"]/boot["boot_se"]
+        boot["evidencia"]=["Efecto distinto de cero" if (lo>0 or hi<0) else "Evidencia insuficiente"
+                           for lo,hi in zip(boot["ci2.5"],boot["ci97.5"])]
+        result["boot_paths"]=records(boot)
     progress("Preparando las tablas")
     return result
 
