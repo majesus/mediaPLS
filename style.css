@@ -42,9 +42,14 @@
 .graphwrap{overflow:auto;min-width:0;max-width:100%;background:var(--white)}
 .graphwrap svg.graph{display:block;width:auto;height:auto;max-width:none;min-width:100%;font-family:'Inter',Arial,sans-serif}
 #graph-legend .datawrap,#graph-zoom-legend .datawrap{max-height:220px}
-#results details,#nca-results details{padding:10px 0;border-top:1px solid var(--border)}
-#results details summary,#nca-results details summary{cursor:pointer;font:800 10px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase}
-#results pre,#nca-results pre{white-space:pre-wrap;overflow-wrap:anywhere;font:11.5px/1.5 monospace;background:var(--white);padding:9px}
+.result-section{padding:10px 0;border-top:1px solid var(--border);min-width:0}
+.result-section summary{cursor:pointer;font:800 10px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase}
+.result-section .hint{margin:.45rem 0 .65rem}
+.result-table{overscroll-behavior-x:contain;max-height:24rem}
+.result-table:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.result-table td,.result-table th{padding:5px 8px;white-space:nowrap}
+.result-table .result-number{text-align:right;font-variant-numeric:tabular-nums}
+.result-table tbody tr:hover td{background:var(--cream)}
 @media(max-width:560px){.pls-cases{grid-template-columns:1fr}.pls-dialog{width:calc(100% - 20px);max-height:94dvh}.dialog-head,.dialog-foot{padding:12px}.dialog-head h2{font-size:28px}.dialog-body{padding:12px}.construct-list{grid-template-columns:repeat(2,minmax(0,1fr))}.pls-controls .ctl{min-width:90px}.pls-controls .btn{width:100%}.graphwrap svg.graph{min-width:0}.tabs10 button:nth-child(2n){border-right:0}}
 /* Shared, compact matrix grammar for measurement and structural specification. */
 .matrix-key{display:flex;flex-wrap:wrap;gap:14px;font:700 10px 'Inter',sans-serif;letter-spacing:.04em}
