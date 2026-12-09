@@ -144,7 +144,7 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
     for r in rows + totals:
         nm = r["path"]
         if r["significativo"]:
-            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero, de modo que existe mediación.")
+            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero: hay evidencia de un efecto indirecto; el tipo de mediación depende además del efecto directo.")
         else:
             lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) no se distingue de cero; el intervalo ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) incluye el cero.")
     return {"effects": rows + totals, "n_boot_valid": len(fits), "lectura": lectura[:12]}
@@ -301,7 +301,9 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         its = spec.constructs[c]["indicators"]
         sub = [r for r in rows if r["indicator"] in its]
         k = sum(r["PLS_RMSE"] < r["LM_RMSE"] for r in sub)
+        # Shmueli et al. (2019) solo definen «mayoría» y «minoría»: con exactamente la mitad se declara el empate.
         verdict = ("Poder predictivo alto" if k == len(sub) else "Poder predictivo medio" if k > len(sub) / 2
+                   else "Poder predictivo entre bajo y medio (empate)" if k * 2 == len(sub)
                    else "Poder predictivo bajo" if k > 0 else "Sin poder predictivo frente al modelo lineal")
         q2neg = any(r["Q2_predict"] <= 0 for r in sub)
         if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if all(r["Q2_predict"] <= 0 for r in sub) else verdict + " · Q² ≤ 0 en algún indicador"

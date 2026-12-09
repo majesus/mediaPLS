@@ -411,16 +411,18 @@ const RULES=[
    plain:"Un AVE de 0,50 o más significa que el constructo explica más de la mitad de la varianza de sus indicadores."},
   {id:"vif",match:k=>/^VIF$/i.test(k),crit:"VIF < 3",fn:v=>v<3?"ok":v<5?"warn":"bad",
    plain:"Un VIF alto indica que los predictores se solapan demasiado (colinealidad); por encima de 5 las estimaciones son inestables."},
-  {id:"r2",match:k=>k==="R2",crit:"R² ≥ 0,50 (0,25 débil)",fn:v=>v>=.5?"ok":v>=.25?"warn":"bad",
-   plain:"R² es la parte de la variación del constructo que explica el modelo: 0,25 débil, 0,50 moderado, 0,75 sustancial."},
-  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"f² ≥ 0,02",fn:v=>v>=.15?"ok":v>=.02?"warn":"bad",
-   plain:"f² mide cuánto aporta cada predictor al R²: 0,02 pequeño, 0,15 mediano, 0,35 grande."},
+  {id:"r2",match:k=>k==="R2",crit:"magnitud: débil ≥ 0,25, moderado ≥ 0,50, sustancial ≥ 0,75",fn:()=>null,mag:v=>v>=.75?"sustancial":v>=.5?"moderado":v>=.25?"débil":"inferior a 0,25",
+   plain:"R² es la parte de la variación del constructo que explica el modelo. Las referencias 0,25, 0,50 y 0,75 son convenciones que dependen del campo, no criterios de aceptación: se informan como magnitud, sin marca de cumple o no cumple."},
+  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"magnitud: pequeño ≥ 0,02, mediano ≥ 0,15, grande ≥ 0,35",fn:()=>null,mag:v=>v>=.35?"grande":v>=.15?"mediano":v>=.02?"pequeño":"inferior a 0,02",
+   plain:"f² mide cuánto aporta cada predictor al R². Las referencias 0,02, 0,15 y 0,35 son convenciones generales de efecto pequeño, mediano y grande, no criterios de aceptación: se informan como magnitud, sin marca."},
   {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85",fn:v=>v<.85?"ok":"warn",
    plain:"HTMT compara constructos entre sí. Un valor puntual de 0,85 o más (0,90 como máximo) es una señal limítrofe, no un fallo: confirme con el intervalo bootstrap, que no debe incluir el 1."},
   {id:"t",match:k=>/^t$|^t[ _]stat|^t statistic/i.test(k),crit:"|t| ≥ 1,96",fn:v=>Math.abs(v)>=1.96?"ok":"bad",
    plain:"Un valor t de 1,96 o más equivale a significación al 5 %."},
-  {id:"pmicom",match:(k,t)=>/MICOM/.test(t)&&/^p_(compositional|composicional|media|varianza|mean|variance)$/.test(k),crit:"p > 0,05",fn:v=>v>.05?"ok":"bad",
-   plain:"En MICOM interesa que no haya diferencias significativas: p mayor que 0,05 indica que el contraste no detectó una diferencia."},
+  {id:"pmicom",match:(k,t)=>/MICOM/.test(t)&&/^p_(compositional|composicional)$/.test(k),crit:"p > 0,05",fn:v=>v>.05?"ok":"bad",
+   plain:"En el paso 2 de MICOM interesa que no haya diferencias significativas: p mayor que 0,05 indica que no se detectó falta de invariancia composicional; sin ella no deben compararse las trayectorias."},
+  {id:"pmicom3",match:(k,t)=>/MICOM/.test(t)&&/^p_(media|varianza|mean|variance)$/.test(k),crit:"p > 0,05 (paso 3)",fn:v=>v>.05?"ok":"warn",
+   plain:"En el paso 3 de MICOM, un p de 0,05 o menos en medias o varianzas indica que no hay invariancia completa; con la invariancia parcial (pasos 1 y 2) todavía pueden compararse las trayectorias, pero los datos no deben agruparse sin más."},
   {id:"p",match:(k,t)=>isP(k)&&!/^p_(compositional|composicional|media|varianza|mean|variance)$/.test(k)&&!/^Comparación de trayectorias/.test(t),crit:"p < 0,05",fn:v=>v<.05?"ok":v<.1?"warn":"bad",
    plain:"Un valor p inferior a 0,05 indica que el efecto es poco compatible con el azar; no mide su importancia práctica."},
   {id:"q2",match:k=>k==="Q2_predict",crit:"Q² > 0",fn:v=>v>0?"ok":"bad",
@@ -434,7 +436,8 @@ const RULES=[
   {id:"power",match:k=>k==="potencia",crit:"potencia ≥ 0,80",fn:v=>v>=.8?"ok":v>=.6?"warn":"bad",
    plain:"La potencia es la probabilidad de detectar la condición necesaria si existe: 0,80 o más es el estándar; por debajo, un resultado no significativo no permite descartarla."},
   {id:"coh",match:k=>k==="coherente_con_base"||k==="adecuada",crit:"Sí",fn:v=>v===true?"ok":v===false?"bad":null,plain:""},
-  {id:"bool",match:k=>k==="significativo"||/^paso[23]/.test(k),crit:"Sí",fn:v=>v===true?"ok":v===false?"bad":null,plain:""}
+  {id:"bool",match:k=>k==="significativo"||/^paso2/.test(k),crit:"Sí",fn:v=>v===true?"ok":v===false?"bad":null,plain:""},
+  {id:"bool3",match:k=>/^paso3/.test(k),crit:"Sí",fn:v=>v===true?"ok":v===false?"warn":null,plain:""}
 ];
 function textFlag(key,value){
   if(typeof value!=="string")return null;
@@ -463,6 +466,12 @@ function cellFlag(key,value,row,title){
   if(/HTMT/.test(title)&&/^(97\.5\s*%|ci97\.5|upper)/i.test(key)&&num(value))
     return {flag:value<1?"ok":"bad",rule:{id:"htmtci",crit:"IC de HTMT sin el 1",plain:"Si el intervalo bootstrap del HTMT incluye el 1, no hay evidencia de que los constructos sean distintos."}};
   if(!num(value)&&typeof value!=="boolean")return null;
+  if(/^Cargas externas/.test(title)&&value!==0&&typeof row.Termino==="string"){
+    /* SEMinR devuelve las cargas como matriz indicador × constructo con ceros fuera del bloque: solo se valora la carga del indicador sobre su propio constructo reflectivo. */
+    const c=state.constructs.find(x=>x.id===key&&x.type==="R"&&!isHoc(x)&&x.items.includes(+row.Termino.slice(1)));
+    if(!c)return null;
+    const rl=RULES.find(r=>r.id==="loading");return {flag:rl.fn(value),rule:rl};
+  }
   const rule=RULES.find(r=>r.match(key,title));
   if(!rule)return null;
   if(rule.id==='f2'&&key!=='f2'&&value===0)return null;
@@ -470,18 +479,21 @@ function cellFlag(key,value,row,title){
   return flag?{flag,rule}:null;
 }
 function flagSummary(title,rows,columns){
-  const stats=new Map();
+  const stats=new Map(),mags=new Map();
   for(const row of rows)for(const key of columns){
+    const mr=RULES.find(q=>q.mag&&q.match(key,title)),mv=row[key];
+    if(mr&&num(mv)&&!(mr.id==="f2"&&key!=="f2"&&mv===0)){const m=mags.get(mr.id)||{rule:mr,c:new Map()};const lab=mr.mag(mv);m.c.set(lab,(m.c.get(lab)||0)+1);mags.set(mr.id,m);continue;}
     const r=cellFlag(key,row[key],row,title);
-    if(!r||!r.rule||r.rule.id==="bool")continue;
+    if(!r||!r.rule||r.rule.id==="bool"||r.rule.id==="bool3")continue;
     const s=stats.get(r.rule.id)||{rule:r.rule,ok:0,warn:0,bad:0};
     s[r.flag]++;stats.set(r.rule.id,s);
   }
-  return [...stats.values()].map(s=>{
+  const magItems=[...mags.values()].map(m=>({text:(m.rule.id==="r2"?"R²: ":"f²: ")+[...m.c].map(([l,n])=>n+" "+l).join(", ")+".",plain:m.rule.plain,worst:"ok"}));
+  return [...magItems,...[...stats.values()].map(s=>{
     const n=s.ok+s.warn+s.bad,tail=s.bad+s.warn?
       " "+(s.bad?s.bad+" no cumple"+(s.bad>1?"n":"")+(s.warn?" y ":""):"")+(s.warn?s.warn+" requiere"+(s.warn>1?"n":"")+" revisión":"")+".":" Todo en orden.";
     return {text:s.ok+" de "+n+" valores cumplen el criterio ("+s.rule.crit+")."+tail,plain:s.rule.plain,worst:s.bad?"bad":s.warn?"warn":"ok"};
-  });
+  })];
 }
 function readingBlock(summary,extra=[]){
   const items=[...summary.map(s=>'<li class="rd-'+s.worst+'">'+esc(s.text)+(s.plain?' <small>'+esc(s.plain)+'</small>':'')+'</li>'),
@@ -673,7 +685,7 @@ function renderResults(r, prep) {
     output("Bootstrap de efectos totales",r.boot_total,"Intervalos para efectos totales.")+
     output("Bootstrap de efectos indirectos totales",r.boot_indirect,"Intervalos para efectos indirectos totales.")+
     output("Remuestras",r.boot_metadata,bootstrapNote(r.boot_metadata),{open:r.boot_metadata?.nboot<r.boot_metadata?.nboot_minimum})+
-    (r.information_criteria||[]).map(block=>output("Criterios de información"+(block.section?" · "+pretty(block.section):""),
+    (r.information_criteria||[]).map(block=>output("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),
       block.rows,"Criterios calculados por SEMinR.")).join("")+
     output("Descriptivos de indicadores",r.item_descriptives,"Estadísticos sobre los casos analizados.")+
     output("Descriptivos de constructos",r.construct_descriptives,"Estadísticos de las puntuaciones de los constructos.")+
@@ -1173,7 +1185,7 @@ async function runAdvanced(kind, request) {
       el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
         groupsReading(result,request.meta,mga)+
         '<p class="hint">SEMinR '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
-        request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+
+        request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+smallGroupNote(result)+
         '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
         output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
         output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true})+'</div></div>';
@@ -1264,6 +1276,7 @@ function xSel(id,caption,html,cls=""){return '<div class="ctl"><label class="sel
 function xOpts(values){return values.map(([v,t,sel])=>'<option value="'+v+'"'+(sel?" selected":"")+'>'+t+'</option>').join("");}
 const SCALE_SEL=xSel("x-scale","Escala declarada de los indicadores",xOpts([["","No declarada (mínimo y máximo observados)",1],["1,5","1 a 5"],["1,7","1 a 7"],["1,10","1 a 10"],["0,100","0 a 100"]]));
 function xScale(){const v=$("x-scale")?.value;return v?v.split(",").map(Number):null;}
+function smallGroupNote(r){const m=Math.min(r.n_a,r.n_b);return m<30?'<p class="hint"><b>Aviso:</b> el grupo más pequeño tiene '+m+' casos (menos de 30). El contraste se calcula, pero la permutación y la estimación por grupo son poco estables con tan pocos casos; interprete los resultados con cautela.</p>':"";}
 function renderExtraControls() {
   if(!$("x-kind"))return;
   const kind=$("x-kind").value;if(!kind)return;
@@ -1417,13 +1430,13 @@ function renderExtra(kind,result,request) {
     const total=result.micom.every(r=>r.resultado==="Invariancia total"),part=result.micom.every(r=>r.paso2);
     head=resultCard("MICOM",total?"Invariancia total":part?"Invariancia parcial":"No establecida",
       "A: "+request.meta.groupA+" (n = "+result.n_a+") · B: "+request.meta.groupB+" (n = "+result.n_b+")");
-    body=figBlock(figureHtml("micom","MICOM · paso 2",svgMicom(result),"Correlación composicional observada frente al percentil 5 de la permutación."))+output("MICOM · pasos 2 y 3",result.micom.map(r=>({...r,construct:label(r.construct)})),"Paso 2: correlación composicional frente al percentil 5 de la permutación. Paso 3: diferencias de media y log-varianza frente al IC 95 % de la permutación.",{open:true});
+    body=smallGroupNote(result)+figBlock(figureHtml("micom","MICOM · paso 2",svgMicom(result),"Correlación composicional observada frente al percentil 5 de la permutación."))+output("MICOM · pasos 2 y 3",result.micom.map(r=>({...r,construct:label(r.construct)})),"Paso 2: correlación composicional frente al percentil 5 de la permutación. Paso 3: diferencias de media y log-varianza frente al IC 95 % de la permutación.",{open:true});
   }
   const engine='<p class="hint">Motor local de mediaPLS (Python): no es una ejecución de SEMinR ni de cSEM. Verifique con R antes de publicar.</p>';
   $("x-results").innerHTML='<div class="result-headlines">'+head+'</div>'+reading+note+engine+body.replace(/(<details class="result-section")/,FLAG_LEGEND+"$1")+
     '<div class="dl-row" role="group" aria-label="Descargas"><span class="dl-label">Descargas</span><button type="button" class="btn sm" id="x-download">Resultados JSON</button><button type="button" class="btn sm" id="x-registry">Registro CSV</button></div>';
   const file="mediaPLS-"+kind+".json";
-  $("x-download").onclick=()=>download(file,JSON.stringify({model:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
+  $("x-download").onclick=()=>download(file,JSON.stringify({model:result.plsc_ignored?{...contract(),estimator:"pls",estimator_label:"PLS composites Mode A (local engine; PLSc selected in the estimation step was not applied)"}:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
   $("x-registry").onclick=()=>download("result_registry_"+kind+".csv",registryCsv({[kind]:result},file),"text/csv");
 }
 /* Comprobaciones 1 (ceiling alternativo) y 5 (sin atípicos) del ítem 36 de SCoRe: requieren el paquete NCA de R.
@@ -1466,6 +1479,11 @@ async function runExtra() {
   try {
     const payload=request.prep?{action:kind,csv:request.prep.data,contract:contract(),options:request.options}:{action:kind,options:request.options};
     const result=await pythonCall(payload,job);
+    if(cfgPlsc()&&kind!=="power"){
+      /* El motor local solo estima compuestos (Modo A): se declara en el resultado, en el contrato exportado y en el informe. */
+      result.plsc_ignored=true;
+      result.nota=(result.nota?result.nota+" ":"")+"Aviso: la estimación principal usa PLSc, pero este análisis se calculó con compuestos PLS (Modo A) del motor local; sus cargas y trayectorias no están corregidas por la fiabilidad y pueden diferir de las de la estimación principal.";
+    }
     if(kind==="ncarob")await completeRobustnessWithR(result,request,job);
     if(kind==="predict")for(const row of result.predictions)row.source_row=request.prep.sourceRows[row.row_index];
     renderExtra(kind,result,request);
@@ -1725,6 +1743,7 @@ const REFS={
 const XREFS={ipma:["ipma"],bipma:["bipma","nca"],predict:["predict"],cvpat:["cvpat"],indirect:["hair2022"],modmed:["hayes","twostage"],fimix:["fimix"],micom:["micom"],ncarob:["nca"],power:["nca"]};
 function xMethod(kind,res,o,meta){
   const L=id=>label(id);
+  const plscNote=res&&res.plsc_ignored?" Con PLSc seleccionado en la estimación, este análisis se calculó con compuestos PLS (Modo A) del motor local, sin la corrección de PLSc.":"";
   const scale=o.scale_min==null?"mínimo y máximo observados de cada indicador":"rango teórico declarado de "+o.scale_min+" a "+o.scale_max;
   return {
     ipma:"Mapa de importancia y desempeño (IPMA; Ringle y Sarstedt, 2016) para "+L(o.target)+": importancia = efecto total no estandarizado sobre el constructo objetivo; desempeño = media de las puntuaciones reescaladas a 0–100 con el "+scale+".",
@@ -1737,7 +1756,7 @@ function xMethod(kind,res,o,meta){
     micom:"MICOM (Henseler et al., 2016) entre los grupos "+(meta?.groupA||"A")+" (n = "+res.n_a+") y "+(meta?.groupB||"B")+" (n = "+res.n_b+"): paso 1 (configural) confirmado por la persona usuaria, paso 2 (composicional) y paso 3 (medias y varianzas) por permutación con "+o.perms+" permutaciones.",
     ncarob:"Robustez de NCA (ítem 36 de SCoRe) para el resultado "+L(o.outcome)+": umbral de d alternativo (0,20), umbral de p alternativo (0,01), niveles del resultado al 50, 80 y 90 %"+(o.scale_min!==null&&o.scale_min!==undefined?", alcance teórico "+o.scale_min+"–"+o.scale_max:"")+(res.r_executed?", ceiling alternativo (CR-FDH) y exclusión de atípicos con NCA "+res.r_version+" en R":"")+"; "+o.perms+" permutaciones.",
     power:"Potencia de NCA por simulación (inspirada en NCA::nca_power; esquina 1, X e Y uniformes, línea de techo con pendiente "+o.slope+"): "+o.rep+" réplicas y "+o.test_rep+" permutaciones por prueba, semilla "+o.seed+". No usa los datos de la persona usuaria."
-  }[kind];
+  }[kind]+plscNote;
 }
 function extraTables(kind,res){
   const lab=rows=>rows.map(r=>({...r,construct:r.construct!==undefined?label(r.construct):undefined})).map(r=>{if(r.construct===undefined)delete r.construct;return r;});
@@ -1787,7 +1806,7 @@ function buildReport(opts={}){
   for(const d of diagReport())T(d.t,d.rows,d.note);
   out.push("### 1.3 Estimación y remuestreo","",
     "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+")"+(cfg.estimator==="plsc"?", con PLS consistente (PLSc; Dijkstra y Henseler, 2015): los constructos reflectivos se trataron como factores comunes y sus cargas y trayectorias se corrigieron por la fiabilidad (ρA)"+(formative?"; los formativos se estimaron como compuestos en Modo B":"")+". ":", con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+" (PLS-SEM clásico, sin corrección PLSc). ")+
-    (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
+    (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos percentil bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
     (local?" **Esta estimación procede del motor local de mediaPLS (Python), no de SEMinR ni de cSEM; verifíquela con R nativo antes de publicar.** Una validación con un conjunto sintético se documenta en docs/validacion-r-nativo.md y no equivale a validez general.":""),"",
     "### 1.4 Criterios de evaluación","",
     "Cargas ≥ 0,708; fiabilidad compuesta entre 0,70 y 0,95; AVE ≥ 0,50; HTMT < 0,85 (puntual, a confirmar con su intervalo bootstrap, que no debe incluir el 1; Henseler et al., 2015); criterio de Fornell y Larcker (1981); VIF < 3; R² de 0,25, 0,50 y 0,75 como referencia débil, moderada y sustancial; f² de 0,02, 0,15 y 0,35; significación con intervalos que no contienen el cero o p < 0,05 (Hair et al., 2022). Son umbrales de referencia, no pruebas.","");
@@ -1822,7 +1841,7 @@ function buildReport(opts={}){
   {const lin=linearityReport(r);if(lin){T("Linealidad de las trayectorias (RESET y término cuadrático)",lin.rows,"Puntuaciones del modelo estimado y mínimos cuadrados; RESET de Ramsey (1969) con potencias 2 y 3; p < 0,05 es un criterio orientativo sin corrección por múltiples pruebas. NCA no asume linealidad.");
     for(const d of lin.data)d.from.forEach((f,j)=>{const svg=linearitySvg(d,j);if(svg)F("Dispersograma "+label(f)+" → "+label(d.to),svg);});}}
   T("Remuestras bootstrap",r.boot_metadata,bootstrapNote(r.boot_metadata));
-  for(const block of r.information_criteria||[])T("Criterios de información"+(block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
+  for(const block of r.information_criteria||[])T("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
   if(hasAdvanced){
     out.push("## 4. Análisis adicionales","");
     for(const [k,x] of xs){

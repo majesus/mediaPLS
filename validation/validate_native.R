@@ -30,6 +30,21 @@ chk("E3", "R2 vs SEMinR", pr2$R2, fit$rSquared["Rsq", pr2$construct], 1e-4)
 pl <- P$estimate$loadings
 chk("E4", "cargas externas vs SEMinR", pl$loading, mapply(function(c, i) fit$outer_loadings[i, c], pl$construct, pl$indicator), 1e-4)
 
+## 1b. Fiabilidad, validez discriminante, f² y VIF (comparación con summary() de SEMinR)
+sx <- summary(fit)
+rl <- P$estimate$reliability
+chk("E5", "AVE y fiabilidad compuesta ρC vs SEMinR", c(rl$AVE, rl$rhoC), c(sx$reliability[rl$construct, "AVE"], sx$reliability[rl$construct, "rhoC"]), 1e-6)
+chk("E6", "ρA (Dijkstra y Henseler, 2015) vs SEMinR", rl$rhoA, sx$reliability[rl$construct, "rhoA"], 1e-6)
+alpha_raw <- sapply(rl$construct, function(cn) { X <- as.matrix(d[, fit$mmMatrix[fit$mmMatrix[, "construct"] == cn, "measurement"]]); k <- ncol(X); k / (k - 1) * (1 - sum(apply(X, 2, var)) / var(rowSums(X))) })
+chk("E7", "alfa de Cronbach clásico (covarianzas) frente a su definición en R", rl$alpha, alpha_raw, 1e-10,
+    note = "SEMinR 2.6.0 informa el alfa estandarizado; difiere del clásico en el 3.er decimal, por lo que no se compara con summary().")
+hm <- as.matrix(P$estimate$HTMT[, -1]); rownames(hm) <- P$estimate$HTMT$construct
+chk("E8", "HTMT puntual vs SEMinR", hm["C1", "C2"], sx$validity$htmt["C2", "C1"], 1e-8)
+f2l <- P$estimate$f2
+chk("E9", "f² vs SEMinR", f2l$f2, mapply(function(f, t) sx$fSquare[f, t], f2l$from, f2l$to), 1e-8)
+vl <- P$estimate$inner_VIF
+chk("E10", "VIF estructural vs SEMinR", vl$VIF, mapply(function(o, p) sx$vif_antecedents[[o]][p], vl$outcome, vl$predictor), 1e-8)
+
 ## 2. Efecto indirecto específico (bootstrap) y efecto total
 ind <- P$indirect$effects
 boot <- bootstrap_model(fit, nboot = 1000, cores = 1, seed = 123)

@@ -14,6 +14,11 @@ result=json.loads(bridge.dispatch(json.dumps(payload)))
 assert len(result["paths"])==3 and len(result["boot_paths"])==3
 assert math.isclose(result["paths"][0]["beta"],0.6188449937760199,abs_tol=1e-8)
 assert len(result["scores"]["C3"])==240
+# Auditoría: ρA local (Dijkstra y Henseler) y p bootstrap con t de Student (B − 1 g. l., convención de SEMinR)
+assert all(0<r["rhoA"]<=1.0 for r in result["reliability"])
+import extras
+for b in result["boot_paths"]:
+    assert math.isclose(b["p_two"],extras.p_two_sided(b["t"],result["boot_metadata"]["nboot"]-1),abs_tol=1e-12)
 nca=json.loads(bridge.dispatch(json.dumps({"action":"nca","scores":result["scores"],"outcome":"C3",
     "conditions":["C1","C2"],"ceiling":"ce_fdh","perms":1000,"seed":20260712})))
 assert len(nca["effects"])==2 and len(nca["bottlenecks"]["C1"])==11
