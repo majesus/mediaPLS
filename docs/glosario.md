@@ -54,7 +54,7 @@ Las **respuestas en línea recta** (*straightlining*) son casos que asignan el m
 
 El **método de la raíz cuadrada inversa** estima la muestra mínima para detectar un coeficiente de trayectoria de magnitud dada con un 5 % de significación y un 80 % de potencia: n ≥ (2,486 / |p_mín|)², donde p_mín es el coeficiente más pequeño que se desea detectar (Kock & Hadaya, 2018).
 
-**En mediaPLS:** el panel **Descriptivo**, bajo Datos, muestra la tabla de descriptivos, histogramas por constructo y correlaciones dentro de cada bloque. El **Diagnóstico previo** añade ausentes, tamaño muestral por la raíz cuadrada inversa, línea recta, Mahalanobis (p < 0,001), Mardia, VIF de los indicadores y un NCA preliminar con CE-FDH sobre las medias de los indicadores. Los umbrales de aviso propios de la aplicación (|asimetría| 1 y 2; |curtosis| 3 y 7; respuestas en un extremo 15 % y 30 %; correlación entre ítems |r| ≥ 0,90; línea recta 5 % y 10 %) carecen de un respaldo canónico y se declaran como orientativos en cada bloque.
+**En mediaPLS:** el panel **Descriptivo**, bajo Datos, muestra la tabla de descriptivos, histogramas por constructo y correlaciones dentro de cada bloque. El **Diagnóstico previo** añade ausentes, tamaño muestral por la raíz cuadrada inversa, línea recta, Mahalanobis (p < 0,001), Mardia, VIF de los indicadores y un NCA preliminar con CE-FDH sobre las medias de los indicadores. Los umbrales de aviso propios de la aplicación (|asimetría| 1 y 2; |curtosis| 3 y 7; respuestas en un extremo 15 % y 30 %; correlación entre ítems |r| ≥ 0,90; línea recta 5 % y 10 %) carecen de un respaldo canónico y se declaran como orientativos en cada bloque. El criterio de línea recta se aplica al conjunto de indicadores del modelo; por constructo se informa sin marca, porque en bloques de pocos ítems muy fiables dar el mismo valor a todos es una respuesta coherente y frecuente.
 
 ## 3. Modelo de medida
 
@@ -78,13 +78,13 @@ La **varianza media extraída (AVE)** promedia el cuadrado de las cargas de un b
 
 La **validez discriminante** examina si constructos teóricamente distintos son distinguibles empíricamente. El **HTMT** compara las correlaciones entre indicadores de constructos diferentes con las correlaciones dentro de cada constructo; se usan como referencia 0,85 o 0,90, y el contraste inferencial examina si el intervalo bootstrap incluye el 1 (Henseler et al., 2015). El criterio de **Fornell–Larcker** (Fornell & Larcker, 1981) y las **cargas cruzadas** son comprobaciones complementarias; Henseler et al. (2015) documentan, mediante simulación, que ambas detectan mal la falta de validez discriminante.
 
-**En mediaPLS:** un HTMT puntual igual o superior a 0,85 se marca como «revisar», y un intervalo bootstrap de HTMT que incluye el 1 como «no cumple». El intervalo de HTMT solo se calcula con SEMinR; el motor local informa del HTMT puntual. Fornell–Larcker y las cargas cruzadas se muestran sin marca.
+**En mediaPLS:** un HTMT puntual entre 0,85 y 0,90 se marca como «revisar» (aceptable solo para constructos conceptualmente muy próximos), uno igual o superior a 0,90 como «no cumple», y un intervalo bootstrap de HTMT que incluye el 1 también como «no cumple». El intervalo de HTMT solo se calcula con SEMinR; el motor local informa del HTMT puntual. Fornell–Larcker y las cargas cruzadas se muestran sin marca.
 
 ### VIF y colinealidad
 
 El **factor de inflación de la varianza (VIF)** indica cuánto aumenta la varianza de un coeficiente por la asociación lineal de un predictor con los demás predictores de la misma ecuación. Se aplica a los indicadores de un bloque formativo y a los predictores de cada constructo endógeno, que responden a preguntas distintas. Los umbrales de 3 y 5 son orientativos (Hair et al., 2022). La colinealidad elevada vuelve inestables los coeficientes; la colinealidad perfecta impide identificarlos.
 
-**En mediaPLS:** el motor local detiene el cálculo ante colinealidad perfecta antes de presentar coeficientes estructurales.
+**En mediaPLS:** el motor local detiene el cálculo ante colinealidad perfecta antes de presentar coeficientes estructurales. En el **Diagnóstico previo**, el VIF entre indicadores de un mismo bloque se marca con los umbrales 3 y 5 solo en los bloques formativos, donde la colinealidad distorsiona los pesos; en los bloques reflectivos la correlación alta entre indicadores es lo esperable y un VIF ≥ 5 se señala únicamente como posible redundancia de contenido («revisar»), nunca como incumplimiento.
 
 ## 4. Modelo estructural
 
@@ -101,6 +101,8 @@ Un **coeficiente de trayectoria** (β) describe la relación estimada entre dos 
 ### Efectos directos, indirectos y totales
 
 El **efecto directo** corresponde a una trayectoria especificada. El **efecto indirecto** recorre una cadena a través de uno o más mediadores; en una cadena lineal es el producto de sus tramos. El **efecto total** suma el directo y todos los indirectos entre dos constructos.
+
+**En mediaPLS:** la estimación muestra los efectos indirectos como estimación puntual (motor local: cadenas de dos tramos; SEMinR: efectos indirectos totales y su bootstrap). Para valorar una mediación con intervalos bootstrap de cada cadena se usa Avanzados › Efectos indirectos específicos.
 
 **Ejemplo hipotético:** diseño → confianza = 0,40 y confianza → intención = 0,50 implican un efecto indirecto de 0,20. Su incertidumbre se evalúa con un intervalo bootstrap. Un indirecto significativo junto a un directo no significativo no demuestra «mediación completa» ni la ausencia de efecto directo, y no acredita causalidad sin un diseño adecuado.
 
@@ -186,7 +188,7 @@ El **análisis multigrupo** contrasta directamente la diferencia de un parámetr
 
 El **IPMA** cruza, para un constructo objetivo, la **importancia** de cada antecedente (su efecto total no estandarizado) con su **desempeño** (la media de sus puntuaciones reescaladas de 0 a 100) (Ringle & Sarstedt, 2016). Un constructo de importancia alta y desempeño bajo es candidato a prioridad de gestión; el gráfico no demuestra que intervenir sobre él produzca el efecto estimado. El reescalado depende de los límites de la escala: con los mínimos y máximos observados, el desempeño cambia respecto al que se obtiene con los límites teóricos.
 
-**En mediaPLS:** el IPMA se calcula a nivel de constructo y de indicador (peso no estandarizado reescalado × efecto total del constructo; Ringle y Sarstedt, 2016), con la escala teórica declarada o, en su defecto, con los límites observados; la ficha técnica indica cuál se usó.
+**En mediaPLS:** el IPMA se calcula a nivel de constructo y de indicador (peso no estandarizado reescalado × efecto total del constructo; Ringle y Sarstedt, 2016), con la escala teórica declarada o, en su defecto, con los límites observados; la ficha técnica indica cuál se usó. Los pesos se aplican a los indicadores ya reescalados de 0 a 100 (peso no estandarizado × rango del indicador, normalizado a suma 1), de modo que la puntuación 0–100 es una transformación lineal exacta de la puntuación PLS también cuando los rangos observados difieren entre indicadores; así el *d* de NCA calculado con ella coincide con el del NCA principal. Los cuadrantes (prioridad de mejora, mantener, etc.) son una clasificación de gestión y no llevan marca de cumple o no cumple.
 
 ### BIPMA (IPMA combinado con NCA)
 
@@ -230,7 +232,7 @@ El **tamaño del efecto *d*** es el cociente entre el área de la zona vacía y 
 
 La **prueba de permutación** de NCA compara el *d* observado con la distribución de *d* obtenida al reordenar aleatoriamente los valores de la condición, lo que rompe cualquier relación entre X e Y (Dul et al., 2020). Un *p* pequeño indica que el *d* observado difícilmente se debe al azar en variables no relacionadas; no confirma que la condición sea causal. El valor *p* simulado tiene error de Monte Carlo, que disminuye con el número de permutaciones.
 
-**En mediaPLS:** se ofrecen 199, 1000, 5000 o 10 000 permutaciones. La necesidad cuantitativa se considera respaldada con **d ≥ 0,10 y p < 0,05**, umbrales que deben fijarse antes de ver los resultados. El motor local calcula *p* como (recuento + 1) / (permutaciones + 1), lo que impide valores *p* simulados iguales a cero. La tabla «Sensibilidad de los umbrales» muestra el veredicto con d ≥ 0,10 y p < 0,01 y con d ≥ 0,20 y p < 0,05.
+**En mediaPLS:** se ofrecen 199, 1000, 5000 o 10 000 permutaciones. La necesidad cuantitativa se considera respaldada con **d ≥ 0,10 y p < 0,05**, umbrales que deben fijarse antes de ver los resultados. El motor local calcula *p* como (recuento + 1) / (permutaciones + 1), lo que impide valores *p* simulados iguales a cero. Una sola tabla reúne *d*, su magnitud según Dul (2016), *p* y el veredicto, con la misma presentación para el motor local y para el paquete R; la tabla «Sensibilidad de los umbrales» muestra solo si el veredicto cambia con d ≥ 0,10 y p < 0,01 o con d ≥ 0,20 y p < 0,05, sin repetir las cifras.
 
 ### Cuellos de botella
 
@@ -258,7 +260,9 @@ La **potencia** es la probabilidad de detectar una condición necesaria de un ta
 
 Una marca visual resume si un valor cumple un criterio orientativo; no sustituye el juicio metodológico.
 
-**En mediaPLS:** las celdas de resultados llevan un relleno tenue y las marcas **C** (cumple), **R** (revisar) y **NC** (no cumple); la columna «Criterio» resume cada fila con su peor marca. El informe descargable usa los símbolos ✓, ▲ y ✕. Cada tabla incluye un bloque desplegable «En palabras sencillas» con la explicación del criterio y el recuento de valores que lo cumplen. **R² y f² no llevan marca**: sus referencias (0,25/0,50/0,75 y 0,02/0,15/0,35) son convenciones dependientes del campo y se resumen solo como etiquetas de magnitud. En MICOM, un p ≤ 0,05 en el paso 3 (medias y varianzas) se marca «revisar», porque la invariancia parcial basta para comparar trayectorias; en el paso 2 se marca «no cumple». El análisis multigrupo avisa, sin bloquearse, cuando el grupo más pequeño tiene menos de 30 casos.
+**En mediaPLS:** las celdas de resultados llevan un relleno tenue y las marcas **C** (cumple), **R** (revisar) y **NC** (no cumple); la columna «Criterio» resume cada fila con su peor marca. El informe descargable usa los símbolos ✓, ▲ y ✕. Cada tabla incluye un bloque desplegable «En palabras sencillas» con la explicación del criterio y el recuento de valores que lo cumplen. **R² y f² no llevan marca**: sus referencias (0,25/0,50/0,75 y 0,02/0,15/0,35) son convenciones dependientes del campo y se resumen solo como etiquetas de magnitud. En MICOM, un p ≤ 0,05 en el paso 3 (medias y varianzas) se marca «revisar», porque la invariancia parcial basta para comparar trayectorias; en el paso 2 se marca «no cumple». Los intervalos del paso 3 son intervalos de permutación bajo igualdad y siempre rodean al cero: se marca si la diferencia observada cae dentro (cumple) o fuera (revisar), no si el intervalo contiene el cero. El análisis multigrupo avisa, sin bloquearse, cuando el grupo más pequeño tiene menos de 30 casos.
+
+Cada fila se juzga con una sola prueba: si la tabla trae un valor *p*, el |t| ≥ 1,96 no se marca (el *p* usa la *t* de Student con B − 1 grados de libertad y ambos criterios pueden discrepar en el límite); el *t* del bootstrap de HTMT no se marca porque contrasta HTMT = 0, que no interesa. En CVPAT decide el *p* unilateral; en PLSpredict, la diferencia de RMSE, que es la métrica de la valoración (el MAE se muestra como contexto). Un intervalo se cuenta una vez por fila en los resúmenes. Las tablas del Diagnóstico previo conservan en el informe sus propias marcas; no se les aplican las reglas generales (en Mardia o en RESET, un *p* grande es lo deseable). Los valores *p* inferiores a 0,001 se escriben «< 0,001».
 
 ### Figuras
 
@@ -273,6 +277,12 @@ Antes de interpretar una figura, compruebe qué representa cada eje, la escala, 
 ### Exportaciones y ficha técnica
 
 **En mediaPLS:** la etapa de estimación permite descargar el **script R** equivalente, los **resultados en JSON**, el **informe** en Markdown (.md) o Quarto (.qmd) y un **registro CSV** trazable de cada resultado. El informe incluye la sección de métodos, las tablas con marcas, las figuras incrustadas y las referencias de los análisis ejecutados; los pasajes **[COMPLETAR]** (procedencia de los datos, justificación teórica, tamaño muestral) debe redactarlos la persona investigadora. La etapa **Auditoría** muestra la ficha técnica y permite exportar la especificación del modelo en JSON. Un archivo exportado no es reproducible si no se conservan los datos, las versiones y la semilla.
+
+### Resumen en lenguaje claro y guía de lectura
+
+La estimación comienza con un **Resumen en lenguaje claro** que traduce los resultados principales: si la medida supera los criterios, el sentido de cada relación y si su intervalo bootstrap excluye el cero, el R² en palabras y las cautelas de comunicación. El mismo resumen abre el informe descargable. La **guía de lectura** (enlace bajo el título y en el pie) reúne el vocabulario mínimo y pautas para comunicar resultados sin distorsionarlos.
+
+Para comunicar resultados de un modelo PLS-SEM o de un NCA conviene distinguir **asociación** de **causalidad** (las flechas del modelo son hipótesis; solo el diseño permite hablar de causas), **significación** de **importancia** (un efecto distinto de cero puede ser pequeño), **ausencia de evidencia** de **evidencia de ausencia** (un resultado no significativo no prueba que la relación no exista) y **necesario** de **suficiente**. R² describe la muestra analizada, no un porcentaje de personas, y los resultados solo se extienden a la población de la que procede la muestra.
 
 ## 12. Alcance y límites de los análisis avanzados
 

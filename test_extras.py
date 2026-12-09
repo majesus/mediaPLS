@@ -136,4 +136,16 @@ assert {x["benchmark"] for x in rc["cvpat"]} == {"Media de indicadores (IA)", "M
 # IPMA with a declared scale: performance moves when the declared range is wider than the observed one
 r1 = call("ipma", target="C3"); r2 = call("ipma", target="C3", scale_min=0, scale_max=10)
 assert r2["ipma"][0]["performance"] != r1["ipma"][0]["performance"] and "0 a 10" in r2["nota"]
+
+# 0-100 scores must be an exact linear transform of the PLS scores, also when the observed ranges of the indicators of a
+# block differ (no declared scale); otherwise IPMA importance and the NCA d of BIPMA/robustness disagree with the main NCA.
+import plspm_fallback as _pls
+d2 = df.copy(); d2["I0"] = d2["I0"].clip(lower=3)
+spec2 = _pls.ModelSpec({f"C{k+1}": {"type": "reflective", "indicators": [f"I{3*k+j}" for j in range(3)]} for k in range(4)},
+                       [tuple(p) for p in cfg["paths"]], {})
+fit2 = _pls.fit_plspm(d2, spec2)
+sc2, _ = extras._scores100(d2, spec2, fit2)
+for c in sc2:
+    assert np.corrcoef(sc2[c], fit2["scores"][c])[0, 1] > 1 - 1e-10, c
+assert extras._es(0.1234) == "0,123" and extras._ep(0.0004) == "< 0,001" and extras._ep(0.05) == "= 0,050"
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

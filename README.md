@@ -80,7 +80,7 @@ Los **análisis adicionales** se ejecutan con el motor local sobre modelos con b
 
 ### Lectura de resultados
 
-Cada tabla marca sus celdas como **C** (cumple), **R** (revisar) o **NC** (no cumple) frente a umbrales orientativos de la literatura, con una columna «Criterio» que resume cada fila, y se acompaña de un bloque desplegable «En palabras sencillas». Las marcas resumen un criterio; no certifican la calidad del modelo. El [glosario](docs/glosario.md) define cada término, explica cómo leer tablas y figuras y detalla las decisiones metodológicas de la aplicación.
+Cada tabla marca sus celdas como **C** (cumple), **R** (revisar) o **NC** (no cumple) frente a umbrales orientativos de la literatura, con una columna «Criterio» que resume cada fila, y se acompaña de un bloque desplegable «En palabras sencillas». Las marcas resumen un criterio; no certifican la calidad del modelo. El [glosario](docs/glosario.md) define cada término, explica cómo leer tablas y figuras y detalla las decisiones metodológicas de la aplicación. La estimación y el informe empiezan con un **Resumen en lenguaje claro**, y la **guía de lectura** (enlace bajo el título y en el pie) reúne el vocabulario mínimo y pautas para comunicar los resultados sin distorsionarlos, pensadas también para periodistas y lectores sin formación estadística.
 
 ## Motores de cálculo
 

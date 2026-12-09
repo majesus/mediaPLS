@@ -261,3 +261,5 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .credits dd{margin:0;color:var(--slate);line-height:1.5}
 .credits p{line-height:1.55;margin:0 0 8px}
 @media(max-width:600px){.credits dl{grid-template-columns:1fr}}
+.sub .linkbtn{background:none;border:0;padding:0;margin:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+.credits dl+h3{margin-top:18px}

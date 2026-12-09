@@ -245,9 +245,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   assert.equal(doc.querySelectorAll("#results .headline").length,2);
   assert.match(doc.querySelector("#results .headline").textContent, /Facilidad → Utilidad/);
   assert.equal(doc.querySelectorAll("#results pre").length,0);
-  assert.equal(doc.querySelectorAll('#results [role="region"] table').length,8);
+  /* Descriptivos, correlaciones entre indicadores y ausentes por indicador viven en Datos › Descriptivo: no se duplican aquí. */
+  assert.equal(doc.querySelectorAll('#results [role="region"] table').length,5);
+  assert.equal(doc.querySelector('[aria-label="Valores ausentes"]'),null);
+  assert.equal(doc.querySelector('[aria-label="Descriptivos de indicadores"]'),null);
+  assert.match(doc.getElementById("results").textContent,/Resumen en lenguaje claro/);
   assert.match(doc.querySelector('[aria-label="VIF formativo"]').textContent,/ConstructoIndicadorVIFCriterioFacilidadFAC12,100C/);
-  assert.equal(doc.querySelector('[aria-label="Valores ausentes"] tbody tr').cells[1].textContent,"0");
   w.api.renderNca({conditions:["C1"],outcome:"C3",engine:"NCA",version:"fixture",ceiling:"ce_fdh",permutations:100,
     effects:[{condition:"C1",d:.1,p_value:.02}],raw:"$salida R",
     diagnostics:[{condition:"C1",metric:"Fit",value:90}],
@@ -316,8 +319,11 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   assert.equal(mbox.querySelectorAll("th.mk-col").length,0);
   assert.deepEqual([...mbox.querySelectorAll("td i.mk")].map(e=>e.textContent),["C","R"]);
   assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
-  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"warn");
-  assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"warn");
+  /* HTMT: < 0,85 cumple; 0,85–0,90 revisar; ≥ 0,90 no cumple (ningún criterio de Henseler et al., 2015). */
+  assert.equal(w.api.cellFlag("HTMT",.87,{},"HTMT · reflectivos").flag,"warn");
+  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("p_value",.07,{},"Bootstrap").flag,"bad");   // p binario, coherente con el IC
   assert.equal(w.api.cellFlag("C1",1,{Termino:"C1"},"HTMT · reflectivos"),null);
   assert.equal(w.api.cellFlag("p_value",.01,{},"Bootstrap").flag,"ok");
   assert.equal(w.api.cellFlag("p_compositional",.2,{},"MICOM").flag,"ok");
@@ -338,7 +344,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     performance_target:50,lectura:["Conviene priorizar: C1."],nota:"n"},{});
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
-  assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  /* Los cuadrantes del IPMA son una clasificación de gestión, no un criterio de calidad: no llevan marca C/R/NC. */
+  assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,0);
   /* IPMA de indicadores: segunda figura y tabla propias */
   w.api.renderExtra("ipma",{target:"C3",ipma:[{construct:"C1",importance:.5,importance_std:.5,performance:40,prioridad:"Prioridad de mejora"}],mean_importance:.5,mean_performance:40,
     indicators:[{construct:"C1",indicator:"I0",weight_rescaled:.4,importance:.2,performance:35,prioridad:"Prioridad de mejora"},{construct:"C1",indicator:"I1",weight_rescaled:.6,importance:.3,performance:44,prioridad:"Mantener"}],
@@ -374,6 +381,22 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   w.api.renderExtra("power",{power:[{n:50,d_objetivo:.3,potencia:.52,adecuada:false},{n:100,d_objetivo:.3,potencia:.86,adecuada:true}],lectura:["x"],nota:"n"},{});
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length>=1,true);
   assert.match(doc.getElementById("x-results").textContent,/n ≥ 100/);
+  // Auditoría final: MICOM paso 3 (diferencia observada dentro del intervalo de permutación), recuentos enteros, p < 0,001 y una sola prueba por fila
+  {
+    const mic={micom:[{construct:"C1",c_corr:.999,c_perm_media:1,c_q05:.998,p_composicional:.4,paso2:true,dif_media:.07,media_ic_inf:-.2,media_ic_sup:.2,p_media:.5,dif_logvar:.5,var_ic_inf:-.3,var_ic_sup:.3,p_varianza:.01,paso3_media:true,paso3_var:false,resultado:"Invariancia parcial"}]};
+    assert.equal(w.api.cellFlag("media_ic_inf",-.2,mic.micom[0],"MICOM · pasos 2 y 3").flag,"ok");
+    assert.equal(w.api.cellFlag("var_ic_sup",.3,mic.micom[0],"MICOM · pasos 2 y 3").flag,"warn");
+    const bp={from:"C1",to:"C2",beta:.2,boot_se:.1,t:1.97,p_two:.0502,"ci2.5":-.001,"ci97.5":.4};
+    assert.equal(w.api.cellFlag("t",1.97,bp,"Bootstrap de trayectorias"),null);
+    assert.equal(w.api.cellFlag("T Stat.",5,{Termino:"C1 -> C2","T Stat.":5},"Bootstrap de HTMT · reflectivos"),null);
+    assert.equal(w.api.cellFlag("MAE_difference_PLS_minus_LM",.01,{},"Predicción fuera de muestra (indicadores)"),null);
+    assert.equal(w.api.cellFlag("p_value",.2,{p_one:.1,p_value:.2},"CVPAT"),null);
+    assert.equal(w.api.resultCell(.0009990009,"p_value"),"< 0,001");
+    assert.equal(w.api.resultCell(.0004,"p_two"),"< 0,001");
+    assert.equal(w.api.resultCell(3,"indicadores"),"3");
+    const meta=w.api.output("Remuestras",{nboot:200,nboot_minimum:180},"n");
+    assert.match(meta,/>200</);assert.doesNotMatch(meta,/200,000/);
+  }
   // Informe .md y figuras de resultados (solo con resultados calculados)
   {
     const cs=w.api.state.constructs.map(c=>c.id),[A,B,C]=cs;
@@ -472,7 +495,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   assert.equal(doc.querySelectorAll("#nca-results figure").length,3);
   assert.match(doc.getElementById("nca-results").textContent,/0,09996/);
   const ncaHtml=doc.getElementById("nca-results").textContent;
-  assert.match(ncaHtml,/Veredicto cuantitativo de necesidad/);
+  assert.match(ncaHtml,/Tamaño del efecto, prueba de permutación y veredicto/);
+  assert.doesNotMatch(ncaHtml,/Veredicto cuantitativo de necesidad/);   // una sola tabla de d y p, sin duplicados
   assert.match(ncaHtml,/Respaldada/);
   assert.equal([...doc.querySelectorAll("#nca-results summary")].filter(e=>/Cuellos de botella/.test(e.textContent)).length,1);
   assert.match(ncaHtml,/pequeño/);
