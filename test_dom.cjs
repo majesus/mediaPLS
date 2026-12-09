@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
 (async()=>{
   const footer=w.document.querySelector(".pipeline-page");
   const previous=footer.querySelector('[data-pipeline="previous"]');
@@ -519,5 +519,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.match(control("nca-status").textContent,/Paquete no disponible/);
   assert.match(control("nca-results").textContent,/Descargar puntuaciones para R.*Descargar script NCA/);
   assert.equal(w.api.state.nca,null);
+  {
+    const saved={h:w.api.state.headers,r:w.api.state.rows};
+    w.api.state.headers=["a","b"];w.api.state.rows=[["3","4"],["-99","5"],["2","-99"],["6","7"]];
+    const mc=w.document.getElementById("misscode");assert.ok(mc);mc.value="";
+    assert.equal(w.api.numeric("-99"),-99);
+    assert.equal(JSON.stringify(w.api.suspectMissingCodes()),JSON.stringify([[-99,2]]));
+    mc.value="-99";
+    assert.equal(w.api.numeric("-99"),null);assert.equal(w.api.numeric("-98"),-98);assert.equal(w.api.numeric("3"),3);
+    assert.equal(w.api.suspectMissingCodes().length,0);
+    mc.value="";w.api.state.headers=saved.h;w.api.state.rows=saved.r;
+  }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
