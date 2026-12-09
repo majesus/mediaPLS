@@ -238,3 +238,11 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 .engine-note{color:#111;font-weight:600}
 .engine-note.warn{color:#C8102E}
 .adv-engine{margin:.4rem 0 .8rem;border-top:1px solid #111;padding-top:.4rem}.adv-engine>summary{cursor:pointer;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;font-weight:700}.adv-engine .ctl{margin-top:.6rem;max-width:520px}
+
+/* Avisos modales y resultados avanzados en dos columnas */
+#alert-dialog .dialog-body p{margin:0 0 10px;line-height:1.5}
+.alert-detail{white-space:pre-wrap;font-size:11px;background:var(--cream);border:1px solid var(--border);padding:8px;max-height:200px;overflow:auto}
+.adv-split{display:grid;grid-template-columns:minmax(340px,500px) minmax(0,1fr);gap:20px;align-items:start}
+.adv-split>*{min-width:0}
+@media(max-width:980px){.adv-split{grid-template-columns:1fr}}
+#alert-dialog{width:min(520px,calc(100% - 32px))}

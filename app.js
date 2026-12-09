@@ -59,7 +59,22 @@ function reportState(){
     "Estime el modelo para habilitar el informe; incluirá además el NCA y los análisis adicionales que ejecute.";
   document.querySelectorAll(".rep-scope").forEach(p=>{p.textContent=txt;});
 }
-function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else status(e.message||String(e),true);}};}
+/* Aviso modal: toda acción iniciada por la persona que no puede ejecutarse (requisito sin cumplir, paquete ausente, error de R) se muestra en una ventana, no solo en la barra de estado. */
+function friendlyError(raw){
+  const m=String(raw||"");const pkg=m.match(/there is no package called\s+[‘'"]?([A-Za-z0-9.]+)/i);
+  if(pkg)return {title:"Falta una dependencia en el navegador",text:"El paquete de R «"+pkg[1]+"» no está disponible en WebR, de modo que el paquete que lo necesita no puede cargarse. No es un problema de su modelo ni de sus datos. Opciones: ejecutar este análisis con el script R descargable en R de escritorio; para MICOM, usar «Análisis adicionales → MICOM», que se calcula con el motor local.",detail:m};
+  if(/Paquete no disponible en WebR/i.test(m))return {title:"Paquete no disponible en el navegador",text:m,detail:""};
+  if(/^Error in |Error:|object '|subscript|unused argument|could not find function/.test(m))return {title:"El cálculo en R ha fallado",text:"R devolvió un error al ejecutar el análisis. Descargue el script y los datos para reproducirlo en R de escritorio. El mensaje técnico figura a continuación.",detail:m};
+  return {title:"Revise antes de continuar",text:m,detail:""};
+}
+function showAlert(raw){
+  const d=$("alert-dialog");if(!d)return;const f=friendlyError(raw);
+  $("alert-heading").textContent=f.title;
+  $("alert-body").innerHTML='<p>'+esc(f.text)+'</p>'+(f.detail?'<details><summary>Detalle técnico</summary><pre class="alert-detail">'+esc(f.detail)+'</pre></details>':"");
+  if(d.open)return;if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");
+}
+if($("alert-ok"))$("alert-ok").onclick=()=>{const d=$("alert-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");};
+function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else{const msg=e.message||String(e);status(msg,true);showAlert(msg);}}};}
 function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
 const csvCell=v=>'"'+String(v??"").replaceAll('"','""')+'"';
@@ -298,6 +313,7 @@ async function readRProgress(r) {
   if(match)activeJob?.stage(match[1],Number(match[2]),Number(match[3]));
  }
 }
+const WEBR_DEPS={cSEM:["quadprog","lavaan"]};
 async function getR(packages,job) {
  job.backend="r";
  if(!runtime){
@@ -320,6 +336,15 @@ async function getR(packages,job) {
    job.stage("Instalando paquete "+p);
    await job.wait(r.installPackages([p]));
    if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
+  }
+  /* cSEM carga lavaan, que necesita quadprog: se instalan explícitamente y se comprueba que lavaan carga antes de calcular. */
+  for(const dep of (WEBR_DEPS[p]||[])){
+   const loads=()=>job.wait(r.evalRBoolean('suppressWarnings(suppressMessages(requireNamespace("'+dep+'", quietly=TRUE)))'));
+   if(!(await loads())){
+    job.stage("Instalando dependencia "+dep);
+    try{await job.wait(r.installPackages([dep]));}catch(e){if(e.name==="AbortError")throw e;}
+    if(!(await loads()))throw Error("there is no package called ‘"+dep+"’ (dependencia de "+p+" no disponible en WebR)");
+   }
   }
  }
  return r;
@@ -1119,7 +1144,7 @@ async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=6",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=7",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1139,9 +1164,9 @@ async function runAdvanced(kind, request) {
       el.innerHTML='<div class="result-headlines">'+resultCard("Interacción", "β = "+pretty(result.beta),interval)+'</div>'+
         moderationReading(result,request.meta)+
         '<p class="hint">SEMinR '+esc(result.version)+' · '+result.n+' casos · '+result.usable+' de '+result.reps+' remuestras válidas.</p>'+
-        figHead("Figura")+moderationPlot(result,request.meta)+FLAG_LEGEND+
+        '<div class="adv-split"><div class="adv-fig">'+figHead("Figura")+moderationPlot(result,request.meta)+'</div><div class="adv-tabs">'+FLAG_LEGEND+
         output("Pendientes simples",result.slopes.map(r=>({...r,moderator:(r.moderator>0?"+":"")+r.moderator+" DE"})),"Pendiente de "+label(request.meta.predictor)+" sobre "+label(request.meta.outcome)+" con el moderador en −1, 0 y +1 desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.",{open:true})+
-        output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".");
+        output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".")+'</div></div>';
     } else {
       const summary=result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
       const note=result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
@@ -1151,10 +1176,9 @@ async function runAdvanced(kind, request) {
         groupsReading(result,request.meta,mga)+
         '<p class="hint">cSEM '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
         request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+
-        (mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+
-        FLAG_LEGEND+
+        '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
         output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
-        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true});
+        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true})+'</div></div>';
     }
     const actions=document.createElement("div");
     actions.className="dl-row";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");

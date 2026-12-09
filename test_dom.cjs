@@ -265,6 +265,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   fs.writeFileSync(dir+"/payload.json",JSON.stringify({action:"estimate",csv:prep.data,contract:{constructs:w.api.state.constructs,paths:w.api.state.paths,bootstrap:200,seed:20260712}}));
   w.eval(fs.readFileSync(__dirname+"/assets/js/selectores.js","utf8"));
   assert.equal(doc.querySelectorAll("details.ssel").length,doc.querySelectorAll("select").length);
+  /* Avisos modales: un requisito sin cumplir ya no se pierde en la barra de estado. */
+  await w.api.guard(async()=>{throw Error("Confirma la comparabilidad del instrumento y la codificación.");})();
+  assert.equal(doc.getElementById("alert-dialog").hasAttribute("open"),true);
+  assert.equal(doc.getElementById("alert-heading").textContent,"Revise antes de continuar");
+  assert.match(doc.getElementById("alert-body").textContent,/comparabilidad/);
+  doc.getElementById("alert-ok").click();assert.equal(doc.getElementById("alert-dialog").hasAttribute("open"),false);
+  const fe=w.eval("friendlyError(\"Error in `loadNamespace(j)`: there is no package called ‘quadprog’\")");
+  assert.equal(fe.title,"Falta una dependencia en el navegador");assert.match(fe.text,/quadprog/);assert.match(fe.text,/MICOM/);
+  await w.api.guard(async()=>{const e=new Error("x");e.name="AbortError";throw e;})();
+  assert.equal(doc.getElementById("alert-dialog").hasAttribute("open"),false);   /* cancelar no es un error */
   const mod=w.api.makeModeration("C1","C2","C3",200);
   assert.match(mod.code,/interaction_term\(iv="C1", moderator="C2", method=two_stage\)/);
   assert.match(mod.code,/paths\(from="C1\*C2", to="C3"\)/);
