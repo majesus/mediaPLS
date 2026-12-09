@@ -7,7 +7,7 @@ Alcance: motor local (Python), módulos que usan SEMinR, coherencia entre decisi
 | Comprobación | Resultado |
 |---|---|
 | Conjunto de reputación corporativa (`seminr::corp_rep_data`, 344 filas; −99 declarado como perdido en 8 filas → 336 casos, flujo de la app comprobado en jsdom) con el motor local frente a `estimate_pls` | Rutas, R², ρC, AVE, HTMT y f² coinciden hasta 2e-15 |
-| ρA del motor local (nuevo) frente a `summary()$reliability` | Coincide a 1e-8 con los datos sintéticos y a 1e-7 con reputación corporativa |
+| ρA del motor local (nuevo) frente a `summary()$reliability` | Coincide dentro de 1e-6 (diferencia de convergencia del algoritmo) con los datos sintéticos y con reputación corporativa |
 | Bootstrap local (1000) frente a SEMinR (5000), mismas rutas | Errores típicos dentro del error de Monte Carlo (p. ej. 0,065 frente a 0,066; 0,042 frente a 0,042) |
 | PLSc de SEMinR (`reflective()`, incluido el indicador único) frente a `cSEM::csem(.disattenuate = TRUE)` | Rutas y R² idénticos a 4 decimales |
 | Mardia, Mahalanobis (JS) frente a la fórmula en R | Diferencia máxima 3e-13 |
