@@ -165,7 +165,9 @@ window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph(
 function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
 $("outcome").onchange=()=>{conditions();invalidateNCA();};
 function invalidateNCA(){state.nca=null;reportState();$("nca-results").innerHTML="";audit();}
-for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(id).onchange=invalidateNCA;
+for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed","nca-scope","nca-scale"])$(id).onchange=invalidateNCA;
+function ncaScale(){return $("nca-scope").value==="theoretical"?$("nca-scale").value.split(",").map(Number):null;}
+$("nca-scope").addEventListener("change",()=>{const t=$("nca-scope").value==="theoretical";$("nca-scale-field").hidden=!t;$("nca-scope-hint").hidden=!t;});
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
@@ -562,6 +564,7 @@ function ncaTables(result) {
   const omitted=(result.effects||[]).filter(row=>!ncaSupported(row)).map(row=>label(row.condition));
   return {effects,verdicts,sens,shown,omitted};
 }
+function ncaScopeText(r){return r.scale?"alcance teórico (puntuaciones 0–100; escala de los indicadores "+r.scale[0]+" a "+r.scale[1]+")":"alcance empírico";}
 function renderNca(result) {
   const {effects,verdicts,sens,shown,omitted}=ncaTables(result);
   const technique=result.ceiling.toUpperCase().replace("_","-");
@@ -578,12 +581,12 @@ function renderNca(result) {
       '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
     '</ul></details>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
-    esc(technique)+' · alcance empírico · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
+    esc(technique)+' · '+ncaScopeText(result)+' · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
     ncaFigures(result)+output("Veredicto cuantitativo de necesidad",verdicts,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05. No es una conclusión completa sin argumento teórico.",{open:true})+
     output("Tamaño del efecto d y prueba de permutación",effects,"Tamaño del efecto d y prueba de permutación; no es un efecto promedio como el de PLS.")+
     output("Sensibilidad de los umbrales",sens,"Comprobación de robustez con umbrales alternativos. La comprobación con la otra técnica de techo (CE-FDH frente a CR-FDH) requiere repetir el cálculo con ella.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
-      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al rango observado.")).join("")+
+      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
     (omitted.length?'<p class="hint">No se muestran cuellos de botella de '+esc(omitted.join(", "))+': solo se interpretan para condiciones con necesidad respaldada.</p>':"")+
     output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
@@ -772,15 +775,30 @@ function ncaScoresCsv(scores, columns) {
     throw Error("Faltan puntuaciones válidas del modelo estimado para calcular NCA.");
   return csv(columns,values[0].map((_,row)=>values.map(col=>col[row])));
 }
-function makeNcaR(conditions, outcome, ceiling, perms, seed, fromCsv=false) {
+/* Puntuaciones 0-100 (Ringle y Sarstedt, 2016) desde un ajuste de SEMinR: pesos externos no estandarizados reescalados a suma 1
+   e indicadores reescalados con el rango declarado de la escala. Alcance teórico de NCA = rectángulo 0-100. */
+const SCORES100_R=`mediapls_scores100 <- function(fit, lo, hi) {
+  mm <- fit$mmMatrix; raw <- fit$rawdata; w <- fit$outer_weights
+  out <- lapply(setNames(nm = fit$constructs), function(cn) {
+    items <- mm[mm[, "construct"] == cn, "measurement"]
+    rw <- w[items, cn] / vapply(items, function(i) sd(raw[[i]]), numeric(1))
+    if (length(items) > 1 && any(rw < 0)) stop("El constructo ", cn, " tiene pesos negativos: su puntuación 0-100 no es interpretable.")
+    wn <- rw / sum(rw)
+    as.numeric(((as.matrix(raw[, items, drop = FALSE]) - lo) / (hi - lo) * 100) %*% wn)
+  })
+  as.data.frame(out, check.names = FALSE)
+}
+`;
+function makeNcaR(conditions, outcome, ceiling, perms, seed, fromCsv=false, scale=null) {
+  const theoretical=Array.isArray(scale);
   return `library(NCA)
 library(jsonlite)
 set.seed(${seed})
 conditions <- c(${conditions.map(rstr).join(",")})
 target <- ${rstr(outcome)}
 method <- ${rstr(ceiling)}
-scores <- ${fromCsv ? "read.csv("+rstr(NCA_SCORES_FILE)+", check.names=FALSE)" : "as.data.frame(fit$construct_scores)"}
-res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,
+${theoretical&&!fromCsv?SCORES100_R:""}scores <- ${fromCsv ? "read.csv("+rstr(NCA_SCORES_FILE)+", check.names=FALSE)" : theoretical?"mediapls_scores100(fit, "+scale[0]+", "+scale[1]+")":"as.data.frame(fit$construct_scores)"}
+res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,${theoretical?"\n  scope=c(0, 100, 0, 100),":""}
   bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=${perms})
 raw <- paste(capture.output(withCallingHandlers(
   NCA::nca_output(res_nca, plots=FALSE, summaries=TRUE, bottlenecks=TRUE, test=TRUE),
@@ -848,15 +866,25 @@ $("run-nca").onclick=guard(async()=>{
   const outcome=$("outcome").value, conditions=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);
   if(!conditions.length)throw Error("Seleccione al menos una condición.");
   const ceiling=$("ceiling").value, perms=+$("perms").value, seed=+$("seed").value;
-  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
+  const scale=ncaScale();
+  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:scale?"teórico":"empírico",scale,hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
   const local=state.result.engine==="python";
   const usePython=local&&ceiling==="ce_fdh";
-  const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local);
-  const scoresCsv=local&&!usePython?ncaScoresCsv(state.result.results.scores,[...conditions,outcome]):null;
+  const prep0=scale&&local?prepared():null;
+  const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local,scale);
+  let scoresCsv=null;
   const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));
   try {
+    if(local&&!usePython){
+      if(scale){
+        job.stage("Reescalando las puntuaciones de 0 a 100");
+        const sc=await pythonCall({action:"scores100",csv:prep0.data,contract:contract(),options:{scale_min:scale[0],scale_max:scale[1]}},job);
+        if(sc.negative_weights?.some(id=>id===outcome||conditions.includes(id)))throw Error("Alcance teórico no aplicable: algún constructo tiene pesos negativos y su puntuación 0-100 no es interpretable.");
+        scoresCsv=ncaScoresCsv(sc.scores,[...conditions,outcome]);
+      } else scoresCsv=ncaScoresCsv(state.result.results.scores,[...conditions,outcome]);
+    }
     if(usePython) {
-      const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
+      const result=await pythonCall(scale?{action:"nca",csv:prep0.data,contract:contract(),scale,outcome,conditions,ceiling,perms,seed}:{action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
       state.nca={...result,...common,engine:"NCA local (Python)"};
     } else {
       const r=await getR(local?["NCA","jsonlite"]:["seminr","NCA","jsonlite"],job);
@@ -1703,7 +1731,7 @@ function buildReport(opts={}){
     out.push("");
   }
   if(state.nca){const n=state.nca;out.push("### "+(hasAdvanced?"1.6":"1.5")+" Análisis de condiciones necesarias (NCA)","",
-    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+") con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", alcance empírico y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
+    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+") con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", "+ncaScopeText(n)+" y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
   out.push("### Reproducibilidad","","Semilla "+cfg.seed+"; el contrato del modelo y el registro de resultados (CSV) pueden descargarse desde la aplicación y permiten rastrear cada cifra hasta su fila.","",
     "## 2. Diagrama estructural","");
   F("Modelo estructural estimado. β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero) y R² en los constructos endógenos",structuralSvg(r));

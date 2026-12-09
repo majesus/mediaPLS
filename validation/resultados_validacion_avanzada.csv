@@ -1,0 +1,7 @@
+"id","quantity","max_diff","tolerance","kind","result","note"
+"A1","puntuaciones 0-100 (función R de app.js) vs motor local",2.01e-06,1e-04,"abs","PASS","Diferencia de convergencia de los pesos entre motores (escala 0-100)."
+"A2","NCA alcance teórico: d CE-FDH vs NCA nativo (scope = c(0,100,0,100))",5.86e-09,5e-04,"abs","PASS",""
+"A3","NCA alcance teórico: p de permutación vs NCA nativo",0.0259,0.05,"abs","PASS","Prueba de permutación; tolerancia 0,05 por el error Monte Carlo."
+"A4","NCA alcance teórico: veredicto (d>=0,10 y p<0,05) coincide con NCA nativo",0,0,"abs","PASS",""
+"A5","NCA alcance teórico: cuellos de botella (valor exacto de X) vs NCA nativo (23 celdas numéricas)",1.13e-06,1e-04,"abs","PASS",""
+"A6","NCA alcance teórico: celdas NN coinciden (misma ausencia de umbral)",0,0,"abs","PASS",""

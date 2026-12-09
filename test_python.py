@@ -25,6 +25,19 @@ for condition, plot in nca["plots"].items():
     area=sum((x1-x0)*(ymax-y0) for (x0,y0),(x1,_) in zip(plot["ceiling"],plot["ceiling"][1:]))
     effect=next(row["d"] for row in nca["effects"] if row["condition"]==condition)
     assert math.isclose(area/((xmax-xmin)*(ymax-ymin)),effect,abs_tol=0.00005)
+# Alcance teórico: puntuaciones 0-100 con la escala declarada; el alcance de X e Y es el rectángulo 0-100.
+theo=json.loads(bridge.dispatch(json.dumps({"action":"nca","csv":payload["csv"],"contract":payload["contract"],"scale":[1,7],
+    "outcome":"C3","conditions":["C1","C2"],"ceiling":"ce_fdh","perms":200,"seed":20260712})))
+assert theo["scope_kind"]=="theoretical" and theo["scale"]==[1.0,7.0] and len(theo["effects"])==2
+for condition, plot in theo["plots"].items():
+    assert plot["scope"]==[0.0,100.0,0.0,100.0]
+    assert all(0<=x<=100 and 0<=y<=100 for x,y in plot["points"])
+    area=sum((x1-x0)*(100-y0) for (x0,y0),(x1,_) in zip(plot["ceiling"],plot["ceiling"][1:]))
+    effect=next(row["d"] for row in theo["effects"] if row["condition"]==condition)
+    assert math.isclose(area/(100*100),effect,abs_tol=0.00005)
+    assert all(row["scope"]=="theoretical" for row in theo["effects"])
+s100=json.loads(bridge.dispatch(json.dumps({"action":"scores100","csv":payload["csv"],"contract":payload["contract"],"options":{"scale_min":1,"scale_max":7}})))
+assert s100["negative_weights"]==[] and all(0<=v<=100 for vals in s100["scores"].values() for v in vals)
 (workdir/"python_reference.json").write_text(json.dumps({
     "paths":result["paths"],"r2":result["r2"],"scores":result["scores"],"nca":nca["effects"]
 }))

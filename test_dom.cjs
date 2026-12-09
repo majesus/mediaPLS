@@ -177,6 +177,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   w.api.state.constructs[0].type="R";
   fs.writeFileSync(dir+"/demo_nca.R",w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712));
   fs.writeFileSync(dir+"/demo_nca_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712));
+  /* Alcance teórico: puntuaciones 0-100 con la escala declarada y scope = c(0, 100, 0, 100) */
+  const theo=w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712,false,[1,7]);
+  assert.match(theo,/mediapls_scores100\(fit, 1, 7\)/);assert.match(theo,/scope=c\(0, 100, 0, 100\)/);
+  assert.doesNotMatch(w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712),/scope=c\(0, 100/);
+  fs.writeFileSync(dir+"/demo_nca_theo.R",theo);
+  fs.writeFileSync(dir+"/demo_nca_theo_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712,true,[1,7]));
+  assert.match(fs.readFileSync(dir+"/demo_nca_theo_cr.R","utf8"),/scope=c\(0, 100, 0, 100\)/);
+  assert.doesNotMatch(fs.readFileSync(dir+"/demo_nca_theo_cr.R","utf8"),/mediapls_scores100/);
+  {const sel=doc.getElementById("nca-scope");assert.equal(doc.getElementById("nca-scale-field").hidden,true);
+   sel.value="theoretical";sel.dispatchEvent(new w.Event("change",{bubbles:true}));
+   assert.equal(doc.getElementById("nca-scale-field").hidden,false);assert.equal(doc.getElementById("nca-scope-hint").hidden,false);
+   sel.value="empirical";sel.dispatchEvent(new w.Event("change",{bubbles:true}));assert.equal(doc.getElementById("nca-scale-field").hidden,true);}
   doc.getElementById("boot").value="200";
   fs.writeFileSync(dir+"/demo_boot.R",w.api.makeR().code);
   /* PLSc: los bloques R pasan a reflective() (SEMinR aplica la corrección consistente); F sigue en Modo B. */

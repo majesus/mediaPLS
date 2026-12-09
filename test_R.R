@@ -22,6 +22,17 @@ for (file in c("demo_nca.R", "demo_nca_cr.R")) {
             length(result$plots$C1$ceiling)>=2, nchar(result$raw)>100,
             length(result$diagnostics)>0)
 }
+# Alcance teórico: el script de mediaPLS (puntuaciones 0-100 + scope = c(0,100,0,100)) debe coincidir con NCA aplicado a esas puntuaciones.
+source("demo_nca_theo.R")
+theo <- jsonlite::fromJSON("nca.json", simplifyVector=FALSE)
+stopifnot(length(theo$effects)==2, all(vapply(theo$effects,function(x) is.numeric(x$d), logical(1))),
+          all(unlist(lapply(theo$plots,function(p) unlist(p$scope)))==rep(c(0,100,0,100),2)))
+theo_scores <- mediapls_scores100(fit, 1, 7)
+stopifnot(all(theo_scores>=0 & theo_scores<=100))
+theo_native <- NCA::nca_analysis(theo_scores, c("C1","C2"), "C3", ceilings="ce_fdh", scope=c(0,100,0,100), test.rep=0)
+for (e in theo$effects)
+  stopifnot(abs(e$d-NCA::nca_extract(theo_native, e$condition, "ce_fdh", "Effect size"))<1e-9)
+cat("NCA con alcance teórico: el script coincide con NCA nativo\n")
 same_scores <- NCA::nca_analysis(as.data.frame(reference$scores),c("C1","C2"),"C3",
   ceilings="ce_fdh",test.rep=0)
 nca_comparison <- reference$nca[,c("condition","d")]

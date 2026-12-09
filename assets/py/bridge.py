@@ -57,15 +57,30 @@ def estimate(payload, progress):
 def necessity(payload, progress):
     if payload["ceiling"]!="ce_fdh":
         raise ValueError("El motor NCA local solo admite CE-FDH.")
-    data=pd.DataFrame(payload["scores"])
+    scale=payload.get("scale")
+    if scale is not None:
+        # Alcance teórico: puntuaciones 0-100 (Ringle y Sarstedt, 2016) con el rango declarado de los indicadores.
+        data0,spec,_cfg,_g=build(payload)
+        fit=pls.fit_plspm(data0,spec)
+        sc,neg=extras._scores100(data0,spec,fit,(float(scale[0]),float(scale[1])))
+        neg=[c for c in neg if c in payload["conditions"] or c==payload["outcome"]]
+        if neg:
+            raise ValueError("Alcance teórico no aplicable: "+", ".join(neg)+" tiene pesos negativos y su puntuación 0-100 no es interpretable.")
+        data=pd.DataFrame(sc)
+        kind="theoretical"
+        bounds_file={c:{"min":0.0,"max":100.0} for c in sc}
+    else:
+        data=pd.DataFrame(payload["scores"])
+        kind="empirical"
+        bounds_file={}
     progress("Calculando NCA local · CE-FDH")
-    result=nca.run_nca(data,payload["outcome"],payload["conditions"],"empirical",{},payload["perms"],payload["seed"],10)
+    result=nca.run_nca(data,payload["outcome"],payload["conditions"],kind,bounds_file,payload["perms"],payload["seed"],10)
     progress("Preparando el gráfico y los cuellos de botella")
     plots = {}
     y = data[payload["outcome"]].to_numpy(dtype=float)
     for condition in payload["conditions"]:
         x = data[condition].to_numpy(dtype=float)
-        bounds = nca._empirical_bounds(x, y)
+        bounds = nca._resolve_bounds(x, y, condition, payload["outcome"], kind, bounds_file)
         _, _, _, peers = nca.effect_size_ce_fdh(x, y, bounds)
         ceiling = [peers[0]]
         for px, py in peers[1:]:
@@ -77,6 +92,7 @@ def necessity(payload, progress):
             "scope": [bounds.x_min, bounds.x_max, bounds.y_min, bounds.y_max],
         }
     return {"version":result["engine"]["version"],"engineMetadata":result["engine"],
+            "scope_kind":kind,"scale":None if scale is None else [float(scale[0]),float(scale[1])],
             "effects":records(result["effect_sizes"]),
             "bottlenecks":{k:records(v) for k,v in result["bottlenecks"].items()},
             "plots":plots}
@@ -101,6 +117,10 @@ def extra(payload, progress):
     seed=cfg["seed"]
     if a=="indirect": return extras.specific_indirect(data,spec,o["reps"],seed,progress)
     sc=(o["scale_min"],o["scale_max"]) if o.get("scale_min") is not None and o.get("scale_max") is not None else None
+    if a=="scores100":
+        if sc is None: raise ValueError("Declare la escala de los indicadores.")
+        fit=pls.fit_plspm(data,spec); out,neg=extras._scores100(data,spec,fit,sc)
+        return {"scores":{k:v.tolist() for k,v in out.items()},"negative_weights":neg}
     if a=="ipma": return extras.ipma(data,spec,o["target"],scale=sc)
     if a=="predict": return extras.plspredict_full(data,spec,o["folds"],o.get("repetitions",1),seed)
     if a=="cvpat": return extras.cvpat(data,spec,o["folds"],seed)
