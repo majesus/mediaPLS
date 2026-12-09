@@ -11,6 +11,7 @@ function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");dockEditor(name,false);}
 for(const n of ["measure","structure","hoc"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
+{const cd=$("credits-dialog"),co=$("credits-open");if(cd&&co){co.onclick=()=>{if(typeof cd.showModal==="function")cd.showModal();else cd.setAttribute("open","");};cd.querySelectorAll("[data-close-credits]").forEach(b=>b.onclick=()=>{if(typeof cd.close==="function")cd.close();else cd.removeAttribute("open");});}}
 $("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("open-hoc").onclick=()=>openEditor("hoc");$("graph-full").onclick=()=>openEditor("graph");
 for(const n of ["measure","structure","hoc","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 const stages=[...document.querySelectorAll(".tabs [data-tab]")];

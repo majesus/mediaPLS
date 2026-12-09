@@ -4,6 +4,20 @@
 
 La aplicación está en fase beta. Sus resultados se han contrastado con SEMinR, cSEM, NCA y seminrExtras en conjuntos de datos sintéticos (véase [Validación](#validación)), pero no sustituyen una reestimación con R nativo ni una revisión metodológica independiente antes de publicar.
 
+## Fundamentos académicos
+
+mediaPLS no es una implementación original de PLS-SEM ni de NCA: es una interfaz web y un conjunto de comprobaciones que descansan sobre el trabajo de los autores de los paquetes y de los métodos que se enumeran a continuación. Quien use la aplicación en una publicación debe citarlos.
+
+**Paquetes de R (se cargan en el navegador con WebR).** **SEMinR** (Ray, Danks y Calero Valdez) estima los modelos PLS-SEM y PLSc, el bootstrap, la interacción de dos etapas, los constructos de orden superior y, en esta aplicación, el análisis multigrupo; su guía de referencia es Hair, Hult, Ringle, Sarstedt, Danks y Ray (2021). El paquete **NCA** (Dul, autor; Buijs, mantenedor) calcula las líneas de techo, el tamaño del efecto *d*, la prueba de permutación y los cuellos de botella, según la metodología de Dul (2016) y las guías de Dul, Hauff y Bouncken (2023). **jsonlite** (Ooms) intercambia los resultados con la interfaz.
+
+**Referencia de contraste (solo en la validación nativa).** **cSEM** (Rademaker y Schuberth), **seminrExtras** (Ray y Danks) y el propio **NCA** de R sirven para comprobar las implementaciones de mediaPLS en [docs/validacion-r-nativo.md](docs/validacion-r-nativo.md); no se cargan en el navegador.
+
+**Motor local (Python con Pyodide).** El motor PLS-PM y el motor NCA locales proceden de la skill `pls-sem-seminr` de Manuel J. Sánchez-Franco (CC BY 4.0), y los análisis adicionales son implementaciones propias de procedimientos publicados.
+
+**Métodos y sus autores.** PLS-SEM y criterios de evaluación: Hair, Hult, Ringle y Sarstedt (2022). PLSc: Dijkstra y Henseler (2015). HTMT: Henseler, Ringle y Sarstedt (2015). MICOM: Henseler, Ringle y Sarstedt (2016). Interacción en dos etapas: Henseler y Chin (2010); con PLSc, Becker, Ringle y Sarstedt (2018). Constructos de orden superior: Sarstedt, Hair, Cheah, Becker y Ringle (2019). PLSpredict: Shmueli et al. (2019). CVPAT: Liengaard et al. (2021). IPMA: Ringle y Sarstedt (2016). Mediación moderada: Hayes (2015). NCA combinado con PLS-SEM: Richter et al. (2020). NCA: Dul (2016).
+
+El detalle de autoría, licencias y uso de cada componente figura en [NOTICE.md](NOTICE.md) y las referencias completas, al final de este documento. Que un método figure aquí no implica que mediaPLS reproduzca sin diferencias la implementación de sus autores: las equivalencias comprobadas y sus límites se documentan en la sección de validación.
+
 ## Puesta en marcha
 
 mediaPLS es un sitio estático: basta con servir la carpeta del repositorio por HTTP(S) y abrir `index.html` a través del servidor. Las páginas usan módulos de JavaScript, por lo que no funcionan abiertas directamente como archivo (`file://`).
@@ -122,12 +136,36 @@ Si usa mediaPLS en una publicación, cite el software ([CITATION.cff](CITATION.c
 
 ## Referencias
 
+Becker, J.-M., Ringle, C. M., & Sarstedt, M. (2018). Estimating moderating effects in PLS-SEM and PLSc-SEM: Interaction term generation × data treatment. *Journal of Applied Structural Equation Modeling, 2*(2), 1–21. https://doi.org/10.47263/jasem.2(2)01
+
 Davis, F. D. (1989). Perceived usefulness, perceived ease of use, and user acceptance of information technology. *MIS Quarterly, 13*(3), 319–340. https://doi.org/10.2307/249008
 
 Dijkstra, T. K., & Henseler, J. (2015). Consistent partial least squares path modeling. *MIS Quarterly, 39*(2), 297–316. https://doi.org/10.25300/MISQ/2015/39.2.02
 
 Dul, J. (2016). Necessary condition analysis (NCA): Logic and methodology of "necessary but not sufficient" causality. *Organizational Research Methods, 19*(1), 10–52. https://doi.org/10.1177/1094428115584005
 
+Dul, J., Hauff, S., & Bouncken, R. B. (2023). Necessary condition analysis (NCA): Review of research topics and guidelines for good practice. *Review of Managerial Science*. https://doi.org/10.1007/s11846-023-00628-x
+
+Hair, J. F., Hult, G. T. M., Ringle, C. M., & Sarstedt, M. (2022). *A primer on partial least squares structural equation modeling (PLS-SEM)* (3.ª ed.). Sage.
+
+Hair, J. F., Hult, G. T. M., Ringle, C. M., Sarstedt, M., Danks, N. P., & Ray, S. (2021). *Partial least squares structural equation modeling (PLS-SEM) using R: A workbook*. Springer. https://doi.org/10.1007/978-3-030-80519-7
+
 Hayes, A. F. (2015). An index and test of linear moderated mediation. *Multivariate Behavioral Research, 50*(1), 1–22. https://doi.org/10.1080/00273171.2014.962683
 
+Henseler, J., & Chin, W. W. (2010). A comparison of approaches for the analysis of interaction effects between latent variables using partial least squares path modeling. *Structural Equation Modeling, 17*(1), 82–109. https://doi.org/10.1080/10705510903439003
+
+Henseler, J., Ringle, C. M., & Sarstedt, M. (2015). A new criterion for assessing discriminant validity in variance-based structural equation modeling. *Journal of the Academy of Marketing Science, 43*(1), 115–135. https://doi.org/10.1007/s11747-014-0403-8
+
+Henseler, J., Ringle, C. M., & Sarstedt, M. (2016). Testing measurement invariance of composites using partial least squares. *International Marketing Review, 33*(3), 405–431. https://doi.org/10.1108/IMR-09-2014-0304
+
+Liengaard, B. D., Sharma, P. N., Hult, G. T. M., Jensen, M. B., Sarstedt, M., Hair, J. F., & Ringle, C. M. (2021). Prediction: Coveted, yet forsaken? Introducing a cross-validated predictive ability test in partial least squares path modeling. *Decision Sciences, 52*(2), 362–392. https://doi.org/10.1111/deci.12445
+
 Richter, N. F., Schubring, S., Hauff, S., Ringle, C. M., & Sarstedt, M. (2020). When predictors of outcomes are necessary: Guidelines for the combined use of PLS-SEM and NCA. *Industrial Management & Data Systems, 120*(12), 2243–2267. https://doi.org/10.1108/IMDS-11-2019-0638
+
+Ringle, C. M., & Sarstedt, M. (2016). Gain more insight from your PLS-SEM results: The importance-performance map analysis. *Industrial Management & Data Systems, 116*(9), 1865–1886. https://doi.org/10.1108/IMDS-10-2015-0449
+
+Sarstedt, M., Hair, J. F., Cheah, J.-H., Becker, J.-M., & Ringle, C. M. (2019). How to specify, estimate, and validate higher-order constructs in PLS-SEM. *Australasian Marketing Journal, 27*(3), 197–211. https://doi.org/10.1016/j.ausmj.2019.05.003
+
+Shmueli, G., Sarstedt, M., Hair, J. F., Cheah, J.-H., Ting, H., Vaithilingam, S., & Ringle, C. M. (2019). Predictive model assessment in PLS-SEM: Guidelines for using PLSpredict. *European Journal of Marketing, 53*(11), 2322–2347. https://doi.org/10.1108/EJM-02-2019-0189
+
+**Software.** Cite también los paquetes empleados, con la versión que indique `citation("paquete")` en R: Ray, S., Danks, N. P., & Calero Valdez, A., *seminr* ([CRAN](https://CRAN.R-project.org/package=seminr)); Dul, J., & Buijs, G., *NCA* ([CRAN](https://CRAN.R-project.org/package=NCA)); Rademaker, M. E., & Schuberth, F., *cSEM* ([CRAN](https://CRAN.R-project.org/package=cSEM), solo validación); Ray, S., & Danks, N. P., *seminrExtras* ([CRAN](https://CRAN.R-project.org/package=seminrExtras), solo validación).

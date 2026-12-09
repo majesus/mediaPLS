@@ -251,3 +251,13 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 
 .nca-theory>label{display:block;margin-top:10px}
 .nca-theory>.hint{margin-top:8px}
+
+footer.pie .linkbtn{background:none;border:0;padding:0;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--slate);cursor:pointer}
+footer.pie .linkbtn:hover{color:var(--accent)}
+.credits .lead{font-size:14px;line-height:1.6;margin:0 0 6px}
+.credits h3{font:800 10px 'Inter',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);border-top:1px solid var(--border);padding-top:12px;margin:16px 0 8px}
+.credits dl{margin:0;display:grid;grid-template-columns:max-content 1fr;gap:6px 16px}
+.credits dt{font-weight:800}
+.credits dd{margin:0;color:var(--slate);line-height:1.5}
+.credits p{line-height:1.55;margin:0 0 8px}
+@media(max-width:600px){.credits dl{grid-template-columns:1fr}}
