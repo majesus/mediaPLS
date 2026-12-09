@@ -9,7 +9,10 @@ mediapls_capture <- function(expr) {
   w <- character()
   value <- withCallingHandlers(expr, warning=function(e) {
     w <<- c(w, conditionMessage(e)); invokeRestart("muffleWarning") })
-  list(value=value, warnings=unique(w), inadmissible=any(grepl("inadmissible", w, ignore.case=TRUE)))
+  # SEMinR < 2.6.0 no avisa: la inadmisibilidad tambien se detecta por cargas estandarizadas > 1 (sin el seudoindicador del termino de interaccion, que no es un indicador).
+  loads <- tryCatch({ L <- value$outer_loadings; abs(unlist(L[!grepl("_intxn$", rownames(L)), , drop=FALSE])) }, error=function(e) numeric())
+  list(value=value, warnings=unique(w),
+       inadmissible=any(grepl("inadmissible", w, ignore.case=TRUE)) || any(is.finite(loads) & loads > 1 + 1e-8))
 }
 
 mediapls_serial_moderation <- function(data, mm, sm, reference, x, w, y, reps, seed, plsc=FALSE) {
