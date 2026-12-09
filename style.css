@@ -197,6 +197,7 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 .editor-content{display:flex;flex-direction:column;gap:10px;min-width:0}
 .editor-content>.hint{margin:0}
 .mb-body #grid .datawrap,.mb-body #path-grid .datawrap{max-height:460px}
+@media(min-width:821px){.model-blocks #measure-block{grid-row:span 2}}
 @media(max-width:820px){.model-blocks{grid-template-columns:1fr}}
 /* Elegir archivo con la misma gramática que «Cargar y especificar TAM». */
 .file-native{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip:rect(0 0 0 0)}

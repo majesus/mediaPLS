@@ -9,10 +9,10 @@ function status(s,error=false){$("status").textContent=s;$("status").classList.t
 function dockEditor(name,inModal){const c=$(name+"-content"),home=$(name+"-home"),modal=$(name+"-modal");if(!c||!home||!modal)return;const target=inModal?modal:home;if(c.parentNode!==target)target.append(c);}
 function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="graph")status("");dockEditor(name,true);if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");dockEditor(name,false);}
-for(const n of ["measure","structure"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
+for(const n of ["measure","structure","hoc"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
-$("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("graph-full").onclick=()=>openEditor("graph");
-for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
+$("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("open-hoc").onclick=()=>openEditor("hoc");$("graph-full").onclick=()=>openEditor("graph");
+for(const n of ["measure","structure","hoc","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 const stages=[...document.querySelectorAll(".tabs [data-tab]")];
 const pipelineButtons=[...document.querySelectorAll(".pipeline-page [data-pipeline]")];
 let currentStage=0;
@@ -83,8 +83,9 @@ function render(){const c=state.constructs;const eligible=state.headers.map((h,i
  renderMeasureMatrix(c.filter(x=>!isHoc(x)),eligible);renderHoc();renderDescriptive();
  const old=$("outcome").value;$("outcome").innerHTML=c.filter(x=>!hocDimIds().has(x.id)).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
  renderPathMatrix();graph();conditions();renderAdvanced();audit();
- $("measure-count").textContent=c.length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
- $("structure-count").textContent=state.paths.length+" trayectorias especificadas";}
+ $("measure-count").textContent=c.filter(x=>!isHoc(x)).length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
+ $("structure-count").textContent=state.paths.length+" trayectorias especificadas";
+ $("hoc-count").textContent=state.constructs.some(isHoc)?state.constructs.filter(isHoc).length+" constructo(s) de segundo orden":"Opcional: agrupe constructos de primer orden.";}
 function renderMeasureMatrix(c,eligible){
  const grid=$("grid");
  grid.innerHTML=c.length?table(["Indicador",...c.map(x=>x.name)],state.headers.map((h,i)=>[h,...c.map(()=>eligible[i]?"":"—")])):'<p class="hint">Añada un constructo y cargue los datos.</p>';
