@@ -97,19 +97,43 @@ chk("C2", "PLSc interacción: solución admisible y estimador declarado", as.num
 dres <- suppressMessages(mediapls_fit_moderation(d, constructs(reflective("C1", c("I0","I1","I2")), reflective("C2", c("I3","I4","I5")), reflective("C4", c("I9","I10","I11")),
   interaction_term(iv = "C1", moderator = "C2", method = two_stage)), relationships(paths(from = c("C1","C2","C1*C2"), to = "C4")), "C1", "C2", "C4", 40, 1, plsc = TRUE))
 chk("C3", "PLSc interacción: la solución inadmisible de los datos de validación se detecta (admissible = FALSE) y se informa", as.numeric(!dres$admissible && length(dres$warnings) > 0), 1, 0)
-gm <- "X =~ I0 + I1 + I2\nW =~ I3 + I4 + I5\nY =~ I6 + I7 + I8\nY ~ X + W"
-gres <- mediapls_fit_groups(S, gm, "Y ~ X\nY ~ W", list(X = "modeA", W = "modeA", Y = "modeA"), 199, 1, plsc = TRUE)
-gs <- split(S[, 1:9], S$GROUP)
-mmg <- constructs(reflective("X", c("I0","I1","I2")), reflective("W", c("I3","I4","I5")), reflective("Y", c("I6","I7","I8")))
+## Multigrupo: la función de advanced.R (SEMinR, sin cSEM) frente a cSEM nativo (testMICOM y testMGD, Chin con Holm).
+## Los estadísticos (correlación composicional, diferencias de medias y de log-varianzas, β por grupo y Δ) deben coincidir; los valores p proceden de
+## permutaciones distintas, de modo que solo se exige coincidencia dentro del error de Monte Carlo (cuatro errores típicos de una diferencia).
+gref <- function(plsc) {
+  gm <- if (plsc) "X =~ I0 + I1 + I2\nW =~ I3 + I4 + I5\nY =~ I6 + I7 + I8\nY ~ X + W" else "X <~ I0 + I1 + I2\nW <~ I3 + I4 + I5\nY <~ I6 + I7 + I8\nY ~ X + W"
+  gl <- split(S[, 1:9], S$GROUP)
+  fit_m <- csem(gl, gm, .disattenuate = FALSE, .PLS_modes = list(X = "modeA", W = "modeA", Y = "modeA"), .PLS_weight_scheme_inner = "path", .tolerance = 1e-7, .iter_max = 300)
+  fit_p <- csem(gl, gm, .disattenuate = plsc, .PLS_modes = list(X = "modeA", W = "modeA", Y = "modeA"), .PLS_weight_scheme_inner = "path", .tolerance = 1e-7, .iter_max = 300)
+  mi <- testMICOM(fit_m, .R = 499, .seed = 7, .approach_p_adjust = "none", .handle_inadmissibles = "drop", .verbose = FALSE)
+  mg <- testMGD(fit_p, .approach_mgd = "Chin", .parameters_to_compare = "Y ~ X\nY ~ W", .approach_p_adjust = "holm", .R_permutation = 499, .seed = 7,
+                .handle_inadmissibles = "drop", .eval_plan = "sequential", .verbose = FALSE)
+  list(mi = mi, mg = mg)
+}
+mm_comp <- constructs(composite("X", c("I0","I1","I2")), composite("W", c("I3","I4","I5")), composite("Y", c("I6","I7","I8")))
+mm_refl <- constructs(reflective("X", c("I0","I1","I2")), reflective("W", c("I3","I4","I5")), reflective("Y", c("I6","I7","I8")))
 smg <- relationships(paths(from = c("X","W"), to = "Y"))
-fa <- estimate_pls(gs[[1]], mmg, smg); fb <- estimate_pls(gs[[2]], mmg, smg)
-ord <- gres$mga$path
-ref_a <- sapply(ord, function(pp) { e <- trimws(strsplit(pp, "~", fixed = TRUE)[[1]]); fa$path_coef[e[2], e[1]] })
-ref_b <- sapply(ord, function(pp) { e <- trimws(strsplit(pp, "~", fixed = TRUE)[[1]]); fb$path_coef[e[2], e[1]] })
-chk("C4", "PLSc multigrupo (cSEM .disattenuate = TRUE): β del grupo A vs SEMinR PLSc por grupo", gres$mga$beta_a, ref_a, 1e-4)
-chk("C5", "PLSc multigrupo (cSEM .disattenuate = TRUE): β del grupo B vs SEMinR PLSc por grupo", gres$mga$beta_b, ref_b, 1e-4)
-chk("C7", "PLSc multigrupo: MICOM con compuestos sin corregir (invariancia composicional evaluada) y comparación disponible", as.numeric(isTRUE(gres$compositional) && !is.null(gres$mga)), 1, 0)
-chk("C6", "PLSc multigrupo: estimador declarado", as.numeric(gres$estimator == "plsc"), 1, 0)
+for (plsc in c(FALSE, TRUE)) {
+  tag <- if (plsc) "PLSc" else "PLS"; id <- if (plsc) "G2" else "G1"
+  gres <- suppressMessages(mediapls_fit_groups(S, if (plsc) mm_refl else mm_comp, smg, list(c("X","Y"), c("W","Y")), 499, 7, plsc = plsc))
+  rf <- gref(plsc); one <- function(x) x[[1]]; ids <- c("X","W","Y")
+  mt <- gres$micom; rownames(mt) <- mt$construct
+  chk(paste0(id, "a"), paste0("Multigrupo ", tag, ": correlación composicional (MICOM paso 2) de SEMinR vs cSEM"), mt[ids, "correlation"], one(rf$mi$Step2$Test_statistic)[ids], 1e-3)
+  chk(paste0(id, "b"), paste0("Multigrupo ", tag, ": diferencias de medias y de log-varianzas (paso 3) de SEMinR vs cSEM"),
+      c(mt[ids, "dif_media"], mt[ids, "dif_logvar"]), c(one(rf$mi$Step3$Mean$Test_statistic)[ids], one(rf$mi$Step3$Var$Test_statistic)[ids]), 1e-4)
+  chk(paste0(id, "c"), paste0("Multigrupo ", tag, ": valores p de MICOM (paso 2) vs cSEM, dentro del error de Monte Carlo"),
+      mt[ids, "p_compositional"], one(rf$mi$Step2$P_value$none)[ids], .12, note = "Permutaciones distintas: tolerancia de 4 errores típicos con 499 permutaciones.")
+  chk(paste0(id, "d"), paste0("Multigrupo ", tag, ": valores p de medias y varianzas (paso 3) vs cSEM"),
+      c(mt[ids, "p_mean"], mt[ids, "p_variance"]),
+      c(one(rf$mi$Step3$Mean$P_value$none)[ids], one(rf$mi$Step3$Var$P_value$none)[ids]), .12)
+  mga <- gres$mga
+  ordn <- mga$path
+  cA <- rf$mg$Chin$Test_statistic
+  chk(paste0(id, "e"), paste0("Multigrupo ", tag, ": Δβ (grupo 1 − grupo 2) de SEMinR vs cSEM Chin"), mga$delta, one(cA)[ordn], 1e-4)
+  chk(paste0(id, "f"), paste0("Multigrupo ", tag, ": p de Holm de la comparación de trayectorias vs cSEM, dentro del error de Monte Carlo"),
+      mga$p_holm, one(rf$mg$Chin$P_value$holm)[ordn], .12)
+  chk(paste0(id, "g"), paste0("Multigrupo ", tag, ": estimador declarado y comparación disponible"), as.numeric(gres$estimator == (if (plsc) "plsc" else "pls") && !is.null(mga)), 1, 0)
+}
 
 ## D. Constructos de segundo orden (HOC): SEMinR higher_composite (dos etapas disjuntas) frente a cSEM .approach_2ndorder = "2stage".
 ## cSEM estima los compuestos de orden superior en Modo B por defecto y no admite fijar el Modo A del HOC en dos etapas, de modo que la referencia

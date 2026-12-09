@@ -313,7 +313,6 @@ async function readRProgress(r) {
   if(match)activeJob?.stage(match[1],Number(match[2]),Number(match[3]));
  }
 }
-const WEBR_DEPS={cSEM:["quadprog","lavaan"]};
 async function getR(packages,job) {
  job.backend="r";
  if(!runtime){
@@ -337,15 +336,6 @@ async function getR(packages,job) {
    await job.wait(r.installPackages([p]));
    if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
   }
-  /* cSEM carga lavaan, que necesita quadprog: se instalan explícitamente y se comprueba que lavaan carga antes de calcular. */
-  for(const dep of (WEBR_DEPS[p]||[])){
-   const loads=()=>job.wait(r.evalRBoolean('suppressWarnings(suppressMessages(requireNamespace("'+dep+'", quietly=TRUE)))'));
-   if(!(await loads())){
-    job.stage("Instalando dependencia "+dep);
-    try{await job.wait(r.installPackages([dep]));}catch(e){if(e.name==="AbortError")throw e;}
-    if(!(await loads()))throw Error("there is no package called ‘"+dep+"’ (dependencia de "+p+" no disponible en WebR)");
-   }
-  }
  }
  return r;
 }
@@ -362,7 +352,7 @@ const resultLabels={
   nboot_minimum:"Mínimo de válidas", valid_boot:"Remuestras válidas",
   moderator:"Moderador (DE)", slope:"Pendiente", lower:"Límite inferior", upper:"Límite superior",
   p_holm:"p ajustada (Holm)", beta_a:"β grupo A", beta_b:"β grupo B", delta:"Δβ (A − B)",
-  correlation:"Correlación", p_compositional:"p composición", p_mean:"p medias", p_variance:"p varianzas",
+  correlation:"Correlación", dif_media:"Δ media", dif_logvar:"Δ log-varianza", p_compositional:"p composición", p_mean:"p medias", p_variance:"p varianzas",
   outcome_level_pct:"Nivel objetivo (%)", required_condition_pct:"Mínimo requerido (%)",
   required_condition_actual:"Mínimo requerido (puntuación)", pct_cases_below:"Casos por debajo (%)",
   n_cases_below:"Casos por debajo", effect_size_label:"Magnitud", ceiling_zone:"Área de techo",
@@ -1074,12 +1064,16 @@ function makeGroups(index,a,b,reps) {
   const prep=prepared(selection,groupCodes);
   const countA=prep.groups.filter(code=>code===1).length;
   if(Math.min(countA,prep.n-countA)<12)throw Error("Se necesitan al menos 12 casos completos por categoría para ejecutar este módulo.");
-  const structural=cfg.paths.map(([from,to])=>to+" ~ "+from).join("\n");
   const plsc=cfg.estimator==="plsc";
-  const measurement=cfg.constructs.map(c=>c.id+(plsc&&c.type==="R"?" =~ ":" <~ ")+c.items.map(i=>"I"+i).join(" + ")).join("\n");
-  const modes=cfg.constructs.map(c=>c.id+"="+rstr(c.type==="F"?"modeB":"modeA")).join(",");
-  const code=`d <- read.csv("advanced_data.csv", check.names=FALSE)
-result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
+  const edges=cfg.paths.map(([from,to])=>"c("+rstr(from)+","+rstr(to)+")").join(",");
+  const blocks=cfg.constructs.map(c=>(plsc&&c.type==="R"?"reflective(":"composite(")+rstr(c.id)+", c("+
+    c.items.map(i=>rstr("I"+i)).join(",")+")"+(plsc&&c.type==="R"?"":", weights="+(c.type==="F"?"mode_B":"mode_A"))+")");
+  const paths=cfg.paths.map(([a,b])=>"paths(from="+rstr(a)+", to="+rstr(b)+")");
+  const code=`library(seminr)
+d <- read.csv("advanced_data.csv", check.names=FALSE)
+mm <- constructs(${blocks.join(",\n  ")})
+sm <- relationships(${paths.join(",\n  ")})
+result <- mediapls_fit_groups(d,mm,sm,list(${edges}),${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
 `;
   return {code,prep,meta:{column:state.headers[+index],groupA:a,groupB:b,
     excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm",estimator:cfg.estimator,seed:cfg.seed,reps}};
@@ -1109,7 +1103,7 @@ function plscItems(result,kind){
   const items=[];
   if(bad)items.push({worst:"bad",text:"La solución PLSc es inadmisible (ρA fuera de (0, 1] o cargas estandarizadas > 1): las estimaciones no son interpretables como estimaciones consistentes del modelo de factores comunes. Revise indicadores y tamaño muestral antes de interpretar.",plain:"Es frecuente con pocas observaciones o indicadores poco correlacionados."});
   items.push({worst:"ok",text:kind==="mod"?"Estimación PLSc: los bloques reflectivos se corrigen por atenuación (Dijkstra y Henseler, 2015). El término de interacción de la segunda etapa se trata como compuesto (ρA = 1), de modo que subsiste un sesgo residual (Becker et al., 2018); las remuestras con solución inadmisible se descartan.":
-    "Estimación PLSc en cSEM (.disattenuate = TRUE) para comparar trayectorias: los constructos reflectivos se corrigen por atenuación y los formativos no. MICOM se evalúa sobre los compuestos sin corregir, porque se define para compuestos (Henseler et al., 2016) y sus permutaciones PLSc resultaron inadmisibles con frecuencia.",plain:""});
+    "Estimación PLSc en SEMinR para comparar trayectorias: los constructos reflectivos se corrigen por atenuación y los formativos no. MICOM se evalúa sobre los pesos de los compuestos, que son los mismos en PLS y PLSc (Henseler et al., 2016).",plain:""});
   if(result.estimator==="plsc"&&Number.isFinite(result.mga_valid))items.push({worst:"warn",text:"Con PLSc se descartan las permutaciones con solución inadmisible ("+result.mga_valid+" de "+result.reps+" válidas en la comparación de trayectorias). Se exige al menos el 80 % de remuestras válidas (criterio propio, sin umbral publicado); el valor p se calcula solo con las válidas.",plain:""});
   return items;
 }
@@ -1143,8 +1137,8 @@ function svgGroups(rows,meta){
 async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
-    const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=7",document.baseURI),{signal:job.signal}));
+    const packageName="seminr";
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=8",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1174,7 +1168,7 @@ async function runAdvanced(kind, request) {
       const mga=(result.mga||[]).map(r=>({...r,path:String(r.path).split("~").map(x=>label(x.trim())).reverse().join(" → ")}));
       el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
         groupsReading(result,request.meta,mga)+
-        '<p class="hint">cSEM '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
+        '<p class="hint">SEMinR '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
         request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+
         '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
         output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
@@ -1807,7 +1801,7 @@ function buildReport(opts={}){
     }
     if(mga){
       const {configuration:c,result:r}=mga;
-      out.push("- **Multigrupo.** cSEM "+r.version+", con MICOM y confirmación configural. "+(r.estimator==="plsc"?"Trayectorias comparadas con PLSc (.disattenuate = TRUE; Dijkstra y Henseler, 2015); MICOM sobre compuestos sin corregir. ":"")+"Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
+      out.push("- **Multigrupo.** SEMinR "+r.version+" (permutación propia validada contra cSEM), con MICOM y confirmación configural. "+(r.estimator==="plsc"?"Trayectorias comparadas con PLSc (Dijkstra y Henseler, 2015); MICOM sobre los pesos de los compuestos. ":"")+"Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
       refs.add("micom");if(r.estimator==="plsc")refs.add("plsc");
     }
     out.push("");

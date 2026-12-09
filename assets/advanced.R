@@ -100,60 +100,76 @@ mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed,
     bootstrap=estimates)
 }
 
-mediapls_fit_groups <- function(data, model, structural, modes, reps, seed, plsc=FALSE) {
-  groups <- split(data[setdiff(names(data),"GROUP")],factor(data$GROUP,levels=c(1,2),labels=c("A","B")))
-  if (any(lengths(lapply(groups,rownames))<12)) stop("Se necesitan al menos 12 casos completos por grupo para ejecutar este módulo.")
-  for (g in groups) {
-    if (any(vapply(g,function(v) length(unique(v))<2,logical(1)))) stop("Hay un indicador constante en al menos un grupo.")
-  }
+# Multigrupo con SEMinR (sin cSEM ni lavaan, que no estan completos en WebR).
+# MICOM (Henseler et al., 2016): pasos 2 y 3 sobre compuestos; comparacion de trayectorias por permutacion
+# (Chin y Dibbern, 2010; estadistico = diferencia de coeficientes, p = (#|perm| >= |obs| + 1) / (validas + 1)) con ajuste de Holm.
+# Con PLSc solo la comparacion de trayectorias usa la estimacion corregida; MICOM usa los pesos (identicos en PLS y PLSc).
+mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
+  g <- data$GROUP; X <- data[setdiff(names(data), "GROUP")]
+  if (any(table(g) < 12)) stop("Se necesitan al menos 12 casos completos por grupo para ejecutar este módulo.")
+  if (any(vapply(split(X, g), function(d) any(vapply(d, function(v) length(unique(v)) < 2, logical(1))), logical(1))))
+    stop("Hay un indicador constante en al menos un grupo.")
+  est <- function(d) mediapls_capture(suppressMessages(seminr::estimate_pls(d, measurement_model=mm, structural_model=sm)))
   mediapls_progress("Ajustando el modelo por grupos")
-  estimate <- function(disattenuate) cSEM::csem(.data=groups, .model=model, .approach_weights="PLS-PM",
-    .PLS_modes=modes, .PLS_weight_scheme_inner="path", .disattenuate=disattenuate,
-    .iter_max=300, .tolerance=1e-7)
-  # MICOM (Henseler et al., 2016) se define sobre compuestos: se evalua siempre con las
-  # puntuaciones PLS sin correccion. Con PLSc solo la comparacion de trayectorias usa la
-  # estimacion corregida. (Con PLSc las permutaciones de MICOM resultaron inadmisibles
-  # con frecuencia y su descarte selectivo sesga el valor p.)
-  fit_micom <- estimate(FALSE)
-  fit <- if (plsc) estimate(TRUE) else fit_micom
-  if (!all(unlist(cSEM::verify(fit))==0)) stop(if(plsc) "El ajuste PLSc de al menos un grupo es inadmisible (fiabilidad compuesta rho_A fuera de (0, 1], cargas > 1 o matriz no definida positiva); no se compara." else "El ajuste de al menos un grupo presenta una solución inadmisible.")
-  mediapls_progress(paste("Evaluando invariancia MICOM ·",reps,"permutaciones"))
-  invariance <- cSEM::testMICOM(fit_micom,.R=reps,.seed=seed,
-    .approach_p_adjust="none",.handle_inadmissibles="drop",.verbose=FALSE)
-  one <- function(x) if (length(x)==1) x[[1]] else stop("Resultado de grupos inesperado.")
-  extract <- function(p) one(p[["none"]])
-  p2 <- extract(invariance$Step2$P_value)
-  ids <- names(modes)
-  groups_table <- data.frame(construct=ids, correlation=unname(one(invariance$Step2$Test_statistic)[ids]),
-    p_compositional=unname(p2[ids]), p_mean=unname(extract(invariance$Step3$Mean$P_value)[ids]),
-    p_variance=unname(extract(invariance$Step3$Var$P_value)[ids]))
-  enough <- length(invariance$Step2$Bootstrap_values)>=ceiling(.9*reps)
-  passed <- enough && all(is.finite(p2[ids]) & p2[ids]>.05)
-  full <- passed && all(is.finite(groups_table$p_mean) & groups_table$p_mean>.05 &
-    is.finite(groups_table$p_variance) & groups_table$p_variance>.05)
-  result <- list(version=as.character(utils::packageVersion("cSEM")), reps=reps,seed=seed,
-    n_a=nrow(groups$A),n_b=nrow(groups$B), estimator=if(plsc) "plsc" else "pls", configural=TRUE, compositional=passed,
-    full=full, valid=length(invariance$Step2$Bootstrap_values), micom=groups_table)
+  pooled <- est(X)$value
+  mmM <- pooled$mmMatrix
+  cons <- unique(mmM[, "construct"])
+  inds <- lapply(cons, function(c) mmM[mmM[, "construct"] == c, "measurement"]); names(inds) <- cons
+  multi <- cons[vapply(inds, length, integer(1)) > 1]
+  wp <- lapply(cons, function(c) pooled$outer_weights[inds[[c]], c]); names(wp) <- cons
+  Z <- lapply(cons, function(c) scale(as.matrix(X[, inds[[c]], drop=FALSE]))); names(Z) <- cons
+  # Signo: cada grupo se orienta como el ajuste conjunto (la indeterminacion de signo no debe afectar a las comparaciones).
+  fit_group <- function(rows) {
+    cap <- est(X[rows, , drop=FALSE]); f <- cap$value
+    s <- vapply(cons, function(c) { w <- f$outer_weights[inds[[c]], c]; v <- sum(w * wp[[c]]); if (is.finite(v) && v != 0) sign(v) else 1 }, numeric(1))
+    list(w=lapply(cons, function(c) f$outer_weights[inds[[c]], c] * s[[c]]) |> stats::setNames(cons),
+         beta=vapply(edges, function(e) f$path_coef[e[1], e[2]] * s[[e[1]]] * s[[e[2]]], numeric(1)) |> stats::setNames(NULL),
+         bad=plsc && cap$inadmissible)
+  }
+  micom_stat <- function(ga, gb) vapply(multi, function(c) suppressWarnings(stats::cor(Z[[c]] %*% ga$w[[c]], Z[[c]] %*% gb$w[[c]])), numeric(1))
+  ia <- g == 1; ib <- g == 2
+  obs <- list(a=fit_group(ia), b=fit_group(ib))
+  c_obs <- micom_stat(obs$a, obs$b)
+  set.seed(seed)
+  # Pasos 2 y comparacion de trayectorias comparten las permutaciones (cada una reestima ambos grupos).
+  c_perm <- matrix(NA_real_, nrow=length(multi), ncol=reps, dimnames=list(multi, NULL))
+  d_perm <- matrix(NA_real_, nrow=length(edges), ncol=reps)
+  ok_path <- logical(reps); ok_micom <- logical(reps)
+  step <- max(1L, ceiling(reps / 20))
+  for (r in seq_len(reps)) {
+    sh <- sample(g)
+    res <- tryCatch({ a <- fit_group(sh == 1); b <- fit_group(sh == 2); list(a=a, b=b) }, error=function(e) NULL)
+    if (!is.null(res)) {
+      cm <- micom_stat(res$a, res$b)
+      if (all(is.finite(cm))) { c_perm[, r] <- cm; ok_micom[r] <- TRUE }
+      dd <- res$a$beta - res$b$beta
+      if (all(is.finite(dd)) && !res$a$bad && !res$b$bad) { d_perm[, r] <- dd; ok_path[r] <- TRUE }
+    }
+    if (r %% step == 0 || r == reps) mediapls_progress("Permutaciones de MICOM y de trayectorias", r, reps)
+  }
+  p2 <- vapply(multi, function(c) mean(c_perm[c, ok_micom] <= c_obs[[c]]), numeric(1))
+  # Paso 3: medias y varianzas de las puntuaciones del ajuste conjunto (varianza unitaria en la muestra conjunta).
+  sc <- lapply(cons, function(c) { v <- as.numeric(Z[[c]] %*% wp[[c]]); (v - mean(v)) / stats::sd(v) }); names(sc) <- cons
+  mv <- function(lbl) vapply(cons, function(c) c(stats::setNames(mean(sc[[c]][lbl == 1]) - mean(sc[[c]][lbl == 2]), "m"),
+    v=log(stats::var(sc[[c]][lbl == 1]) / stats::var(sc[[c]][lbl == 2]))), numeric(2))
+  o3 <- mv(g)
+  m3 <- array(NA_real_, c(2, length(cons), reps))
+  for (r in seq_len(reps)) m3[, , r] <- mv(sample(g))
+  p3 <- function(k) vapply(seq_along(cons), function(j) mean(m3[k, j, ] > abs(o3[k, j])) + mean(m3[k, j, ] < -abs(o3[k, j])), numeric(1))
+  micom <- data.frame(construct=cons, correlation=NA_real_, p_compositional=NA_real_, dif_media=o3[1, ], p_mean=p3(1), dif_logvar=o3[2, ], p_variance=p3(2), row.names=NULL)
+  micom$correlation[match(multi, cons)] <- unname(c_obs); micom$p_compositional[match(multi, cons)] <- unname(p2)
+  valid2 <- sum(ok_micom)
+  passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 > .05)
+  full <- passed && all(micom$p_mean > .05) && all(micom$p_variance > .05)
+  result <- list(version=as.character(utils::packageVersion("seminr")), reps=reps, seed=seed, n_a=sum(ia), n_b=sum(ib),
+    estimator=if (plsc) "plsc" else "pls", configural=TRUE, compositional=passed, full=full, valid=valid2, micom=micom)
   if (passed) {
-    mediapls_progress(paste("Comparando trayectorias ·",reps,"permutaciones"))
-    comparison <- cSEM::testMGD(fit,.approach_mgd="Chin",.parameters_to_compare=structural,
-      .approach_p_adjust="holm",.R_permutation=reps,.seed=seed,
-      .handle_inadmissibles="drop",.eval_plan="sequential",.verbose=FALSE)
-    p <- one(comparison$Chin$P_value$holm)
-    delta <- one(comparison$Chin$Test_statistic)
-    null <- one(comparison$Information$Information_permutation$Permutation_values$Chin)
-    result$mga_valid <- ncol(null)
-    if (result$mga_valid>=ceiling(if(plsc) .8*reps else .9*reps)) {
-      terms <- names(delta)
-      ends <- strsplit(terms,"~",fixed=TRUE)
-      coefficient <- function(group, edge) {
-        matrix <- fit[[group]]$Estimates$Path_estimates
-        matrix[trimws(edge[1]),trimws(edge[2])]
-      }
-      result$mga <- data.frame(path=terms,
-        beta_a=vapply(ends,function(edge) coefficient("A",edge),numeric(1)),
-        beta_b=vapply(ends,function(edge) coefficient("B",edge),numeric(1)),
-        delta=unname(delta), p_holm=unname(p[terms]))
+    valid <- sum(ok_path); result$mga_valid <- valid
+    if (valid >= ceiling(if (plsc) .8 * reps else .9 * reps)) {
+      dobs <- obs$a$beta - obs$b$beta
+      pv <- vapply(seq_along(edges), function(k) (sum(abs(d_perm[k, ok_path]) >= abs(dobs[k])) + 1) / (valid + 1), numeric(1))
+      result$mga <- data.frame(path=vapply(edges, function(e) paste(e[2], "~", e[1]), ""), beta_a=obs$a$beta, beta_b=obs$b$beta,
+        delta=dobs, p_holm=stats::p.adjust(pv, "holm"))
     }
   }
   result
