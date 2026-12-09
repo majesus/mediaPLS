@@ -52,7 +52,7 @@ NCA se aplica a las puntuaciones del modelo estimado tras confirmar la revisión
 
 ### Análisis avanzados
 
-La **interacción** se estima con SEMinR en dos etapas, con bootstrap y pendientes simples en −1 DE, la media y +1 DE del moderador. El **análisis multigrupo** compara dos grupos con cSEM: aplica MICOM y, si se establece la invariancia composicional, contrasta las trayectorias por permutación con ajuste de Holm.
+La **interacción** se estima con SEMinR en dos etapas, con bootstrap y pendientes simples en −1 DE, la media y +1 DE del moderador. El **análisis multigrupo** compara dos grupos con SEMinR (sin cSEM ni dependencias adicionales en el navegador): aplica MICOM y, si se establece la invariancia composicional, contrasta las trayectorias por permutación con ajuste de Holm. Es una implementación propia contrastada con `cSEM::testMICOM` y `cSEM::testMGD`.
 
 Los **análisis adicionales** se ejecutan con el motor local sobre modelos con bloques reflectivos:
 
@@ -76,7 +76,7 @@ La técnica elegida determina el programa que realiza las cuentas; el ajuste ava
 |---|---|---|
 | Motor local | Python (numpy, pandas) en Pyodide 0.27.7 | PLS-SEM clásico con bloques reflectivos, NCA con CE-FDH y análisis adicionales. Arranca de inmediato |
 | SEMinR | R en WebR 0.5.4 | Modelos con bloques formativos, PLSc, interacción y constructos de segundo orden |
-| cSEM | R en WebR | Análisis multigrupo y MICOM |
+| cSEM | Solo validación nativa | Referencia de contraste (no se carga en el navegador: WebR carece de `quadprog`, requerido por `lavaan`) |
 | NCA (paquete R) | R en WebR | CR-FDH y dos comprobaciones de robustez |
 
 El motor local reutiliza los motores PLS-PM 1.2.0 y NCA 1.0.0 (CC BY 4.0), con las adaptaciones descritas en [NOTICE.md](NOTICE.md); implementa algoritmos publicados, pero no es una ejecución de SEMinR, cSEM ni del paquete NCA. Cuando ambos motores son aplicables, las estimaciones coinciden dentro de las tolerancias documentadas; los protocolos de remuestreo y la orientación del signo de los compuestos pueden producir diferencias menores. Si WebR no puede cargar un paquete, la aplicación permite descargar las puntuaciones y el script para ejecutar el análisis en R de escritorio.
@@ -99,7 +99,7 @@ Las pruebas automáticas (`test_dom.cjs`, `test_python.py`, `test_extras.py`, `t
 
 ## Limitaciones
 
-Los constructos de orden superior (HOC) se estiman solo por el enfoque de dos etapas disjuntas de SEMinR, con pesos de Modo A o B; no admiten PLSc, el motor local, la interacción, el análisis multigrupo ni los análisis adicionales, y el NCA con alcance teórico no está disponible para ellos. PLSc requiere SEMinR (estimación principal) y cSEM (multigrupo); en la interacción el término producto se trata como compuesto (ρA = 1), por lo que subsiste un sesgo residual, y con PLSc se descartan las remuestras inadmisibles (se exige al menos el 80 % de remuestras válidas, criterio propio). El motor local y los análisis adicionales (IPMA, PLSpredict, CVPAT, FIMIX) estiman compuestos. Cada indicador pertenece a un único constructo y el modelo estructural debe ser recursivo. El IPMA por indicador no tiene función nativa en R de referencia: se contrasta con una recomputación independiente de la definición de Ringle y Sarstedt (2016). FIMIX-PLS es una implementación exploratoria sobre las puntuaciones de los constructos. El rendimiento de WebR con modelos grandes o en navegadores móviles depende del dispositivo.
+Los constructos de orden superior (HOC) se estiman solo por el enfoque de dos etapas disjuntas de SEMinR, con pesos de Modo A o B; no admiten PLSc, el motor local, la interacción, el análisis multigrupo ni los análisis adicionales, y el NCA con alcance teórico no está disponible para ellos. PLSc requiere SEMinR (estimación principal y multigrupo); en la interacción el término producto se trata como compuesto (ρA = 1), por lo que subsiste un sesgo residual, y con PLSc se descartan las remuestras inadmisibles (se exige al menos el 80 % de remuestras válidas, criterio propio). El motor local y los análisis adicionales (IPMA, PLSpredict, CVPAT, FIMIX) estiman compuestos. Cada indicador pertenece a un único constructo y el modelo estructural debe ser recursivo. El IPMA por indicador no tiene función nativa en R de referencia: se contrasta con una recomputación independiente de la definición de Ringle y Sarstedt (2016). FIMIX-PLS es una implementación exploratoria sobre las puntuaciones de los constructos. El rendimiento de WebR con modelos grandes o en navegadores móviles depende del dispositivo.
 
 ## Documentación
 

@@ -297,11 +297,11 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   const groups=w.api.makeGroups("10","A","B",199);
   assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
   assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
-  assert.match(groups.code,/C3 ~ C2/);
-  assert.doesNotMatch(groups.code,/=~|plsc=TRUE/);
+  assert.match(groups.code,/list\(c\("C1","C2"\)/);assert.match(groups.code,/composite\("C1"/);
+  assert.doesNotMatch(groups.code,/reflective\(|plsc=TRUE/);
   estSel.value="plsc";
   const groupsC=w.api.makeGroups("10","A","B",199);
-  assert.match(groupsC.code,/C1 =~ I0/);
+  assert.match(groupsC.code,/reflective\("C1", c\(/);
   assert.match(groupsC.code,/,plsc=TRUE\)/);
   estSel.value="pls";
   // Umbrales críticos y lectura sencilla
