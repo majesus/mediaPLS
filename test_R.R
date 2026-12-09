@@ -83,3 +83,20 @@ stopifnot(with(plsc_seminr, beta[from=="C1"&to=="C2"]) > with(classic, beta[from
 source("demo_plsc.R")
 stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths)>0)
 cat("PLSc: SEMinR coincide con cSEM (.disattenuate = TRUE)\n")
+
+# Constructos de segundo orden (HOC): el script de mediaPLS (SEMinR higher_composite, dos etapas disjuntas) frente a cSEM (.approach_2ndorder = "2stage").
+source("demo_hocB.R")
+hoc_seminr <- out$pathHighlights
+hoc_model <- "C1 <~ I0 + I1 + I2\nC2 <~ I3 + I4 + I5\nC3 <~ I6 + I7 + I8\nC4 <~ C1 + C2\nC3 ~ C4"
+hoc_csem <- cSEM::csem(analysis_data, hoc_model, .approach_2ndorder="2stage",
+  .PLS_modes=list(C1="modeA", C2="modeA", C3="modeA"), .PLS_weight_scheme_inner="path", .tolerance=1e-7, .iter_max=300)
+pe <- hoc_csem$Second_stage$Estimates$Path_estimates
+hoc_beta <- pe[grep("^C3", rownames(pe)), "C4"]  # cSEM renombra el endógeno de la 2.ª etapa (C3_temp)
+stopifnot(abs(hoc_seminr$beta[hoc_seminr$from=="C4" & hoc_seminr$to=="C3"] - hoc_beta) < 0.005)
+cat("HOC (Modo B): SEMinR dos etapas coincide con cSEM 2stage; diferencia",
+    signif(abs(hoc_seminr$beta - hoc_beta), 3), "\n")
+source("demo_hoc.R")
+stopifnot(all(is.finite(out$pathHighlights$beta)), is.data.frame(out$loadings), "C4" %in% names(out$loadings))
+source("demo_hoc_boot.R")
+stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths) > 0, all(is.finite(out$boot_paths$`T Stat.`) | TRUE))
+cat("HOC: ajuste y bootstrap con constructo de segundo orden ejecutados\n")

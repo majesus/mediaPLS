@@ -200,6 +200,41 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   doc.getElementById("boot").value="0";
   fs.writeFileSync(dir+"/demo_plsc_noboot.R",w.api.makeR().code);
   doc.getElementById("estimator").value="pls";
+  /* Constructos de segundo orden: alta por la interfaz, restricciones y script de SEMinR (higher_composite). */
+  {const keep={constructs:w.api.state.constructs,paths:w.api.state.paths,serial:w.api.state.serial};
+   const [c1,c2,c3]=keep.constructs;
+   w.api.state.constructs=keep.constructs.map(c=>({...c}));w.api.state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];
+   w.eval("renderHoc()");doc.getElementById("hoc-name").value="Segundo orden";
+   w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
+   await doc.getElementById("add-hoc").onclick();
+   assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);       /* dimensiones con trayectorias propias: rechazado */
+   w.api.state.paths=[];w.eval("renderHoc()");
+   w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
+   await doc.getElementById("add-hoc").onclick();                                  /* alta válida por la interfaz */
+   const created=w.api.state.constructs.find(c=>c.type==="H");
+   assert.equal(JSON.stringify([created.dims,created.hmode]),JSON.stringify([["C1","C2"],"A"]));
+   assert.equal(doc.querySelectorAll("#hoc-list li").length,1);
+   assert.equal(doc.querySelectorAll("#path-grid thead th").length,1+2);            /* origen + C3 + HOC: las dimensiones no aparecen */
+   assert.equal(doc.querySelectorAll("#grid thead th").length,1+3);           /* matriz de medida sin la columna del HOC */
+   doc.querySelector("#hoc-list button[data-hoc]").click();
+   assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);
+   w.api.state.paths=[["C4","C3"]];
+   w.api.state.constructs.push({id:"C4",name:"Segundo orden",type:"H",items:[],dims:["C1","C2"],hmode:"A",why:""});
+   const hocCode=w.api.makeR().code;
+   assert.match(hocCode,/higher_composite\("C4", c\("C1","C2"\), weights = correlation_weights\)/);
+   assert.match(hocCode,/paths\(from="C4", to="C3"\)/);
+   assert.ok(hocCode.indexOf("higher_composite")>hocCode.indexOf('composite("C3"'));
+   fs.writeFileSync(dir+"/demo_hoc.R",hocCode.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   doc.getElementById("boot").value="200";
+   fs.writeFileSync(dir+"/demo_hoc_boot.R",w.api.makeR().code.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   doc.getElementById("boot").value="0";
+   w.api.state.constructs.find(c=>c.type==="H").hmode="B";
+   const hocB=w.api.makeR().code;assert.match(hocB,/weights = regression_weights\)/);
+   fs.writeFileSync(dir+"/demo_hocB.R",hocB.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   w.api.state.constructs.find(c=>c.type==="H").hmode="A";
+   assert.throws(()=>w.api.makeModeration("C4","C3","C3",100),/segundo orden/);
+   doc.getElementById("estimator").value="plsc";assert.throws(()=>w.api.prepared(),/PLSc/);doc.getElementById("estimator").value="pls";
+   w.api.state.constructs=keep.constructs;w.api.state.paths=keep.paths;w.api.state.serial=keep.serial;}
   doc.getElementById("boot").value="200";
   w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}],
     formative_VIF:[{construct:"C1",indicator:"I0",VIF:2.1}],

@@ -37,7 +37,7 @@ La interfaz se organiza en seis etapas consecutivas, con navegación al pie de c
 
 ### Estimación PLS-SEM
 
-El selector **Técnica de estimación** ofrece **PLS-SEM clásico**, que trata cada constructo como un compuesto (Modo A para los reflectivos y Modo B para los formativos), y **PLSc** (Dijkstra y Henseler, 2015), que estima los constructos reflectivos como factores comunes y mantiene los formativos como compuestos en Modo B.
+El selector **Técnica de estimación** ofrece **PLS-SEM clásico**, que trata cada constructo como un compuesto (Modo A para los reflectivos y Modo B para los formativos), y **PLSc** (Dijkstra y Henseler, 2015), que estima los constructos reflectivos como factores comunes y mantiene los formativos como compuestos en Modo B. PLSc se aplica también a la interacción de dos etapas y a la comparación de trayectorias multigrupo. En la configuración del modelo pueden declararse **constructos de segundo orden** (dos etapas disjuntas, pesos de Modo A o B), solo con PLS clásico.
 
 | Evaluación | Resultados |
 |---|---|
@@ -48,7 +48,7 @@ El selector **Técnica de estimación** ofrece **PLS-SEM clásico**, que trata c
 
 ### Análisis de condiciones necesarias (NCA)
 
-NCA se aplica a las puntuaciones del modelo estimado tras confirmar la revisión de la medida. Ofrece las líneas de techo **CE-FDH** y **CR-FDH**, el tamaño del efecto *d* con alcance empírico, la prueba de permutación (199 a 10 000 permutaciones), un veredicto cuantitativo de necesidad (d ≥ 0,10 y p < 0,05), una tabla de sensibilidad a umbrales alternativos, los diagnósticos del paquete NCA y los cuellos de botella, en tabla y en figura, de las condiciones con necesidad respaldada. La interfaz recoge, para cada condición, las tres preguntas teóricas que exige el criterio de necesidad (Dul, 2016).
+NCA se aplica a las puntuaciones del modelo estimado tras confirmar la revisión de la medida. Ofrece las líneas de techo **CE-FDH** y **CR-FDH**, el tamaño del efecto *d* con alcance empírico o teórico (puntuaciones reescaladas de 0 a 100 con la escala declarada), la prueba de permutación (199 a 10 000 permutaciones), un veredicto cuantitativo de necesidad (d ≥ 0,10 y p < 0,05), una tabla de sensibilidad a umbrales alternativos, los diagnósticos del paquete NCA y los cuellos de botella, en tabla y en figura, de las condiciones con necesidad respaldada. La interfaz recoge, para cada condición, las tres preguntas teóricas que exige el criterio de necesidad (Dul, 2016).
 
 ### Análisis avanzados
 
@@ -61,7 +61,7 @@ Los **análisis adicionales** se ejecutan con el motor local sobre modelos con b
 | Predicción | PLSpredict (RMSE, MAE, MAPE, Q²predict y comparación con un modelo lineal) y CVPAT frente a la media de los indicadores y al modelo lineal |
 | Mediación y moderación | Efectos indirectos específicos con intervalos bootstrap y mediación moderada con el índice de Hayes (2015) |
 | Heterogeneidad | FIMIX-PLS exploratorio (hasta cinco segmentos) y MICOM |
-| Gestión | IPMA y BIPMA (IPMA combinado con NCA; Richter et al., 2020) |
+| Gestión | IPMA por constructo y por indicador, y BIPMA (IPMA combinado con NCA; Richter et al., 2020) |
 | NCA | Robustez (seis comprobaciones: umbral de *d*, umbral de *p*, nivel del resultado, alcance teórico, techo alternativo y casos atípicos) y potencia estadística por simulación |
 
 ### Lectura de resultados
@@ -75,7 +75,7 @@ La técnica elegida determina el programa que realiza las cuentas; el ajuste ava
 | Motor | Tecnología | Uso |
 |---|---|---|
 | Motor local | Python (numpy, pandas) en Pyodide 0.27.7 | PLS-SEM clásico con bloques reflectivos, NCA con CE-FDH y análisis adicionales. Arranca de inmediato |
-| SEMinR | R en WebR 0.5.4 | Modelos con bloques formativos, PLSc e interacción |
+| SEMinR | R en WebR 0.5.4 | Modelos con bloques formativos, PLSc, interacción y constructos de segundo orden |
 | cSEM | R en WebR | Análisis multigrupo y MICOM |
 | NCA (paquete R) | R en WebR | CR-FDH y dos comprobaciones de robustez |
 
@@ -99,7 +99,7 @@ Las pruebas automáticas (`test_dom.cjs`, `test_python.py`, `test_extras.py`, `t
 
 ## Limitaciones
 
-La aplicación no estima constructos de orden superior ni IPMA a nivel de indicador. PLSc solo está disponible con SEMinR; el motor local, la interacción, el análisis multigrupo y los análisis adicionales estiman compuestos. Cada indicador pertenece a un único constructo y el modelo estructural debe ser recursivo. El NCA principal usa el alcance empírico; el alcance teórico se evalúa en el análisis de robustez cuando se declara la escala. FIMIX-PLS es una implementación exploratoria sobre las puntuaciones de los constructos. El rendimiento de WebR con modelos grandes o en navegadores móviles depende del dispositivo.
+Los constructos de orden superior (HOC) se estiman solo por el enfoque de dos etapas disjuntas de SEMinR, con pesos de Modo A o B; no admiten PLSc, el motor local, la interacción, el análisis multigrupo ni los análisis adicionales, y el NCA con alcance teórico no está disponible para ellos. PLSc requiere SEMinR (estimación principal) y cSEM (multigrupo); en la interacción el término producto se trata como compuesto (ρA = 1), por lo que subsiste un sesgo residual, y con PLSc se descartan las remuestras inadmisibles (se exige al menos el 80 % de remuestras válidas, criterio propio). El motor local y los análisis adicionales (IPMA, PLSpredict, CVPAT, FIMIX) estiman compuestos. Cada indicador pertenece a un único constructo y el modelo estructural debe ser recursivo. El IPMA por indicador no tiene función nativa en R de referencia: se contrasta con una recomputación independiente de la definición de Ringle y Sarstedt (2016). FIMIX-PLS es una implementación exploratoria sobre las puntuaciones de los constructos. El rendimiento de WebR con modelos grandes o en navegadores móviles depende del dispositivo.
 
 ## Documentación
 

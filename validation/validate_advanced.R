@@ -111,6 +111,27 @@ chk("C5", "PLSc multigrupo (cSEM .disattenuate = TRUE): β del grupo B vs SEMinR
 chk("C7", "PLSc multigrupo: MICOM con compuestos sin corregir (invariancia composicional evaluada) y comparación disponible", as.numeric(isTRUE(gres$compositional) && !is.null(gres$mga)), 1, 0)
 chk("C6", "PLSc multigrupo: estimador declarado", as.numeric(gres$estimator == "plsc"), 1, 0)
 
+## D. Constructos de segundo orden (HOC): SEMinR higher_composite (dos etapas disjuntas) frente a cSEM .approach_2ndorder = "2stage".
+## cSEM estima los compuestos de orden superior en Modo B por defecto y no admite fijar el Modo A del HOC en dos etapas, de modo que la referencia
+## cruzada es el Modo B; el Modo A solo se comprueba contra la definición de SEMinR (sin referencia independiente).
+set.seed(5); nh <- 500
+hh <- rnorm(nh); la <- .7 * hh + rnorm(nh, sd = sqrt(1 - .49)); lb <- .75 * hh + rnorm(nh, sd = sqrt(1 - .5625)); ly <- .5 * hh + rnorm(nh, sd = .85)
+mkh <- function(l, lo) sapply(seq_along(lo), function(k) lo[k] * l + rnorm(nh, sd = sqrt(1 - lo[k]^2)))
+H <- data.frame(mkh(la, c(.8,.75,.7)), mkh(lb, c(.8,.7,.75)), mkh(ly, c(.8,.8,.7))); names(H) <- c("a1","a2","a3","b1","b2","b3","y1","y2","y3")
+mmh <- constructs(composite("A", c("a1","a2","a3")), composite("B", c("b1","b2","b3")), composite("Y", c("y1","y2","y3")),
+                  higher_composite("H", c("A","B"), weights = regression_weights))
+fh <- estimate_pls(H, mmh, relationships(paths(from = "H", to = "Y")))
+ch <- csem(H, "A <~ a1+a2+a3\nB <~ b1+b2+b3\nY <~ y1+y2+y3\nH <~ A+B\nY ~ H", .approach_2ndorder = "2stage",
+           .PLS_modes = list(A = "modeA", B = "modeA", Y = "modeA"), .PLS_weight_scheme_inner = "path", .tolerance = 1e-7, .iter_max = 300)
+pch <- ch$Second_stage$Estimates$Path_estimates
+chk("D1", "HOC (Modo B, dos etapas): β H → Y de SEMinR vs cSEM 2stage", fh$path_coef["H", "Y"], pch[grep("^Y", rownames(pch)), "H"], 5e-3,
+    note = "Difieren en el 4.º decimal: cSEM añade una relación entre dimensiones en la 1.ª etapa.")
+chk("D2", "HOC (Modo B): pesos de las dimensiones sobre H, SEMinR vs cSEM", fh$outer_weights[c("A","B"), "H"], ch$Second_stage$Estimates$Weight_estimates["H", c("A","B")], 1e-2)
+chk("D3", "HOC: la 1.ª etapa de SEMinR (puntuaciones de las dimensiones) equivale a estimar el modelo con las dimensiones como predictores",
+    as.numeric(fh$first_stage_model$path_coef[c("A","B"), "Y"]),
+    as.numeric(estimate_pls(H, constructs(composite("A", c("a1","a2","a3")), composite("B", c("b1","b2","b3")), composite("Y", c("y1","y2","y3"))),
+                            relationships(paths(from = c("A","B"), to = "Y")))$path_coef[c("A","B"), "Y"]), 1e-9)
+
 res <- do.call(rbind, rows)
 print(res[, c("id","quantity","max_diff","tolerance","result")], row.names = FALSE, right = FALSE)
 write.csv(res, file.path(here, "resultados_validacion_avanzada.csv"), row.names = FALSE)

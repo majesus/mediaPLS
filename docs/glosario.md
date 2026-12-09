@@ -186,7 +186,7 @@ El **análisis multigrupo** contrasta directamente la diferencia de un parámetr
 
 El **IPMA** cruza, para un constructo objetivo, la **importancia** de cada antecedente (su efecto total no estandarizado) con su **desempeño** (la media de sus puntuaciones reescaladas de 0 a 100) (Ringle & Sarstedt, 2016). Un constructo de importancia alta y desempeño bajo es candidato a prioridad de gestión; el gráfico no demuestra que intervenir sobre él produzca el efecto estimado. El reescalado depende de los límites de la escala: con los mínimos y máximos observados, el desempeño cambia respecto al que se obtiene con los límites teóricos.
 
-**En mediaPLS:** el IPMA se calcula a nivel de constructo, con la escala teórica declarada o, en su defecto, con los límites observados; la ficha técnica indica cuál se usó.
+**En mediaPLS:** el IPMA se calcula a nivel de constructo y de indicador (peso no estandarizado reescalado × efecto total del constructo; Ringle y Sarstedt, 2016), con la escala teórica declarada o, en su defecto, con los límites observados; la ficha técnica indica cuál se usó.
 
 ### BIPMA (IPMA combinado con NCA)
 
@@ -224,7 +224,7 @@ La **exactitud** del techo es el porcentaje de casos situados en o por debajo de
 
 El **tamaño del efecto *d*** es el cociente entre el área de la zona vacía y el área del **alcance** (*scope*), el rectángulo definido por los límites de X e Y. Dul (2016) propone como referencia 0 < d < 0,10 pequeño, 0,10 ≤ d < 0,30 mediano, 0,30 ≤ d < 0,50 grande y d ≥ 0,50 muy grande. El alcance puede ser **empírico** (mínimos y máximos observados) o **teórico** (límites de la escala); cambiarlo modifica *d*.
 
-**En mediaPLS:** el NCA principal usa el alcance empírico. El alcance teórico se evalúa en el análisis de robustez cuando se declara la escala.
+**En mediaPLS:** el NCA principal ofrece ambos alcances. Con el alcance teórico se declara la escala de los indicadores (1–5, 1–7, 1–10 o 0–100); las puntuaciones se reescalan a 0–100, el alcance es (0, 100, 0, 100) y se valida contra `NCA::nca_analysis(..., scope = ...)`. No es aplicable si un constructo tiene pesos negativos ni con constructos de segundo orden. El análisis de robustez evalúa además el alcance teórico como comprobación.
 
 ### Prueba de permutación
 
@@ -274,11 +274,15 @@ Antes de interpretar una figura, compruebe qué representa cada eje, la escala, 
 
 **En mediaPLS:** la etapa de estimación permite descargar el **script R** equivalente, los **resultados en JSON**, el **informe** en Markdown (.md) o Quarto (.qmd) y un **registro CSV** trazable de cada resultado. El informe incluye la sección de métodos, las tablas con marcas, las figuras incrustadas y las referencias de los análisis ejecutados; los pasajes **[COMPLETAR]** (procedencia de los datos, justificación teórica, tamaño muestral) debe redactarlos la persona investigadora. La etapa **Auditoría** muestra la ficha técnica y permite exportar la especificación del modelo en JSON. Un archivo exportado no es reproducible si no se conservan los datos, las versiones y la semilla.
 
-## 12. Análisis no disponibles en la aplicación
+## 12. Alcance y límites de los análisis avanzados
 
-mediaPLS no estima **constructos de orden superior** (HOC), que representan conceptos integrados por dimensiones de orden inferior y exigen una estrategia de especificación específica (Sarstedt et al., 2019); tampoco ofrece **IPMA a nivel de indicador**. PLSc no está disponible en el motor local ni en los análisis avanzados, que estiman compuestos. El NCA principal no admite alcance teórico, que solo se evalúa en el análisis de robustez.
+Los **constructos de orden superior** (HOC) se estiman únicamente mediante **dos etapas disjuntas** con `higher_composite()` de SEMinR (Sarstedt et al., 2019): en la primera etapa se obtienen las puntuaciones de las dimensiones y en la segunda se forma el HOC como compuesto de esas puntuaciones, con pesos de Modo A (correlación) o de Modo B (regresión). SEMinR 2.6.0 no ofrece indicadores repetidos. Las dimensiones no pueden tener trayectorias propias; el HOC se relaciona en su lugar con otros constructos. La referencia cruzada con cSEM (`.approach_2ndorder = "2stage"`) solo es posible en Modo B y difiere en el tercer decimal porque cSEM añade una relación entre dimensiones en la primera etapa; el Modo A carece de referencia independiente. Los HOC no están disponibles con PLSc, con el motor local, en interacción, multigrupo ni en los análisis adicionales, y el NCA con alcance teórico no los admite.
+
+**PLSc** está disponible en la estimación principal (SEMinR), en la interacción de dos etapas (el término producto se trata como compuesto con ρA = 1; Becker et al., 2018) y en la comparación de trayectorias multigrupo (cSEM con `.disattenuate = TRUE`); MICOM se evalúa sobre los compuestos sin corregir porque se define para compuestos y sus permutaciones con PLSc resultaron inadmisibles con frecuencia. Con PLSc se descartan las remuestras o permutaciones inadmisibles y se exige al menos el 80 % de válidas (criterio propio de la aplicación, sin umbral publicado). Las soluciones inadmisibles (ρA fuera de (0, 1] o cargas estandarizadas superiores a 1) se señalan y no deben interpretarse. El motor local y los análisis adicionales (IPMA, PLSpredict, CVPAT, FIMIX) estiman compuestos.
 
 ## Referencias
+
+Becker, J.-M., Ringle, C. M., & Sarstedt, M. (2018). Estimating moderating effects in PLS-SEM and PLSc-SEM: Interaction term generation*data treatment. *Journal of Applied Structural Equation Modeling, 2*(2), 1–21. https://doi.org/10.47263/jasem.2(2)01
 
 Becker, J.-M., Rai, A., Ringle, C. M., & Völckner, F. (2013). Discovering unobserved heterogeneity in structural equation models to avert validity threats. *MIS Quarterly, 37*(3), 665–694. https://doi.org/10.25300/MISQ/2013/37.3.01
 
