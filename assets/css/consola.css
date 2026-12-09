@@ -452,3 +452,10 @@ svg.zoomable:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .zoom-info section{border-top:var(--rule-fold) solid var(--border);padding:var(--sp-fold) 0}
 .zoom-info h4{margin:0 0 3px;font:800 10px 'Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--dark)}
 .zoom-info section p{margin:0;font-size:13px;line-height:1.5}
+
+/* Constructos de segundo orden (HOC) */
+.hoc-block{margin-top:18px;padding-top:14px;border-top:var(--rule-fold) solid var(--border)}
+.hoc-dims{margin:10px 0;padding:8px 12px;border:var(--rule-fold) solid var(--border);display:grid;gap:6px}
+.hoc-dims legend{font:800 9.5px 'Inter',sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:0 6px}
+.hoc-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px;font-size:12px}
+.hoc-list li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}

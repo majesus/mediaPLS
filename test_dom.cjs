@@ -177,6 +177,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   w.api.state.constructs[0].type="R";
   fs.writeFileSync(dir+"/demo_nca.R",w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712));
   fs.writeFileSync(dir+"/demo_nca_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712));
+  /* Alcance teórico: puntuaciones 0-100 con la escala declarada y scope = c(0, 100, 0, 100) */
+  const theo=w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712,false,[1,7]);
+  assert.match(theo,/mediapls_scores100\(fit, 1, 7\)/);assert.match(theo,/scope=c\(0, 100, 0, 100\)/);
+  assert.doesNotMatch(w.api.makeNcaR(["C1","C2"],"C3","ce_fdh",100,20260712),/scope=c\(0, 100/);
+  fs.writeFileSync(dir+"/demo_nca_theo.R",theo);
+  fs.writeFileSync(dir+"/demo_nca_theo_cr.R",w.api.makeNcaR(["C1","C2"],"C3","cr_fdh",100,20260712,true,[1,7]));
+  assert.match(fs.readFileSync(dir+"/demo_nca_theo_cr.R","utf8"),/scope=c\(0, 100, 0, 100\)/);
+  assert.doesNotMatch(fs.readFileSync(dir+"/demo_nca_theo_cr.R","utf8"),/mediapls_scores100/);
+  {const sel=doc.getElementById("nca-scope");assert.equal(doc.getElementById("nca-scale-field").hidden,true);
+   sel.value="theoretical";sel.dispatchEvent(new w.Event("change",{bubbles:true}));
+   assert.equal(doc.getElementById("nca-scale-field").hidden,false);assert.equal(doc.getElementById("nca-scope-hint").hidden,false);
+   sel.value="empirical";sel.dispatchEvent(new w.Event("change",{bubbles:true}));assert.equal(doc.getElementById("nca-scale-field").hidden,true);}
   doc.getElementById("boot").value="200";
   fs.writeFileSync(dir+"/demo_boot.R",w.api.makeR().code);
   /* PLSc: los bloques R pasan a reflective() (SEMinR aplica la corrección consistente); F sigue en Modo B. */
@@ -188,6 +200,41 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   doc.getElementById("boot").value="0";
   fs.writeFileSync(dir+"/demo_plsc_noboot.R",w.api.makeR().code);
   doc.getElementById("estimator").value="pls";
+  /* Constructos de segundo orden: alta por la interfaz, restricciones y script de SEMinR (higher_composite). */
+  {const keep={constructs:w.api.state.constructs,paths:w.api.state.paths,serial:w.api.state.serial};
+   const [c1,c2,c3]=keep.constructs;
+   w.api.state.constructs=keep.constructs.map(c=>({...c}));w.api.state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];
+   w.eval("renderHoc()");doc.getElementById("hoc-name").value="Segundo orden";
+   w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
+   await doc.getElementById("add-hoc").onclick();
+   assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);       /* dimensiones con trayectorias propias: rechazado */
+   w.api.state.paths=[];w.eval("renderHoc()");
+   w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
+   await doc.getElementById("add-hoc").onclick();                                  /* alta válida por la interfaz */
+   const created=w.api.state.constructs.find(c=>c.type==="H");
+   assert.equal(JSON.stringify([created.dims,created.hmode]),JSON.stringify([["C1","C2"],"A"]));
+   assert.equal(doc.querySelectorAll("#hoc-list li").length,1);
+   assert.equal(doc.querySelectorAll("#path-grid thead th").length,1+2);            /* origen + C3 + HOC: las dimensiones no aparecen */
+   assert.equal(doc.querySelectorAll("#grid thead th").length,1+3);           /* matriz de medida sin la columna del HOC */
+   doc.querySelector("#hoc-list button[data-hoc]").click();
+   assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);
+   w.api.state.paths=[["C4","C3"]];
+   w.api.state.constructs.push({id:"C4",name:"Segundo orden",type:"H",items:[],dims:["C1","C2"],hmode:"A",why:""});
+   const hocCode=w.api.makeR().code;
+   assert.match(hocCode,/higher_composite\("C4", c\("C1","C2"\), weights = correlation_weights\)/);
+   assert.match(hocCode,/paths\(from="C4", to="C3"\)/);
+   assert.ok(hocCode.indexOf("higher_composite")>hocCode.indexOf('composite("C3"'));
+   fs.writeFileSync(dir+"/demo_hoc.R",hocCode.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   doc.getElementById("boot").value="200";
+   fs.writeFileSync(dir+"/demo_hoc_boot.R",w.api.makeR().code.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   doc.getElementById("boot").value="0";
+   w.api.state.constructs.find(c=>c.type==="H").hmode="B";
+   const hocB=w.api.makeR().code;assert.match(hocB,/weights = regression_weights\)/);
+   fs.writeFileSync(dir+"/demo_hocB.R",hocB.replace(/^set\.seed.*$/m,"set.seed(1)"));
+   w.api.state.constructs.find(c=>c.type==="H").hmode="A";
+   assert.throws(()=>w.api.makeModeration("C4","C3","C3",100),/segundo orden/);
+   doc.getElementById("estimator").value="plsc";assert.throws(()=>w.api.prepared(),/PLSc/);doc.getElementById("estimator").value="pls";
+   w.api.state.constructs=keep.constructs;w.api.state.paths=keep.paths;w.api.state.serial=keep.serial;}
   doc.getElementById("boot").value="200";
   w.api.renderResults({paths:[{from:"C1",to:"C2",beta:-.2}],r2:[{construct:"C2",R2:.04}],
     formative_VIF:[{construct:"C1",indicator:"I0",VIF:2.1}],
@@ -222,6 +269,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.match(mod.code,/interaction_term\(iv="C1", moderator="C2", method=two_stage\)/);
   assert.match(mod.code,/paths\(from="C1\*C2", to="C3"\)/);
   assert.throws(()=>w.api.makeModeration("C1","C3","C2",200),/ciclo/);
+  assert.doesNotMatch(mod.code,/reflective\(|plsc=TRUE/);
+  const estSel=doc.getElementById("estimator");estSel.value="plsc";
+  const modC=w.api.makeModeration("C1","C2","C3",200);
+  assert.match(modC.code,/reflective\("C1", c\(/);
+  assert.doesNotMatch(modC.code,/composite\("C1"/);
+  assert.match(modC.code,/200,\d+,plsc=TRUE\)/);
+  assert.equal(modC.meta.estimator,"plsc");
+  assert.equal(w.eval("plscItems({estimator:\"plsc\",admissible:false},\"mod\")").map(i=>i.worst).join(),"bad,ok");
+  assert.equal(w.eval("plscItems({estimator:\"pls\"},\"mod\")").length,0);
+  estSel.value="pls";
   const points=[-1,0,1].flatMap(m=>[-1,0,1].map(x=>({moderator:m,x,y:x*(1+m)})));
   doc.getElementById("mod-results").innerHTML=w.api.moderationPlot({lines:points}, mod.meta);
   assert.equal(doc.querySelectorAll("#mod-results polyline").length,3);
@@ -231,6 +288,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
   assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
   assert.match(groups.code,/C3 ~ C2/);
+  assert.doesNotMatch(groups.code,/=~|plsc=TRUE/);
+  estSel.value="plsc";
+  const groupsC=w.api.makeGroups("10","A","B",199);
+  assert.match(groupsC.code,/C1 =~ I0/);
+  assert.match(groupsC.code,/,plsc=TRUE\)/);
+  estSel.value="pls";
   // Umbrales críticos y lectura sencilla
   const html=w.api.output("Cargas externas",[{construct:"C1",indicator:"I0",loading:.82},{construct:"C1",indicator:"I1",loading:.55},{construct:"C1",indicator:"I2",loading:.31}],"x");
   const box=doc.createElement("div");box.innerHTML=html;
@@ -266,6 +329,13 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  /* IPMA de indicadores: segunda figura y tabla propias */
+  w.api.renderExtra("ipma",{target:"C3",ipma:[{construct:"C1",importance:.5,importance_std:.5,performance:40,prioridad:"Prioridad de mejora"}],mean_importance:.5,mean_performance:40,
+    indicators:[{construct:"C1",indicator:"I0",weight_rescaled:.4,importance:.2,performance:35,prioridad:"Prioridad de mejora"},{construct:"C1",indicator:"I1",weight_rescaled:.6,importance:.3,performance:44,prioridad:"Mantener"}],
+    mean_importance_indicators:.25,mean_performance_indicators:39.5,performance_target:50,lectura:["x"],nota:"n"},{});
+  assert.equal(doc.querySelectorAll("#x-results svg").length,2);
+  assert.equal(doc.querySelectorAll("#x-results svg")[1].querySelectorAll("circle").length,2);
+  assert.match(doc.getElementById("x-results").textContent,/IPMA por indicador/);
   // BIPMA, robustez NCA y potencia
   doc.getElementById("x-kind").value="bipma";w.api.renderExtraControls();
   assert.equal(doc.querySelectorAll("#x-target option").length,3);

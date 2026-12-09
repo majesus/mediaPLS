@@ -80,8 +80,8 @@ async function loadDemo(){$("decimal").value=".";$("sep").value=",";await load(d
 $("demo").onclick=guard(async()=>{await loadDemo();$("descriptive")?.scrollIntoView?.({block:"start"});});
 $("file").addEventListener("change",e=>{const f=e.target.files[0];$("file-name").textContent=f?f.name:"Ningún archivo seleccionado";});
 function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";$("preview").innerHTML=state.headers.length?'<details><summary>Vista de los datos (10 casos)</summary>'+table(state.headers,state.rows.slice(0,10))+'</details>':"";
- renderMeasureMatrix(c,eligible);renderDescriptive();
- const old=$("outcome").value;$("outcome").innerHTML=c.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
+ renderMeasureMatrix(c.filter(x=>!isHoc(x)),eligible);renderHoc();renderDescriptive();
+ const old=$("outcome").value;$("outcome").innerHTML=c.filter(x=>!hocDimIds().has(x.id)).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
  renderPathMatrix();graph();conditions();renderAdvanced();audit();
  $("measure-count").textContent=c.length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
  $("structure-count").textContent=state.paths.length+" trayectorias especificadas";}
@@ -89,7 +89,7 @@ function renderMeasureMatrix(c,eligible){
  const grid=$("grid");
  grid.innerHTML=c.length?table(["Indicador",...c.map(x=>x.name)],state.headers.map((h,i)=>[h,...c.map(()=>eligible[i]?"":"—")])):'<p class="hint">Añada un constructo y cargue los datos.</p>';
  if(!c.length)return;
- grid.querySelectorAll("thead th").forEach((th,j)=>{if(!j)return;const x=c[j-1];const btn=document.createElement("button");btn.type="button";btn.className="matrix-delete";btn.textContent="×";btn.title="Eliminar "+x.name;btn.setAttribute("aria-label",btn.title);btn.onclick=()=>{state.constructs=state.constructs.filter(y=>y!==x);state.paths=state.paths.filter(p=>!p.includes(x.id));invalidate();render();};th.appendChild(btn);});
+ grid.querySelectorAll("thead th").forEach((th,j)=>{if(!j)return;const x=c[j-1];const btn=document.createElement("button");btn.type="button";btn.className="matrix-delete";btn.textContent="×";btn.title="Eliminar "+x.name;btn.setAttribute("aria-label",btn.title);btn.onclick=()=>{const gone=new Set([x.id,...state.constructs.filter(h=>isHoc(h)&&h.dims.includes(x.id)).map(h=>h.id)]);state.constructs=state.constructs.filter(y=>!gone.has(y.id));state.paths=state.paths.filter(q=>!q.some(i=>gone.has(i)));invalidate();render();};th.appendChild(btn);});
  grid.querySelectorAll("tbody tr").forEach((tr,i)=>c.forEach((x,j)=>{
   if(!eligible[i])return;
   const cell=tr.cells[j+1],wrap=document.createElement("div");wrap.className="matrix-ticks";
@@ -108,6 +108,32 @@ function renderMeasureMatrix(c,eligible){
  }));
 }
 const label=id=>state.constructs.find(c=>c.id===id)?.name||id;
+/* Constructos de segundo orden (HOC): {type:"H", dims:[ids de primer orden], hmode:"A"|"B"}. Dos etapas disjuntas de SEMinR. */
+const isHoc=c=>c.type==="H";
+const hocDimIds=()=>new Set(state.constructs.filter(isHoc).flatMap(c=>c.dims||[]));
+const hasHoc=()=>state.constructs.some(isHoc);
+const cfgPlsc=()=>$("estimator")?.value==="plsc";
+const noHoc=what=>{if(hasHoc())throw Error(what+" no admite constructos de segundo orden en esta versión; solo la estimación del modelo y el NCA los incluyen.");};
+function renderHoc(){
+  const box=$("hoc-block");if(!box)return;
+  const taken=hocDimIds(),usable=state.constructs.filter(c=>!isHoc(c)&&c.items.length&&!taken.has(c.id));
+  const checked=[...document.querySelectorAll("#hoc-dim-list input:checked")].map(e=>e.value);
+  $("hoc-dim-list").innerHTML=usable.length?usable.map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(checked.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join(""):'<span class="hint">Defina antes al menos dos constructos de primer orden con indicadores.</span>';
+  $("hoc-list").innerHTML=state.constructs.filter(isHoc).map(c=>'<li><b>'+esc(c.name)+'</b> ← '+c.dims.map(d=>esc(label(d))).join(", ")+' · pesos Modo '+c.hmode+' <button type="button" class="matrix-delete" data-hoc="'+c.id+'" aria-label="Eliminar '+esc(c.name)+'">×</button></li>').join("");
+  $("hoc-list").querySelectorAll("button[data-hoc]").forEach(b=>b.onclick=()=>{if(busy)return;const id=b.dataset.hoc;
+    state.constructs=state.constructs.filter(c=>c.id!==id);state.paths=state.paths.filter(q=>!q.includes(id));invalidate();render();status("Constructo de segundo orden eliminado.");});
+}
+function addHoc(){
+  const name=$("hoc-name").value.trim(),dims=[...document.querySelectorAll("#hoc-dim-list input:checked")].map(e=>e.value);
+  if(!name||state.constructs.some(c=>c.name===name))throw Error("Introduzca un nombre único para el constructo de segundo orden.");
+  if(dims.length<2)throw Error("Un constructo de segundo orden necesita al menos dos dimensiones.");
+  if($("estimator")?.value==="plsc")throw Error("Los constructos de segundo orden no están disponibles con PLSc; seleccione PLS clásico.");
+  const used=dims.filter(d=>state.paths.some(q=>q.includes(d)));
+  if(used.length)throw Error("Las dimensiones no pueden tener trayectorias propias: elimine las de "+used.map(label).join(", ")+" y relacione el HOC en su lugar.");
+  state.constructs.push({id:"C"+(++state.serial),name,type:"H",items:[],dims,hmode:$("hoc-mode").value,why:""});
+  $("hoc-name").value="";invalidate();render();status("Constructo de segundo orden añadido: "+name+".");
+}
+if($("add-hoc"))$("add-hoc").onclick=guard(addHoc);
 function topo(){const done=[];while(done.length<state.constructs.length){const next=state.constructs.find(c=>!done.includes(c.id)&&state.paths.filter(p=>p[1]===c.id).every(p=>done.includes(p[0])));if(!next)throw Error("El modelo contiene un ciclo.");done.push(next.id);}return done;}
 
 function togglePath(from,to,checked){
@@ -119,7 +145,7 @@ function togglePath(from,to,checked){
  invalidate();render();status("Modelo actualizado · "+state.paths.length+" trayectorias.");
 }
 function renderPathMatrix(){
- const c=state.constructs;
+ const c=state.constructs.filter(x=>!hocDimIds().has(x.id));
  $("path-grid").innerHTML=c.length>1?table(["Origen ↓ / Destino →",...c.map(x=>x.name)],c.map(x=>[x.name,...c.map(()=> "")])):'<p class="hint">Añada al menos dos constructos para definir relaciones.</p>';
  $("path-grid").querySelectorAll("tbody tr").forEach((tr,i)=>c.forEach((y,j)=>{
    const x=c[i], cell=tr.cells[j+1];if(i===j){cell.textContent="—";return;}
@@ -128,7 +154,7 @@ function renderPathMatrix(){
  }));
 }
 function modelSvg(vertical,arrow,annot=null){
- const c=state.constructs;
+ const c=state.constructs.filter(x=>!hocDimIds().has(x.id));
  const levels={};for(const id of topo())levels[id]=Math.max(0,...state.paths.filter(p=>p[1]===id).map(p=>levels[p[0]]+1));
  const groups=Array.from({length:Math.max(...Object.values(levels))+1},(_,i)=>c.filter(x=>levels[x.id]===i));
  const longPaths=state.paths.map((p,i)=>({p,i})).filter(({p})=>levels[p[1]]-levels[p[0]]>1);
@@ -156,20 +182,22 @@ function modelSvg(vertical,arrow,annot=null){
  return '<svg class="graph" role="img" aria-label="Modelo estructural con '+state.paths.length+' trayectorias" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><defs><marker id="'+arrow+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#C8102E"/></marker></defs>'+lines+nodes+'</svg>';
 }
 function graph(vertical=window.matchMedia?.("(max-width: 560px)").matches||false){
- const c=state.constructs, targets=["graph","graph-zoom"];
+ const c=state.constructs.filter(x=>!hocDimIds().has(x.id)), targets=["graph","graph-zoom"];
  $("graph-count").textContent=state.paths.length+" relaciones";
  if(!c.length){targets.forEach(id=>$(id).innerHTML='<p class="hint">Añada constructos para visualizar el modelo.</p>');return;}
  for(const target of targets)$(target).innerHTML=modelSvg(vertical,"arrow-"+target);
 }
 window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph());
-function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
+function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value&&!hocDimIds().has(c.id)).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
 $("outcome").onchange=()=>{conditions();invalidateNCA();};
 function invalidateNCA(){state.nca=null;reportState();$("nca-results").innerHTML="";audit();}
-for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed"])$(id).onchange=invalidateNCA;
+for(const id of ["ceiling","perms","necessity","nq1","nq2","nq3","confirmed","nca-scope","nca-scale"])$(id).onchange=invalidateNCA;
+function ncaScale(){return $("nca-scope").value==="theoretical"?$("nca-scale").value.split(",").map(Number):null;}
+$("nca-scope").addEventListener("change",()=>{const t=$("nca-scope").value==="theoretical";$("nca-scale-field").hidden=!t;$("nca-scope-hint").hidden=!t;});
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
-function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc;
+function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc||hasHoc();
   const tech=plsc?(hasF?"PLSc (PLS consistente) para los reflectivos y compuestos en Modo B para los formativos":"PLSc (PLS consistente), con los constructos reflectivos como factores comunes"):hasF?"PLS-SEM clásico, con constructos reflectivos en Modo A y formativos en Modo B":"PLS-SEM clásico, con todos los constructos reflectivos en Modo A";
   const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
   if(req==="auto")t="<b>Técnica aplicada:</b> "+tech+". El cálculo se realiza automáticamente con "+prog+".";
@@ -181,13 +209,13 @@ function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value
   return Number.isFinite(v)?Math.min(100000,Math.max(100,v)):1000;}
 document.addEventListener("change",e=>{const t=e.target;if(t?.classList?.contains("reps-sel")){const c=$(t.id+"-custom");if(c){c.hidden=t.value!=="custom";if(!c.hidden)c.focus();}}});
 function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,estimator:$("estimator")?.value||"pls",bootstrap:repsValue("boot"),constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator_label:($("estimator")?.value==="plsc"?"PLSc: reflective common factors (Dijkstra-Henseler); formative composites Mode B":"PLS composites Mode A / Mode B"),alpha:.05};}
-function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;for(const x of c){if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length,sourceRows:kept.map(i=>selection[i]+1)};}
+function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;const dimIds=hocDimIds();for(const x of c){if(isHoc(x)){if(!x.dims||x.dims.length<2||x.dims.some(d=>!c.some(y=>y.id===d&&!isHoc(y))))throw Error("El constructo de segundo orden "+x.name+" necesita al menos dos dimensiones de primer orden.");if(cfgPlsc())throw Error("Los constructos de segundo orden no están disponibles con PLSc.");}else if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(dimIds.has(x.id)){if(state.paths.some(p=>p.includes(x.id)))throw Error("La dimensión "+x.name+" no puede tener trayectorias propias; relacione el constructo de segundo orden.");continue;}if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length,sourceRows:kept.map(i=>selection[i]+1)};}
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
 /* Estimador: «pls» = compuestos (Modo A para R, Modo B para F); «plsc» = PLS consistente (Dijkstra y Henseler, 2015):
    los bloques R se declaran con reflective() y SEMinR aplica la corrección PLSc a cargas y trayectorias (factores comunes).
    Los bloques F siguen siendo compuestos en Modo B. Validado contra cSEM::csem(.disattenuate = TRUE) en test_R.R. */
 function makeR(nca=false){const prep=prepared(),cfg=contract(),plsc=cfg.estimator==="plsc";const items=c=>'c('+c.items.map(i=>'"I'+i+'"').join(",")+')';
- const mm=cfg.constructs.map(c=>plsc&&c.type==="R"?'reflective("'+c.id+'", '+items(c)+')':'composite("'+c.id+'", '+items(c)+', weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
+ const mm=[...cfg.constructs.filter(c=>!isHoc(c)),...cfg.constructs.filter(isHoc)].map(c=>isHoc(c)?'higher_composite("'+c.id+'", c('+c.dims.map(d=>'"'+d+'"').join(",")+'), weights = '+(c.hmode==="B"?"regression_weights":"correlation_weights")+')':plsc&&c.type==="R"?'reflective("'+c.id+'", '+items(c)+')':'composite("'+c.id+'", '+items(c)+', weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
  const fitCode=code.slice(0,code.lastIndexOf("s <- summary(fit)"));
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
@@ -562,6 +590,7 @@ function ncaTables(result) {
   const omitted=(result.effects||[]).filter(row=>!ncaSupported(row)).map(row=>label(row.condition));
   return {effects,verdicts,sens,shown,omitted};
 }
+function ncaScopeText(r){return r.scale?"alcance teórico (puntuaciones 0–100; escala de los indicadores "+r.scale[0]+" a "+r.scale[1]+")":"alcance empírico";}
 function renderNca(result) {
   const {effects,verdicts,sens,shown,omitted}=ncaTables(result);
   const technique=result.ceiling.toUpperCase().replace("_","-");
@@ -578,12 +607,12 @@ function renderNca(result) {
       '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
     '</ul></details>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
-    esc(technique)+' · alcance empírico · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
+    esc(technique)+' · '+ncaScopeText(result)+' · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
     ncaFigures(result)+output("Veredicto cuantitativo de necesidad",verdicts,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05. No es una conclusión completa sin argumento teórico.",{open:true})+
     output("Tamaño del efecto d y prueba de permutación",effects,"Tamaño del efecto d y prueba de permutación; no es un efecto promedio como el de PLS.")+
     output("Sensibilidad de los umbrales",sens,"Comprobación de robustez con umbrales alternativos. La comprobación con la otra técnica de techo (CE-FDH frente a CR-FDH) requiere repetir el cálculo con ella.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
-      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al rango observado.")).join("")+
+      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
     (omitted.length?'<p class="hint">No se muestran cuellos de botella de '+esc(omitted.join(", "))+': solo se interpretan para condiciones con necesidad respaldada.</p>':"")+
     output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
@@ -709,8 +738,10 @@ function pythonCall(payload,job){
 }
 $("run").onclick=guard(async()=>{
  const script=makeR(),{prep}=script,cfg=contract();
- const hasF=cfg.constructs.some(c=>c.type==="F");
- const requested=$("engine").value,engine=requested==="auto"?(hasF||cfg.estimator==="plsc"?"r":"python"):requested;
+ const hasF=cfg.constructs.some(c=>c.type==="F"),hasH=cfg.constructs.some(isHoc);
+ const requested=$("engine").value,engine=requested==="auto"?(hasF||hasH||cfg.estimator==="plsc"?"r":"python"):requested;
+ if(hasH&&engine==="python")throw Error("Los constructos de segundo orden requieren SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
+ if(hasH&&cfg.estimator==="plsc")throw Error("Los constructos de segundo orden no están disponibles con PLSc.");
  if(engine==="python"&&hasF)throw Error("Los bloques formativos requieren SEMinR (R en navegador). Seleccione ese motor.");
  if(engine==="python"&&cfg.estimator==="plsc")throw Error("PLSc requiere SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
  const job=beginCalculation("Estimación PLS-SEM",$("run"));
@@ -763,7 +794,7 @@ $("registry").onclick=()=>download("result_registry.csv",registryCsv({pls:state.
 $("export").onclick=()=>download(RESULTS_FILE,JSON.stringify({...state.result,nca:state.nca,
   extras:state.extras,advanced:state.advanced},null,2),"application/json");
 $("contract").onclick=()=>download("mediaPLS-modelo.json",JSON.stringify(contract(),null,2),"application/json");
-function audit(){$("audit-result").innerHTML=table(["Elemento","Estado"],[["Archivo",state.name||"No cargado"],["SHA-256",state.hash||"—"],["N inicial",state.rows.length],["Constructos",state.constructs.length],["Trayectorias",state.paths.length],["Especificación de medida",state.constructs.length&&state.constructs.every(c=>c.items.length)?"Indicadores asignados":"Pendiente"],["Estimación",state.result?"Disponible":"Pendiente"],["NCA",state.nca?"Disponible":"Pendiente"],["Validación de publicación","Revisión independiente requerida"]]);}
+function audit(){$("audit-result").innerHTML=table(["Elemento","Estado"],[["Archivo",state.name||"No cargado"],["SHA-256",state.hash||"—"],["N inicial",state.rows.length],["Constructos",state.constructs.length],["Trayectorias",state.paths.length],["Especificación de medida",state.constructs.length&&state.constructs.every(c=>c.items.length||isHoc(c))?"Indicadores asignados":"Pendiente"],["Estimación",state.result?"Disponible":"Pendiente"],["NCA",state.nca?"Disponible":"Pendiente"],["Validación de publicación","Revisión independiente requerida"]]);}
 const NCA_SCORES_FILE="mediaPLS-NCA-puntuaciones.csv";
 function ncaScoresCsv(scores, columns) {
   const values=columns.map(id=>scores?.[id]);
@@ -772,15 +803,30 @@ function ncaScoresCsv(scores, columns) {
     throw Error("Faltan puntuaciones válidas del modelo estimado para calcular NCA.");
   return csv(columns,values[0].map((_,row)=>values.map(col=>col[row])));
 }
-function makeNcaR(conditions, outcome, ceiling, perms, seed, fromCsv=false) {
+/* Puntuaciones 0-100 (Ringle y Sarstedt, 2016) desde un ajuste de SEMinR: pesos externos no estandarizados reescalados a suma 1
+   e indicadores reescalados con el rango declarado de la escala. Alcance teórico de NCA = rectángulo 0-100. */
+const SCORES100_R=`mediapls_scores100 <- function(fit, lo, hi) {
+  mm <- fit$mmMatrix; raw <- fit$rawdata; w <- fit$outer_weights
+  out <- lapply(setNames(nm = fit$constructs), function(cn) {
+    items <- mm[mm[, "construct"] == cn, "measurement"]
+    rw <- w[items, cn] / vapply(items, function(i) sd(raw[[i]]), numeric(1))
+    if (length(items) > 1 && any(rw < 0)) stop("El constructo ", cn, " tiene pesos negativos: su puntuación 0-100 no es interpretable.")
+    wn <- rw / sum(rw)
+    as.numeric(((as.matrix(raw[, items, drop = FALSE]) - lo) / (hi - lo) * 100) %*% wn)
+  })
+  as.data.frame(out, check.names = FALSE)
+}
+`;
+function makeNcaR(conditions, outcome, ceiling, perms, seed, fromCsv=false, scale=null) {
+  const theoretical=Array.isArray(scale);
   return `library(NCA)
 library(jsonlite)
 set.seed(${seed})
 conditions <- c(${conditions.map(rstr).join(",")})
 target <- ${rstr(outcome)}
 method <- ${rstr(ceiling)}
-scores <- ${fromCsv ? "read.csv("+rstr(NCA_SCORES_FILE)+", check.names=FALSE)" : "as.data.frame(fit$construct_scores)"}
-res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,
+${theoretical&&!fromCsv?SCORES100_R:""}scores <- ${fromCsv ? "read.csv("+rstr(NCA_SCORES_FILE)+", check.names=FALSE)" : theoretical?"mediapls_scores100(fit, "+scale[0]+", "+scale[1]+")":"as.data.frame(fit$construct_scores)"}
+res_nca <- NCA::nca_analysis(scores, conditions, target, ceilings=method,${theoretical?"\n  scope=c(0, 100, 0, 100),":""}
   bottleneck.x="percentage.range", bottleneck.y="percentage.range", steps=10, test.rep=${perms})
 raw <- paste(capture.output(withCallingHandlers(
   NCA::nca_output(res_nca, plots=FALSE, summaries=TRUE, bottlenecks=TRUE, test=TRUE),
@@ -848,15 +894,26 @@ $("run-nca").onclick=guard(async()=>{
   const outcome=$("outcome").value, conditions=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);
   if(!conditions.length)throw Error("Seleccione al menos una condición.");
   const ceiling=$("ceiling").value, perms=+$("perms").value, seed=+$("seed").value;
-  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:"empírico",hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
+  const scale=ncaScale();
+  if(scale&&hasHoc())throw Error("El alcance teórico (puntuaciones 0-100) no está disponible con constructos de segundo orden; use el alcance empírico.");
+  const common={conditions,outcome,ceiling,permutations:perms,seed,scope:scale?"teórico":"empírico",scale,hypothesis:$("necessity").value,theory:["nq1","nq2","nq3"].map(id=>$(id).value.trim())};
   const local=state.result.engine==="python";
   const usePython=local&&ceiling==="ce_fdh";
-  const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local);
-  const scoresCsv=local&&!usePython?ncaScoresCsv(state.result.results.scores,[...conditions,outcome]):null;
+  const prep0=scale&&local?prepared():null;
+  const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local,scale);
+  let scoresCsv=null;
   const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));
   try {
+    if(local&&!usePython){
+      if(scale){
+        job.stage("Reescalando las puntuaciones de 0 a 100");
+        const sc=await pythonCall({action:"scores100",csv:prep0.data,contract:contract(),options:{scale_min:scale[0],scale_max:scale[1]}},job);
+        if(sc.negative_weights?.some(id=>id===outcome||conditions.includes(id)))throw Error("Alcance teórico no aplicable: algún constructo tiene pesos negativos y su puntuación 0-100 no es interpretable.");
+        scoresCsv=ncaScoresCsv(sc.scores,[...conditions,outcome]);
+      } else scoresCsv=ncaScoresCsv(state.result.results.scores,[...conditions,outcome]);
+    }
     if(usePython) {
-      const result=await pythonCall({action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
+      const result=await pythonCall(scale?{action:"nca",csv:prep0.data,contract:contract(),scale,outcome,conditions,ceiling,perms,seed}:{action:"nca",scores:state.result.results.scores,outcome,conditions,ceiling,perms,seed},job);
       state.nca={...result,...common,engine:"NCA local (Python)"};
     } else {
       const r=await getR(local?["NCA","jsonlite"]:["seminr","NCA","jsonlite"],job);
@@ -951,6 +1008,7 @@ function clearAdvanced() {
   $("mga-confirm").checked=false;
 }
 function makeModeration(x,w,y,reps) {
+  noHoc("El análisis de interacción");
   const prep=prepared(),cfg=contract();
   if(new Set([x,w,y]).size!==3||!cfg.constructs.some(c=>c.id===w)||
      !cfg.paths.some(([a,b])=>a===x&&b===y))throw Error("Selecciona una trayectoria y un moderador distinto de sus extremos.");
@@ -960,19 +1018,21 @@ function makeModeration(x,w,y,reps) {
     edges.push([w,y]);
   }
   edges.push([x+"*"+w,y]);
-  const blocks=cfg.constructs.map(c=>"composite("+rstr(c.id)+", c("+
-    c.items.map(i=>rstr("I"+i)).join(",")+"), weights="+(c.type==="F"?"mode_B":"mode_A")+")");
+  const plsc=cfg.estimator==="plsc";
+  const blocks=cfg.constructs.map(c=>(plsc&&c.type==="R"?"reflective(":"composite(")+rstr(c.id)+", c("+
+    c.items.map(i=>rstr("I"+i)).join(",")+")"+(plsc&&c.type==="R"?"":", weights="+(c.type==="F"?"mode_B":"mode_A"))+")");
   blocks.push("interaction_term(iv="+rstr(x)+", moderator="+rstr(w)+", method=two_stage)");
   const paths=edges.map(([a,b])=>"paths(from="+rstr(a)+", to="+rstr(b)+")");
   const code=`library(seminr)
 d <- read.csv("advanced_data.csv", check.names=FALSE)
 mm <- constructs(${blocks.join(",\n  ")})
 sm <- relationships(${paths.join(",\n  ")})
-result <- mediapls_fit_moderation(d,mm,sm,${[x,w,y].map(rstr).join(",")},${reps},${cfg.seed})
+result <- mediapls_fit_moderation(d,mm,sm,${[x,w,y].map(rstr).join(",")},${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
 `;
-  return {code,prep,meta:{predictor:x,moderator:w,outcome:y,paths:edges,method:"two_stage",seed:cfg.seed,reps}};
+  return {code,prep,meta:{predictor:x,moderator:w,outcome:y,paths:edges,method:"two_stage",estimator:cfg.estimator,seed:cfg.seed,reps}};
 }
 function makeGroups(index,a,b,reps) {
+  noHoc("El análisis multigrupo");
   if(index===""||!a||!b||a===b)throw Error("Selecciona dos categorías distintas.");
   const cfg=contract();
   const selection=[], groupCodes=[];
@@ -984,13 +1044,14 @@ function makeGroups(index,a,b,reps) {
   const countA=prep.groups.filter(code=>code===1).length;
   if(Math.min(countA,prep.n-countA)<12)throw Error("Se necesitan al menos 12 casos completos por categoría para ejecutar este módulo.");
   const structural=cfg.paths.map(([from,to])=>to+" ~ "+from).join("\n");
-  const measurement=cfg.constructs.map(c=>c.id+" <~ "+c.items.map(i=>"I"+i).join(" + ")).join("\n");
+  const plsc=cfg.estimator==="plsc";
+  const measurement=cfg.constructs.map(c=>c.id+(plsc&&c.type==="R"?" =~ ":" <~ ")+c.items.map(i=>"I"+i).join(" + ")).join("\n");
   const modes=cfg.constructs.map(c=>c.id+"="+rstr(c.type==="F"?"modeB":"modeA")).join(",");
   const code=`d <- read.csv("advanced_data.csv", check.names=FALSE)
-result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed})
+result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
 `;
   return {code,prep,meta:{column:state.headers[+index],groupA:a,groupB:b,
-    excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm",seed:cfg.seed,reps}};
+    excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm",estimator:cfg.estimator,seed:cfg.seed,reps}};
 }
 function moderationPlot(result,meta) {
   const colors=["#31526c","#252525","#c8102e"],styles=["6 4","","2 4"],levels=[-1,0,1];
@@ -1011,11 +1072,21 @@ function moderationPlot(result,meta) {
 }
 const figBlock=html=>html?figHead("Figura")+'<div class="nca-figures">'+html+'</div>':"";
 const figHead=(head,tail="")=>'<div class="modhead fig-head"><div class="legend-line"><b>'+head+'</b>'+(tail?'<span class="legend-tail">'+tail+'</span>':'')+'</div></div>';
+function plscItems(result,kind){
+  if(result.estimator!=="plsc")return [];
+  const bad=result.admissible===false;
+  const items=[];
+  if(bad)items.push({worst:"bad",text:"La solución PLSc es inadmisible (ρA fuera de (0, 1] o cargas estandarizadas > 1): las estimaciones no son interpretables como estimaciones consistentes del modelo de factores comunes. Revise indicadores y tamaño muestral antes de interpretar.",plain:"Es frecuente con pocas observaciones o indicadores poco correlacionados."});
+  items.push({worst:"ok",text:kind==="mod"?"Estimación PLSc: los bloques reflectivos se corrigen por atenuación (Dijkstra y Henseler, 2015). El término de interacción de la segunda etapa se trata como compuesto (ρA = 1), de modo que subsiste un sesgo residual (Becker et al., 2018); las remuestras con solución inadmisible se descartan.":
+    "Estimación PLSc en cSEM (.disattenuate = TRUE) para comparar trayectorias: los constructos reflectivos se corrigen por atenuación y los formativos no. MICOM se evalúa sobre los compuestos sin corregir, porque se define para compuestos (Henseler et al., 2016) y sus permutaciones PLSc resultaron inadmisibles con frecuencia.",plain:""});
+  if(result.estimator==="plsc"&&Number.isFinite(result.mga_valid))items.push({worst:"warn",text:"Con PLSc se descartan las permutaciones con solución inadmisible ("+result.mga_valid+" de "+result.reps+" válidas en la comparación de trayectorias). Se exige al menos el 80 % de remuestras válidas (criterio propio, sin umbral publicado); el valor p se calcula solo con las válidas.",plain:""});
+  return items;
+}
 function moderationReading(result,meta){
   const [x,w,y]=[label(meta.predictor),label(meta.moderator),label(meta.outcome)];
   const ok=result.ci.every(Number.isFinite),excl=ok&&(result.ci[0]>0||result.ci[1]<0);
   const sl=result.slopes||[],at=v=>sl.find(r=>r.moderator===v);
-  const items=[
+  const items=[...plscItems(result,"mod"),
     {worst:!ok?"warn":excl?"ok":"bad",text:!ok?"No hay remuestras válidas suficientes para un intervalo: la interacción no puede valorarse.":
       excl?"La interacción es distinta de cero (su IC 95 % no incluye el cero): el efecto de "+x+" sobre "+y+" cambia según "+w+".":
       "La interacción no es concluyente (su IC 95 % incluye el cero): no hay evidencia de que "+w+" modifique el efecto de "+x+" sobre "+y+".",
@@ -1025,7 +1096,7 @@ function moderationReading(result,meta){
   return readingBlock(items);
 }
 function groupsReading(result,meta,mga){
-  const items=[{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
+  const items=[...plscItems(result,"mga"),{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
     "La invariancia composicional no se cumple: los compuestos no se forman igual en ambos grupos y comparar trayectorias no es legítimo.",plain:"MICOM (Henseler et al., 2016) comprueba antes de comparar que el instrumento mide lo mismo en ambos grupos."},
     {worst:result.full?"ok":"warn",text:result.full?"Además, medias y varianzas no difieren: invariancia total. Podría analizarse la muestra conjunta.":"Medias o varianzas difieren en algún constructo: invariancia parcial; compare trayectorias, no medias.",plain:""}];
   if(mga.length){const d=mga.filter(r=>r.p_holm<.05);items.push({worst:"ok",text:d.length?"Difieren entre grupos (p de Holm < 0,05): "+d.map(r=>r.path).join(", ")+".":"Ninguna trayectoria difiere significativamente entre grupos (p de Holm ≥ 0,05).",plain:"Una diferencia no significativa no prueba que los efectos sean iguales; con grupos pequeños la prueba tiene poca potencia."});}
@@ -1042,7 +1113,7 @@ async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=3",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=6",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1210,6 +1281,7 @@ function renderExtraControls() {
 function xPrepare(kind) {
   const need=kind==="modmed"?4:kind==="ipma"||kind==="predict"||kind==="cvpat"||kind==="indirect"||kind==="fimix"?2:2;
   if(state.constructs.length<need)throw Error("Defina al menos "+need+" constructos y sus trayectorias.");
+  noHoc("El motor local de los análisis adicionales");
   if(state.constructs.some(c=>c.type==="F"))throw Error("El motor local solo admite bloques reflectivos (Mode A).");
   return prepared();
 }
@@ -1249,18 +1321,20 @@ function xRequest(kind) {
   }
   throw Error("Análisis desconocido.");
 }
-function ipmaPlot(result) {
-  const rows=result.ipma.filter(row=>Number.isFinite(row.importance)&&Number.isFinite(row.performance));
+function ipmaPlot(result, indicators=false) {
+  const rows=(indicators?result.indicators:result.ipma).filter(row=>Number.isFinite(row.importance)&&Number.isFinite(row.performance));
+  const mi=indicators?result.mean_importance_indicators:result.mean_importance, mp=indicators?result.mean_performance_indicators:result.mean_performance;
+  const name=r=>indicators?pretty(r.indicator):label(r.construct);
   if(!rows.length)return "";
   const xs=rows.map(r=>r.importance),pad=Math.max((Math.max(...xs)-Math.min(...xs))*.15,.02);
   const xd=[Math.min(...xs,0)-pad*.2,Math.max(...xs)+pad],yd=[0,100];
-  return '<div class="nca-figures">'+ncaFigure("Mapa de importancia y desempeño · "+label(result.target),"Importancia (efecto total, escala 0-100)","Desempeño (0-100)",xd,yd,(sx,sy)=>
-    '<path d="M'+sx(result.mean_importance)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(result.mean_performance)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>'+
+  return '<div class="nca-figures">'+ncaFigure((indicators?"Mapa de importancia y desempeño de indicadores · ":"Mapa de importancia y desempeño · ")+label(result.target),"Importancia (efecto total, escala 0-100)","Desempeño (0-100)",xd,yd,(sx,sy)=>
+    '<path d="M'+sx(mi)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(mp)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>'+
     (()=>{const placed=[];return rows.map(r=>{const x=sx(r.importance),y=sy(r.performance);
       /* Etiquetas sin solaparse: si otra etiqueta queda a menos de 70 × 16 px, se alterna arriba/abajo y a izquierda. */
       const near=placed.filter(p=>Math.abs(p.x-x)<70&&Math.abs(p.y-y)<16).length;
       const ly=near%2?y+17:y-8-near*8,anchor=x>300?"end":"start",lx=anchor==="end"?x-8:x+8;placed.push({x,y});
-      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(label(r.construct))+'</text>';}).join("");})(),
+      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(name(r))+'</text>';}).join("");})(),
     "Las líneas discontinuas marcan las medias. Abajo a la derecha: importancia alta y desempeño bajo (prioridad de mejora).")+'</div>';
 }
 function renderExtra(kind,result,request) {
@@ -1273,6 +1347,7 @@ function renderExtra(kind,result,request) {
     const first=[...result.ipma].sort((a,b)=>b.importance-a.importance)[0];
     head=resultCard("IPMA · "+label(result.target),"Desempeño "+pretty(result.performance_target),"Media del constructo objetivo en escala 0-100");
     body=figHead("Figura")+ipmaPlot(result)+output("IPMA por constructo",result.ipma.map(r=>({...r,construct:label(r.construct)})),"Importancia = efecto total no estandarizado sobre el objetivo; desempeño = media 0-100.",{open:true});
+    if(result.indicators?.length)body+=figHead("Figura · indicadores")+ipmaPlot(result,true)+output("IPMA por indicador",result.indicators.map(r=>({...r,construct:label(r.construct),indicator:pretty(r.indicator)})),"Importancia = peso externo no estandarizado reescalado (suma 1 en el bloque) × efecto total no estandarizado del constructo; desempeño = media del indicador reescalada a 0-100 (Ringle y Sarstedt, 2016). Las líneas de referencia son las medias de los indicadores mostrados.");
   } else if(kind==="predict") {
     head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")).join(" / "),"Valoración por constructo endógeno frente al modelo lineal");
     body=figBlock(figureHtml("plspredict","PLSpredict · RMSE por indicador",svgPredict(result),"PLS frente al modelo lineal; menor es mejor."))+output("Valoración por constructo",result.constructs.map(r=>({...r,construct:label(r.construct)})),"Número de indicadores en que PLS tiene menor RMSE que el modelo lineal.",{open:true})+
@@ -1429,8 +1504,12 @@ function loadingRows(r){
   const L=r.loadings||[];
   if(L.length&&"loading" in L[0])return L.filter(x=>Number.isFinite(x.loading)).map(x=>({construct:x.construct,indicator:x.indicator,loading:x.loading}));
   const out=[];
+  for(const c of state.constructs.filter(isHoc))for(const d of c.dims){
+    const row=L.find(x=>(x.Termino||x._row)===d),v=row?row[c.id]:undefined;
+    if(Number.isFinite(v)&&v!==0)out.push({construct:c.id,indicator:label(d),loading:v});
+  }
   for(const c of state.constructs){
-    if(c.type==="F")continue;
+    if(c.type==="F"||isHoc(c))continue;
     for(const i of c.items){
       const row=L.find(x=>(x.Termino||x._row)==="I"+i),v=row?row[c.id]:undefined;
       if(Number.isFinite(v)&&v!==0)out.push({construct:c.id,indicator:"I"+i,loading:v});
@@ -1610,6 +1689,7 @@ const REFS={
   ipma:"Ringle, C. M., y Sarstedt, M. (2016). Gain more insight from your PLS-SEM results: The importance-performance map analysis. *Industrial Management & Data Systems, 116*(9), 1865–1886.",
   bipma:"Richter, N. F., Schubring, S., Hauff, S., Ringle, C. M., y Sarstedt, M. (2020). When predictors of outcomes are necessary: Guidelines for the combined use of PLS-SEM and NCA. *Industrial Management & Data Systems, 120*(12), 2243–2267.",
   nca:"Dul, J. (2016). Necessary Condition Analysis (NCA): Logic and methodology of “necessary but not sufficient” causality. *Organizational Research Methods, 19*(1), 10–52.",
+  becker18:"Becker, J.-M., Ringle, C. M., y Sarstedt, M. (2018). Estimating moderating effects in PLS-SEM and PLSc-SEM: Interaction term generation*data treatment. *Journal of Applied Structural Equation Modeling, 2*(2), 1–21. https://doi.org/10.47263/jasem.2(2)01",
   plsc:"Dijkstra, T. K., y Henseler, J. (2015). Consistent partial least squares path modeling. *MIS Quarterly, 39*(2), 297–316. https://doi.org/10.25300/MISQ/2015/39.2.02",
   davis:"Davis, F. D. (1989). Perceived usefulness, perceived ease of use, and user acceptance of information technology. *MIS Quarterly, 13*(3), 319–340. https://doi.org/10.2307/249008",
   fimix:"Becker, J.-M., Rai, A., Ringle, C. M., y Völckner, F. (2013). Discovering unobserved heterogeneity in structural equation models to avert validity threats. *MIS Quarterly, 37*(3), 665–694."
@@ -1634,7 +1714,7 @@ function xMethod(kind,res,o,meta){
 function extraTables(kind,res){
   const lab=rows=>rows.map(r=>({...r,construct:r.construct!==undefined?label(r.construct):undefined})).map(r=>{if(r.construct===undefined)delete r.construct;return r;});
   return {
-    ipma:[["IPMA por constructo",lab(res.ipma||[]),"Importancia = efecto total no estandarizado; desempeño = media 0–100."]],
+    ipma:[["IPMA por constructo",lab(res.ipma||[]),"Importancia = efecto total no estandarizado; desempeño = media 0–100."],...(res.indicators?.length?[["IPMA por indicador",lab(res.indicators).map(r=>({...r,indicator:pretty(r.indicator)})),"Importancia = peso reescalado × efecto total del constructo; desempeño = media del indicador reescalada a 0–100 (Ringle y Sarstedt, 2016)."]]:[])],
     bipma:[["BIPMA por constructo",lab(res.bipma||[]),"IPMA junto con la necesidad (NCA, CE-FDH)."]],
     predict:[["Valoración PLSpredict por constructo",lab(res.constructs||[]),"Indicadores en que PLS tiene menor RMSE que el modelo lineal."],
       ["Predicción fuera de muestra (indicadores)",(res.metrics||[]).map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE de PLS y del modelo lineal."],
@@ -1663,16 +1743,16 @@ function buildReport(opts={}){
   const T=(title,value,note)=>{const t=mdTable(tn+1,title,value,note);if(t){tn++;out.push(t,"");}};
   const F=(title,svg)=>{if(svg){fn++;out.push(mdImage("Figura "+fn+". "+title,svg),"","*Figura "+fn+".* "+MD(title)+".","");}};
   const missingText=[...($("missing")?.options||[])].find(o=>o.value===cfg.missing)?.textContent||cfg.missing;
-  const reflective=state.constructs.filter(c=>c.type==="R").length,formative=state.constructs.length-reflective;
+  const reflective=state.constructs.filter(c=>c.type==="R").length,hoc=state.constructs.filter(isHoc),formative=state.constructs.length-reflective-hoc.length;
   const local=/local/i.test(r.engine||R.engine||"")||/Python/i.test(r.R||"");
-  const cfgRows=state.constructs.map(c=>({construct:c.name,modo:c.type==="R"?"A (reflectivo)":"B (formativo)",indicadores:c.items.map(i=>state.headers[i]).join(", "),n_indicadores:c.items.length}));
+  const cfgRows=state.constructs.map(c=>isHoc(c)?{construct:c.name,modo:"HOC · dos etapas, pesos Modo "+c.hmode,indicadores:"Dimensiones: "+c.dims.map(label).join(", "),n_indicadores:c.dims.length}:{construct:c.name,modo:c.type==="R"?"A (reflectivo)":"B (formativo)",indicadores:c.items.map(i=>state.headers[i]).join(", "),n_indicadores:c.items.length});
   if(opts.quarto)out.push('---','title: "Informe de resultados PLS-SEM"','lang: es','format:','  pdf: default','  docx: default','  html: default','---','');
   out.push("# Informe de resultados PLS-SEM","",
     "> Borrador generado por mediaPLS el "+today+". Contiene únicamente los resultados calculados en esta sesión. Los pasajes marcados como **[COMPLETAR]** requieren decisión de la persona autora y no deben publicarse sin revisión. Los criterios marcados (✓ cumple · ▲ revisar · ✕ no cumple) son orientativos, no veredictos.","",
     "## 1. Métodos","","### 1.1 Datos","",
     "Se analizó el archivo «"+MD(cfg.source||state.name)+"» (SHA-256 "+MD(cfg.sha256||"no disponible")+"), con "+(d.initial??cfg.n)+" casos iniciales; la estimación usó "+(d.n??cfg.n)+" casos completos y se excluyeron "+(d.excluded??0)+" (tratamiento de ausentes: "+MD(missingText)+")."+(/^TAM sintético/.test(cfg.source||state.name)?" Son datos **simulados** por mediaPLS con semilla fija a partir del modelo de aceptación de tecnología (Davis, 1989); no son respuestas reales y solo sirven para ilustrar el procedimiento. La columna GRUPO es una agrupación aleatoria ilustrativa.":"")+" **[COMPLETAR: procedencia de los datos, población, procedimiento de muestreo y justificación del tamaño muestral, p. ej. potencia o regla de los 10 veces/ γ mínimo.]**","",
     "### 1.2 Modelo","",
-    "El modelo incluye "+state.constructs.length+" constructos ("+reflective+" reflectivos en Modo A y "+formative+" formativos en Modo B) y "+state.paths.length+" trayectorias estructurales. **[COMPLETAR: fundamentación teórica de cada constructo y de cada hipótesis.]**","");
+    "El modelo incluye "+state.constructs.length+" constructos ("+reflective+" reflectivos en Modo A y "+formative+" formativos en Modo B"+(hoc.length?" y "+hoc.length+" de segundo orden estimados en dos etapas disjuntas con pesos "+hoc.map(h=>"Modo "+h.hmode).join("/")+" (SEMinR; Sarstedt et al., 2019)":"")+") y "+state.paths.length+" trayectorias estructurales. **[COMPLETAR: fundamentación teórica de cada constructo y de cada hipótesis.]**","");
   T("Especificación del modelo de medida",cfgRows,"Constructos, modo de medida e indicadores.");
   T("Trayectorias especificadas",state.paths.map(([a,b])=>({origen:label(a),destino:label(b)})),"Relaciones del modelo estructural.");
   T("Estadísticos descriptivos de los indicadores",descReport(),"Calculados sobre todos los casos cargados antes de la estimación; asimetría y curtosis (exceso) con momentos muestrales.");
@@ -1692,18 +1772,18 @@ function buildReport(opts={}){
     for(const [k,x] of xs){out.push("- **"+XKINDS[k].split(" · ")[0]+".** "+xMethod(k,x.result,x.options,x.meta));(XREFS[k]||[]).forEach(q=>refs.add(q));}
     if(mod){
       const {configuration:c,result:r}=mod;
-      out.push("- **Interacción.** SEMinR "+r.version+", dos etapas. "+MD(label(c.moderator))+" modera la trayectoria "+MD(label(c.predictor))+" → "+MD(label(c.outcome))+". Se usaron "+r.n+" casos y "+r.usable+" de "+r.reps+" remuestras válidas (semilla "+r.seed+"). "+r.bootstrap_method+".");
-      refs.add("twostage");
+      out.push("- **Interacción.** SEMinR "+r.version+", dos etapas. "+MD(label(c.moderator))+" modera la trayectoria "+MD(label(c.predictor))+" → "+MD(label(c.outcome))+". Se usaron "+r.n+" casos y "+r.usable+" de "+r.reps+" remuestras válidas (semilla "+r.seed+"). "+r.bootstrap_method+"."+(r.estimator==="plsc"?" Estimación PLSc (Dijkstra y Henseler, 2015) con el término de interacción tratado como compuesto (Becker et al., 2018)"+(r.admissible===false?"; la solución resultó inadmisible y no debe interpretarse":"")+".":""));
+      refs.add("twostage");if(r.estimator==="plsc"){refs.add("plsc");refs.add("becker18");}
     }
     if(mga){
       const {configuration:c,result:r}=mga;
-      out.push("- **Multigrupo.** cSEM "+r.version+", con MICOM y confirmación configural. Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
-      refs.add("micom");
+      out.push("- **Multigrupo.** cSEM "+r.version+", con MICOM y confirmación configural. "+(r.estimator==="plsc"?"Trayectorias comparadas con PLSc (.disattenuate = TRUE; Dijkstra y Henseler, 2015); MICOM sobre compuestos sin corregir. ":"")+"Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
+      refs.add("micom");if(r.estimator==="plsc")refs.add("plsc");
     }
     out.push("");
   }
   if(state.nca){const n=state.nca;out.push("### "+(hasAdvanced?"1.6":"1.5")+" Análisis de condiciones necesarias (NCA)","",
-    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+") con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", alcance empírico y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
+    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+") con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", "+ncaScopeText(n)+" y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
   out.push("### Reproducibilidad","","Semilla "+cfg.seed+"; el contrato del modelo y el registro de resultados (CSV) pueden descargarse desde la aplicación y permiten rastrear cada cifra hasta su fila.","",
     "## 2. Diagrama estructural","");
   F("Modelo estructural estimado. β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero) y R² en los constructos endógenos",structuralSvg(r));

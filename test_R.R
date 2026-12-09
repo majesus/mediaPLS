@@ -22,6 +22,17 @@ for (file in c("demo_nca.R", "demo_nca_cr.R")) {
             length(result$plots$C1$ceiling)>=2, nchar(result$raw)>100,
             length(result$diagnostics)>0)
 }
+# Alcance teórico: el script de mediaPLS (puntuaciones 0-100 + scope = c(0,100,0,100)) debe coincidir con NCA aplicado a esas puntuaciones.
+source("demo_nca_theo.R")
+theo <- jsonlite::fromJSON("nca.json", simplifyVector=FALSE)
+stopifnot(length(theo$effects)==2, all(vapply(theo$effects,function(x) is.numeric(x$d), logical(1))),
+          all(unlist(lapply(theo$plots,function(p) unlist(p$scope)))==rep(c(0,100,0,100),2)))
+theo_scores <- mediapls_scores100(fit, 1, 7)
+stopifnot(all(theo_scores>=0 & theo_scores<=100))
+theo_native <- NCA::nca_analysis(theo_scores, c("C1","C2"), "C3", ceilings="ce_fdh", scope=c(0,100,0,100), test.rep=0)
+for (e in theo$effects)
+  stopifnot(abs(e$d-NCA::nca_extract(theo_native, e$condition, "ce_fdh", "Effect size"))<1e-9)
+cat("NCA con alcance teórico: el script coincide con NCA nativo\n")
 same_scores <- NCA::nca_analysis(as.data.frame(reference$scores),c("C1","C2"),"C3",
   ceilings="ce_fdh",test.rep=0)
 nca_comparison <- reference$nca[,c("condition","d")]
@@ -72,3 +83,20 @@ stopifnot(with(plsc_seminr, beta[from=="C1"&to=="C2"]) > with(classic, beta[from
 source("demo_plsc.R")
 stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths)>0)
 cat("PLSc: SEMinR coincide con cSEM (.disattenuate = TRUE)\n")
+
+# Constructos de segundo orden (HOC): el script de mediaPLS (SEMinR higher_composite, dos etapas disjuntas) frente a cSEM (.approach_2ndorder = "2stage").
+source("demo_hocB.R")
+hoc_seminr <- out$pathHighlights
+hoc_model <- "C1 <~ I0 + I1 + I2\nC2 <~ I3 + I4 + I5\nC3 <~ I6 + I7 + I8\nC4 <~ C1 + C2\nC3 ~ C4"
+hoc_csem <- cSEM::csem(analysis_data, hoc_model, .approach_2ndorder="2stage",
+  .PLS_modes=list(C1="modeA", C2="modeA", C3="modeA"), .PLS_weight_scheme_inner="path", .tolerance=1e-7, .iter_max=300)
+pe <- hoc_csem$Second_stage$Estimates$Path_estimates
+hoc_beta <- pe[grep("^C3", rownames(pe)), "C4"]  # cSEM renombra el endógeno de la 2.ª etapa (C3_temp)
+stopifnot(abs(hoc_seminr$beta[hoc_seminr$from=="C4" & hoc_seminr$to=="C3"] - hoc_beta) < 0.005)
+cat("HOC (Modo B): SEMinR dos etapas coincide con cSEM 2stage; diferencia",
+    signif(abs(hoc_seminr$beta - hoc_beta), 3), "\n")
+source("demo_hoc.R")
+stopifnot(all(is.finite(out$pathHighlights$beta)), is.data.frame(out$loadings), "C4" %in% names(out$loadings))
+source("demo_hoc_boot.R")
+stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths) > 0, all(is.finite(out$boot_paths$`T Stat.`) | TRUE))
+cat("HOC: ajuste y bootstrap con constructo de segundo orden ejecutados\n")

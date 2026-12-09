@@ -64,3 +64,13 @@ Con puntuaciones sintéticas de semilla fija (n = 200; B con efecto cuadrático 
 ## PLSc (PLS consistente)
 
 El script que genera mediaPLS con el estimador PLSc (bloques reflectivos declarados con `reflective()` en SEMinR) se compara en `test_R.R` con `cSEM::csem(..., .disattenuate = TRUE)` sobre el ejemplo TAM. Comprobado con R 4.3.3, SEMinR 2.6.0 y cSEM 0.7.1: trayectorias C1→C2 = 0,7170, C1→C3 = 0,1608 y C2→C3 = 0,5100 en ambos paquetes (diferencias < 1e-8), con las cargas también coincidentes. Frente a PLS clásico (0,619; 0,195; 0,424), la corrección aumenta las trayectorias entre constructos fiables, como predice el sesgo de atenuación del Modo A. Tolerancia de la prueba: 1e-4.
+
+
+## Alcance teórico, IPMA de indicadores, PLSc avanzado y HOC (`validation/validate_advanced.R`)
+
+La ronda avanzada (20 comprobaciones, 20 PASS con R 4.3.3, SEMinR 2.6.0, cSEM 0.7.1, NCA 5.1.0 y seminrExtras 1.0.4) se ejecuta en CI con `validation/run_python_adv.py` y `validate_advanced.R`.
+
+- **A. NCA con alcance teórico.** Puntuaciones 0–100 (función R de `app.js` frente al motor local; tolerancia 1e-4 por la convergencia de pesos), *d* de CE-FDH y *p* frente a `NCA::nca_analysis(scope = c(0, 100, 0, 100))`, veredicto y cuellos de botella exactos (atributo `mpx.actual`).
+- **B. IPMA de indicadores.** No existe función nativa por indicador en seminr, cSEM ni seminrExtras 1.0.4. Se contrasta con una recomputación independiente de la definición de Ringle y Sarstedt (2016) y, para el efecto total del constructo, con `seminrExtras::assess_ipma` (diferencias del cuarto decimal por normalizar con pesos estandarizados).
+- **C. PLSc.** Interacción: β de X, W y X·W de la función de `advanced.R` frente a una reconstrucción independiente (puntuaciones PLSc de cSEM, producto estandarizado con ρA = 1 y correlaciones desatenuadas), diferencia máxima de 1,7e-4. Multigrupo: β por grupo de cSEM (`.disattenuate = TRUE`) frente a SEMinR PLSc por grupo, diferencia < 1e-7. Se comprueba además que una solución PLSc inadmisible (los datos de validación `d`) se detecta y se informa. Hallazgo: con PLSc, entre el 15 y el 30 % de las permutaciones de MICOM y de la comparación de grupos son inadmisibles incluso con n = 300 por grupo; por ello MICOM se evalúa sobre compuestos sin corregir y se exige al menos el 80 % de válidas. La interacción PLSc no tiene un contraste con otro paquete que implemente el mismo método (la aproximación de producto de indicadores de cSEM es distinta).
+- **D. HOC.** SEMinR `higher_composite()` (dos etapas disjuntas, Modo B) frente a cSEM `.approach_2ndorder = "2stage"`: β difiere en 8e-4 y los pesos en 3,6e-3 (tolerancias 5e-3 y 1e-2); el ejemplo TAM da 2,2e-3 en `test_R.R`. El Modo A no tiene referencia independiente.
