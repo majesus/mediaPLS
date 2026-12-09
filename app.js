@@ -1277,18 +1277,20 @@ function xRequest(kind) {
   }
   throw Error("Análisis desconocido.");
 }
-function ipmaPlot(result) {
-  const rows=result.ipma.filter(row=>Number.isFinite(row.importance)&&Number.isFinite(row.performance));
+function ipmaPlot(result, indicators=false) {
+  const rows=(indicators?result.indicators:result.ipma).filter(row=>Number.isFinite(row.importance)&&Number.isFinite(row.performance));
+  const mi=indicators?result.mean_importance_indicators:result.mean_importance, mp=indicators?result.mean_performance_indicators:result.mean_performance;
+  const name=r=>indicators?pretty(r.indicator):label(r.construct);
   if(!rows.length)return "";
   const xs=rows.map(r=>r.importance),pad=Math.max((Math.max(...xs)-Math.min(...xs))*.15,.02);
   const xd=[Math.min(...xs,0)-pad*.2,Math.max(...xs)+pad],yd=[0,100];
-  return '<div class="nca-figures">'+ncaFigure("Mapa de importancia y desempeño · "+label(result.target),"Importancia (efecto total, escala 0-100)","Desempeño (0-100)",xd,yd,(sx,sy)=>
-    '<path d="M'+sx(result.mean_importance)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(result.mean_performance)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>'+
+  return '<div class="nca-figures">'+ncaFigure((indicators?"Mapa de importancia y desempeño de indicadores · ":"Mapa de importancia y desempeño · ")+label(result.target),"Importancia (efecto total, escala 0-100)","Desempeño (0-100)",xd,yd,(sx,sy)=>
+    '<path d="M'+sx(mi)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(mp)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>'+
     (()=>{const placed=[];return rows.map(r=>{const x=sx(r.importance),y=sy(r.performance);
       /* Etiquetas sin solaparse: si otra etiqueta queda a menos de 70 × 16 px, se alterna arriba/abajo y a izquierda. */
       const near=placed.filter(p=>Math.abs(p.x-x)<70&&Math.abs(p.y-y)<16).length;
       const ly=near%2?y+17:y-8-near*8,anchor=x>300?"end":"start",lx=anchor==="end"?x-8:x+8;placed.push({x,y});
-      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(label(r.construct))+'</text>';}).join("");})(),
+      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(name(r))+'</text>';}).join("");})(),
     "Las líneas discontinuas marcan las medias. Abajo a la derecha: importancia alta y desempeño bajo (prioridad de mejora).")+'</div>';
 }
 function renderExtra(kind,result,request) {
@@ -1301,6 +1303,7 @@ function renderExtra(kind,result,request) {
     const first=[...result.ipma].sort((a,b)=>b.importance-a.importance)[0];
     head=resultCard("IPMA · "+label(result.target),"Desempeño "+pretty(result.performance_target),"Media del constructo objetivo en escala 0-100");
     body=figHead("Figura")+ipmaPlot(result)+output("IPMA por constructo",result.ipma.map(r=>({...r,construct:label(r.construct)})),"Importancia = efecto total no estandarizado sobre el objetivo; desempeño = media 0-100.",{open:true});
+    if(result.indicators?.length)body+=figHead("Figura · indicadores")+ipmaPlot(result,true)+output("IPMA por indicador",result.indicators.map(r=>({...r,construct:label(r.construct),indicator:pretty(r.indicator)})),"Importancia = peso externo no estandarizado reescalado (suma 1 en el bloque) × efecto total no estandarizado del constructo; desempeño = media del indicador reescalada a 0-100 (Ringle y Sarstedt, 2016). Las líneas de referencia son las medias de los indicadores mostrados.");
   } else if(kind==="predict") {
     head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")).join(" / "),"Valoración por constructo endógeno frente al modelo lineal");
     body=figBlock(figureHtml("plspredict","PLSpredict · RMSE por indicador",svgPredict(result),"PLS frente al modelo lineal; menor es mejor."))+output("Valoración por constructo",result.constructs.map(r=>({...r,construct:label(r.construct)})),"Número de indicadores en que PLS tiene menor RMSE que el modelo lineal.",{open:true})+
@@ -1662,7 +1665,7 @@ function xMethod(kind,res,o,meta){
 function extraTables(kind,res){
   const lab=rows=>rows.map(r=>({...r,construct:r.construct!==undefined?label(r.construct):undefined})).map(r=>{if(r.construct===undefined)delete r.construct;return r;});
   return {
-    ipma:[["IPMA por constructo",lab(res.ipma||[]),"Importancia = efecto total no estandarizado; desempeño = media 0–100."]],
+    ipma:[["IPMA por constructo",lab(res.ipma||[]),"Importancia = efecto total no estandarizado; desempeño = media 0–100."],...(res.indicators?.length?[["IPMA por indicador",lab(res.indicators).map(r=>({...r,indicator:pretty(r.indicator)})),"Importancia = peso reescalado × efecto total del constructo; desempeño = media del indicador reescalada a 0–100 (Ringle y Sarstedt, 2016)."]]:[])],
     bipma:[["BIPMA por constructo",lab(res.bipma||[]),"IPMA junto con la necesidad (NCA, CE-FDH)."]],
     predict:[["Valoración PLSpredict por constructo",lab(res.constructs||[]),"Indicadores en que PLS tiene menor RMSE que el modelo lineal."],
       ["Predicción fuera de muestra (indicadores)",(res.metrics||[]).map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE de PLS y del modelo lineal."],

@@ -43,6 +43,13 @@ assert math.isclose(main["t"], main["beta"] / main["boot_se"], rel_tol=1e-9)
 r = call("ipma", target="C3")
 assert {e["construct"] for e in r["ipma"]} == {"C1", "C2", "C4"}
 assert all(0 <= e["performance"] <= 100 for e in r["ipma"])
+# IPMA de indicadores (Ringle y Sarstedt, 2016): la importancia de los indicadores de un bloque suma la del constructo y los pesos reescalados suman 1.
+for e in r["ipma"]:
+    block = [x for x in r["indicators"] if x["construct"] == e["construct"]]
+    assert math.isclose(sum(x["importance"] for x in block), e["importance"], rel_tol=1e-12)
+    assert math.isclose(sum(x["weight_rescaled"] for x in block), 1.0, rel_tol=1e-12)
+    assert all(0 <= x["performance"] <= 100 for x in block)
+assert r["indicators_skipped"] == [] and r["mean_importance_indicators"] is not None
 
 r = call("predict", folds=5)
 assert r["esquema"] == "DA" and len(r["predictions"]) == n

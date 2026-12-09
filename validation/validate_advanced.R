@@ -50,6 +50,24 @@ okb <- is.finite(bd$py) & is.finite(bd$nat)
 chk("A5", sprintf("NCA alcance teórico: cuellos de botella (valor exacto de X) vs NCA nativo (%d celdas numéricas)", sum(okb)), bd$py[okb], bd$nat[okb], 1e-4)
 chk("A6", "NCA alcance teórico: celdas NN coinciden (misma ausencia de umbral)", as.integer(is.finite(bd$py)), as.integer(is.finite(bd$nat)), 0)
 
+## B. IPMA de indicadores (Ringle y Sarstedt, 2016, paso 5). No hay función nativa a nivel de indicador en seminr, cSEM ni seminrExtras 1.0.4:
+## se contrasta con la definición del artículo recalculada de forma independiente en R, y el efecto total del constructo con seminrExtras::assess_ipma.
+ind <- P$ipma$indicators
+ipn <- assess_ipma(fit, "C3", scale_min = 1, scale_max = 7)
+w_std <- fit$outer_weights
+ref <- do.call(rbind, lapply(seq_len(nrow(ind)), function(k) {
+  cn <- ind$construct[k]; items <- fit$mmMatrix[fit$mmMatrix[, "construct"] == cn, "measurement"]
+  rw <- w_std[items, cn] / sapply(items, function(i) sd(d[[i]]))
+  wn <- rw / sum(rw); it <- ind$indicator[k]
+  data.frame(w = wn[it], perf = (mean(d[[it]]) - 1) / 6 * 100, imp = as.numeric(ipn$importance_unstd[cn]) * wn[it])
+}))
+chk("B1", "IPMA de indicadores: peso reescalado (suma 1) vs recálculo independiente en R", ind$weight_rescaled, ref$w, 1e-6)
+chk("B2", "IPMA de indicadores: desempeño (media reescalada 0-100) vs recálculo en R", ind$performance, ref$perf, 1e-9)
+chk("B3", "IPMA de indicadores: importancia vs peso reescalado × efecto total no estandarizado de seminrExtras::assess_ipma", ind$importance, ref$imp, 5e-4,
+    note = "El efecto total de seminrExtras difiere en el 4.º decimal del de mediaPLS (normaliza pesos estandarizados).")
+sums <- tapply(ind$importance, ind$construct, sum)
+chk("B4", "IPMA de indicadores: la suma de importancias de un bloque es la importancia del constructo", sums, P$ipma$ipma$importance[match(names(sums), P$ipma$ipma$construct)], 1e-12)
+
 res <- do.call(rbind, rows)
 print(res[, c("id","quantity","max_diff","tolerance","result")], row.names = FALSE, right = FALSE)
 write.csv(res, file.path(here, "resultados_validacion_avanzada.csv"), row.names = FALSE)

@@ -32,5 +32,7 @@ R["nca_theo"] = call("nca", {"scale": [1, 7], "outcome": "C3", "conditions": ["C
 R["nca_theo"]["perms_used"] = perms
 R["scores100"] = call("scores100", scale_min=1, scale_max=7)
 
+R["ipma"] = call("ipma", target="C3", scale_min=1, scale_max=7)
+
 (here / "python_results_adv.json").write_text(json.dumps(R))
 print("python_results_adv.json written")

@@ -171,6 +171,27 @@ def _scores100(data, spec, fit, scale=None):
     return out, neg
 
 
+def _ipma_indicators(data, spec, fit, rows, scale=None):
+    """IPMA at indicator level (Ringle & Sarstedt, 2016, step 5): importance = unstandardised outer weight rescaled to sum 1
+    within the block x unstandardised total effect of the construct on the target; performance = mean of the indicator rescaled 0-100."""
+    out, skipped = [], []
+    for r in rows:
+        c = r["construct"]; inds = spec.constructs[c]["indicators"]
+        raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
+        if (raw_w < 0).any() and len(inds) > 1:
+            skipped.append(c); continue
+        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
+        X = data[inds].astype(float).to_numpy()
+        lo, hi = ((np.full(X.shape[1], float(scale[0])), np.full(X.shape[1], float(scale[1]))) if scale is not None
+                  else (X.min(axis=0), X.max(axis=0)))
+        span = np.where(hi > lo, hi - lo, 1.0)
+        perf = (((X - lo) / span * 100).mean(axis=0))
+        for k, ind in enumerate(inds):
+            out.append({"construct": c, "indicator": ind, "weight_rescaled": float(w[k]),
+                        "importance": float(r["importance"] * w[k]), "performance": float(perf[k])})
+    return out, skipped
+
+
 def ipma(data, spec, target, nboot=0, seed=1, scale=None):
     fit = pls.fit_plspm(data, spec)
     if target not in spec.constructs:
@@ -199,6 +220,7 @@ def ipma(data, spec, target, nboot=0, seed=1, scale=None):
         r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else
                           "Mantener" if hi_imp else
                           "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+    indicators, skipped = _ipma_indicators(data, spec, fit, rows, scale)
     lectura = []
     pr = [r["construct"] for r in rows if r["prioridad"] == "Prioridad de mejora"]
     lectura.append("El IPMA es una herramienta exploratoria de gestión: sus conclusiones no son inferencia confirmatoria ni sustituyen al modelo estructural.")
@@ -207,7 +229,21 @@ def ipma(data, spec, target, nboot=0, seed=1, scale=None):
                    else "Ningún constructo combina importancia superior a la media y desempeño inferior a la media.")
     if wlog:
         lectura.append("Atención: " + ", ".join(wlog) + " tiene pesos negativos; el desempeño no es interpretable de forma estricta.")
+    if indicators:
+        mii = float(np.mean([r["importance"] for r in indicators])); mpi = float(np.mean([r["performance"] for r in indicators]))
+        for r in indicators:
+            hi_imp, low_perf = r["importance"] >= mii, r["performance"] < mpi
+            r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else "Mantener" if hi_imp else
+                              "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+        top = [r["indicator"] for r in indicators if r["prioridad"] == "Prioridad de mejora"]
+        lectura.append("A nivel de indicador (Ringle y Sarstedt, 2016), la importancia de cada indicador es el peso externo no estandarizado reescalado (suma 1 en cada bloque) por el efecto total no estandarizado de su constructo; su desempeño es la media del indicador reescalada de 0 a 100. "
+                       + (("Indicadores con importancia superior a la media y desempeño inferior: " + ", ".join(top) + ".") if top
+                          else "Ningún indicador combina importancia superior a la media y desempeño inferior a la media."))
+    if skipped:
+        lectura.append("Sin IPMA de indicadores para " + ", ".join(skipped) + ": tienen pesos negativos y su importancia por indicador no es interpretable.")
     return {"target": target, "ipma": rows, "mean_importance": mi, "mean_performance": mp,
+            "indicators": indicators, "mean_importance_indicators": (mii if indicators else None),
+            "mean_performance_indicators": (mpi if indicators else None), "indicators_skipped": skipped,
             "performance_target": perf[target], "lectura": lectura,
             "nota": ("Escala declarada de los indicadores: %g a %g." % (scale[0], scale[1])) if scale is not None else "Escala de cada indicador tomada del mínimo y máximo observados; declare el rango teórico de la escala para un desempeño comparable."}
 

@@ -278,6 +278,13 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(doc.querySelectorAll("#x-results circle").length,2);
   assert.match(doc.getElementById("x-results").textContent,/En palabras sencillas/);
   assert.equal(doc.querySelectorAll("#x-results td.fl-bad").length,1);
+  /* IPMA de indicadores: segunda figura y tabla propias */
+  w.api.renderExtra("ipma",{target:"C3",ipma:[{construct:"C1",importance:.5,importance_std:.5,performance:40,prioridad:"Prioridad de mejora"}],mean_importance:.5,mean_performance:40,
+    indicators:[{construct:"C1",indicator:"I0",weight_rescaled:.4,importance:.2,performance:35,prioridad:"Prioridad de mejora"},{construct:"C1",indicator:"I1",weight_rescaled:.6,importance:.3,performance:44,prioridad:"Mantener"}],
+    mean_importance_indicators:.25,mean_performance_indicators:39.5,performance_target:50,lectura:["x"],nota:"n"},{});
+  assert.equal(doc.querySelectorAll("#x-results svg").length,2);
+  assert.equal(doc.querySelectorAll("#x-results svg")[1].querySelectorAll("circle").length,2);
+  assert.match(doc.getElementById("x-results").textContent,/IPMA por indicador/);
   // BIPMA, robustez NCA y potencia
   doc.getElementById("x-kind").value="bipma";w.api.renderExtraControls();
   assert.equal(doc.querySelectorAll("#x-target option").length,3);
