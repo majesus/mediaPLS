@@ -29,13 +29,13 @@ Alcance: motor local (Python), módulos que usan SEMinR, coherencia entre decisi
 | Baja | «Existe mediación» a partir del intervalo del indirecto, contra la advertencia del glosario | Redacción prudente |
 | Baja | El informe no indicaba que los intervalos son percentil | Añadido |
 
-## Decisiones de criterio que no se han aplicado
+## Decisiones de criterio (aplicadas por indicación del usuario)
 
-1. **R² y f² como cumple/no cumple.** Las referencias 0,25/0,50/0,75 y 0,02/0,15/0,35 son convenciones dependientes del campo, no criterios de aceptación. Marcar «✕ no cumple» un R² < 0,25 o un f² < 0,02 es evaluativo. Recomendación: mostrar la etiqueta de magnitud (débil, moderado, sustancial; pequeño, mediano, grande) sin ✕, y reservar las marcas para el modelo de medida y la inferencia.
-2. **MICOM, paso 3.** Un p ≤ 0,05 en medias o varianzas se marca «no cumple», aunque la invariancia parcial (pasos 1 y 2) basta para comparar rutas. Recomendación: «revisar».
-3. **Parámetros de FIMIX.** El motor local cuenta un intercepto por ecuación y segmento en AIC/BIC, lo que penaliza más que el recuento habitual de FIMIX-PLS. *Inferido, no ejecutado contra `assess_fimix`.* Recomendación: contrastar y, si difiere, alinear.
-4. **Mínimo de 12 casos por grupo en multigrupo.** Es un límite de viabilidad, no de fiabilidad estadística. Recomendación: advertir por debajo de un umbral mayor (p. ej. 30 por grupo) sin bloquear.
-5. **PLSpredict con empate.** Con exactamente la mitad de los indicadores mejores que el LM se etiqueta «bajo»; Shmueli et al. (2019) solo definen «mayoría» y «minoría».
+1. **R² y f²** ya no llevan marca de cumple/no cumple: se resumen como etiqueta de magnitud (débil, moderado, sustancial; pequeño, mediano, grande).
+2. **MICOM, paso 3**: p ≤ 0,05 en medias o varianzas se marca «revisar»; el paso 2 sigue siendo «no cumple».
+3. **Parámetros de FIMIX**: contrastado con el código de `seminrExtras::assess_fimix` (1.0.4), que usa la misma fórmula, Q = K·Σ(p_j + 2) + (K − 1), con intercepto. No había discrepancia y no se cambia nada.
+4. **Multigrupo**: aviso, sin bloqueo, cuando el grupo más pequeño tiene menos de 30 casos. El mínimo duro de 12 se mantiene como límite de viabilidad.
+5. **PLSpredict**: con exactamente la mitad de los indicadores mejores que el LM se declara el empate («entre bajo y medio»).
 
 ## Límites de esta auditoría
 

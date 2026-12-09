@@ -258,7 +258,7 @@ La **potencia** es la probabilidad de detectar una condición necesaria de un ta
 
 Una marca visual resume si un valor cumple un criterio orientativo; no sustituye el juicio metodológico.
 
-**En mediaPLS:** las celdas de resultados llevan un relleno tenue y las marcas **C** (cumple), **R** (revisar) y **NC** (no cumple); la columna «Criterio» resume cada fila con su peor marca. El informe descargable usa los símbolos ✓, ▲ y ✕. Cada tabla incluye un bloque desplegable «En palabras sencillas» con la explicación del criterio y el recuento de valores que lo cumplen.
+**En mediaPLS:** las celdas de resultados llevan un relleno tenue y las marcas **C** (cumple), **R** (revisar) y **NC** (no cumple); la columna «Criterio» resume cada fila con su peor marca. El informe descargable usa los símbolos ✓, ▲ y ✕. Cada tabla incluye un bloque desplegable «En palabras sencillas» con la explicación del criterio y el recuento de valores que lo cumplen. **R² y f² no llevan marca**: sus referencias (0,25/0,50/0,75 y 0,02/0,15/0,35) son convenciones dependientes del campo y se resumen solo como etiquetas de magnitud. En MICOM, un p ≤ 0,05 en el paso 3 (medias y varianzas) se marca «revisar», porque la invariancia parcial basta para comparar trayectorias; en el paso 2 se marca «no cumple». El análisis multigrupo avisa, sin bloquearse, cuando el grupo más pequeño tiene menos de 30 casos.
 
 ### Figuras
 

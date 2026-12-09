@@ -301,7 +301,9 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         its = spec.constructs[c]["indicators"]
         sub = [r for r in rows if r["indicator"] in its]
         k = sum(r["PLS_RMSE"] < r["LM_RMSE"] for r in sub)
+        # Shmueli et al. (2019) solo definen «mayoría» y «minoría»: con exactamente la mitad se declara el empate.
         verdict = ("Poder predictivo alto" if k == len(sub) else "Poder predictivo medio" if k > len(sub) / 2
+                   else "Poder predictivo entre bajo y medio (empate)" if k * 2 == len(sub)
                    else "Poder predictivo bajo" if k > 0 else "Sin poder predictivo frente al modelo lineal")
         q2neg = any(r["Q2_predict"] <= 0 for r in sub)
         if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if all(r["Q2_predict"] <= 0 for r in sub) else verdict + " · Q² ≤ 0 en algún indicador"
