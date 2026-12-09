@@ -54,7 +54,7 @@ Las **respuestas en línea recta** (*straightlining*) son casos que asignan el m
 
 El **método de la raíz cuadrada inversa** estima la muestra mínima para detectar un coeficiente de trayectoria de magnitud dada con un 5 % de significación y un 80 % de potencia: n ≥ (2,486 / |p_mín|)², donde p_mín es el coeficiente más pequeño que se desea detectar (Kock & Hadaya, 2018).
 
-**En mediaPLS:** el panel **Descriptivo**, bajo Datos, muestra la tabla de descriptivos, histogramas por constructo y correlaciones dentro de cada bloque. El **Diagnóstico previo** añade ausentes, tamaño muestral por la raíz cuadrada inversa, línea recta, Mahalanobis (p < 0,001), Mardia, VIF de los indicadores y un NCA preliminar con CE-FDH sobre las medias de los indicadores. Los umbrales de aviso propios de la aplicación (|asimetría| 1 y 2; |curtosis| 3 y 7; respuestas en un extremo 15 % y 30 %; correlación entre ítems |r| ≥ 0,90; línea recta 5 % y 10 %) carecen de un respaldo canónico y se declaran como orientativos en cada bloque.
+**En mediaPLS:** el panel **Descriptivo**, bajo Datos, muestra la tabla de descriptivos, histogramas por constructo y correlaciones dentro de cada bloque. El **Diagnóstico previo** añade ausentes, tamaño muestral por la raíz cuadrada inversa, línea recta, Mahalanobis (p < 0,001), Mardia, VIF de los indicadores y un NCA preliminar con CE-FDH sobre las medias de los indicadores. Los umbrales de aviso propios de la aplicación (|asimetría| 1 y 2; |curtosis| 3 y 7; respuestas en un extremo 15 % y 30 %; correlación entre ítems |r| ≥ 0,90; línea recta 5 % y 10 %) carecen de un respaldo canónico y se declaran como orientativos en cada bloque. El criterio de línea recta se aplica al conjunto de indicadores del modelo; por constructo se informa sin marca, porque en bloques de pocos ítems muy fiables dar el mismo valor a todos es una respuesta coherente y frecuente.
 
 ## 3. Modelo de medida
 
@@ -78,7 +78,7 @@ La **varianza media extraída (AVE)** promedia el cuadrado de las cargas de un b
 
 La **validez discriminante** examina si constructos teóricamente distintos son distinguibles empíricamente. El **HTMT** compara las correlaciones entre indicadores de constructos diferentes con las correlaciones dentro de cada constructo; se usan como referencia 0,85 o 0,90, y el contraste inferencial examina si el intervalo bootstrap incluye el 1 (Henseler et al., 2015). El criterio de **Fornell–Larcker** (Fornell & Larcker, 1981) y las **cargas cruzadas** son comprobaciones complementarias; Henseler et al. (2015) documentan, mediante simulación, que ambas detectan mal la falta de validez discriminante.
 
-**En mediaPLS:** un HTMT puntual igual o superior a 0,85 se marca como «revisar», y un intervalo bootstrap de HTMT que incluye el 1 como «no cumple». El intervalo de HTMT solo se calcula con SEMinR; el motor local informa del HTMT puntual. Fornell–Larcker y las cargas cruzadas se muestran sin marca.
+**En mediaPLS:** un HTMT puntual entre 0,85 y 0,90 se marca como «revisar» (aceptable solo para constructos conceptualmente muy próximos), uno igual o superior a 0,90 como «no cumple», y un intervalo bootstrap de HTMT que incluye el 1 también como «no cumple». El intervalo de HTMT solo se calcula con SEMinR; el motor local informa del HTMT puntual. Fornell–Larcker y las cargas cruzadas se muestran sin marca.
 
 ### VIF y colinealidad
 

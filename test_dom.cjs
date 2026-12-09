@@ -319,8 +319,11 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   assert.equal(mbox.querySelectorAll("th.mk-col").length,0);
   assert.deepEqual([...mbox.querySelectorAll("td i.mk")].map(e=>e.textContent),["C","R"]);
   assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
-  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"warn");
-  assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"warn");
+  /* HTMT: < 0,85 cumple; 0,85–0,90 revisar; ≥ 0,90 no cumple (ningún criterio de Henseler et al., 2015). */
+  assert.equal(w.api.cellFlag("HTMT",.87,{},"HTMT · reflectivos").flag,"warn");
+  assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("C2",1.03,{construct:"C1"},"HTMT · reflectivos").flag,"bad");
+  assert.equal(w.api.cellFlag("p_value",.07,{},"Bootstrap").flag,"bad");   // p binario, coherente con el IC
   assert.equal(w.api.cellFlag("C1",1,{Termino:"C1"},"HTMT · reflectivos"),null);
   assert.equal(w.api.cellFlag("p_value",.01,{},"Bootstrap").flag,"ok");
   assert.equal(w.api.cellFlag("p_compositional",.2,{},"MICOM").flag,"ok");

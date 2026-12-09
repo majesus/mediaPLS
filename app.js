@@ -438,15 +438,15 @@ const RULES=[
    plain:"R² es la parte de la variación del constructo que explica el modelo. Las referencias 0,25, 0,50 y 0,75 son convenciones que dependen del campo, no criterios de aceptación: se informan como magnitud, sin marca de cumple o no cumple."},
   {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"magnitud: pequeño ≥ 0,02, mediano ≥ 0,15, grande ≥ 0,35",fn:()=>null,mag:v=>v>=.35?"grande":v>=.15?"mediano":v>=.02?"pequeño":"inferior a 0,02",
    plain:"f² mide cuánto aporta cada predictor al R². Las referencias 0,02, 0,15 y 0,35 son convenciones generales de efecto pequeño, mediano y grande, no criterios de aceptación: se informan como magnitud, sin marca."},
-  {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85",fn:v=>v<.85?"ok":"warn",
-   plain:"HTMT compara constructos entre sí. Un valor puntual de 0,85 o más (0,90 como máximo) es una señal limítrofe, no un fallo: confirme con el intervalo bootstrap, que no debe incluir el 1."},
+  {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85 (0,85–0,90 revisar)",fn:v=>v<.85?"ok":v<.9?"warn":"bad",
+   plain:"HTMT compara constructos entre sí. Entre 0,85 y 0,90 es una señal limítrofe, aceptable si los constructos son conceptualmente muy próximos; desde 0,90 no se cumple ninguno de los dos criterios de Henseler et al. (2015). Confirme con el intervalo bootstrap, que no debe incluir el 1."},
   {id:"t",match:k=>/^t$|^t[ _]stat|^t statistic/i.test(k),crit:"|t| ≥ 1,96",fn:v=>Math.abs(v)>=1.96?"ok":"bad",
    plain:"Un valor t de 1,96 o más equivale a significación al 5 %."},
   {id:"pmicom",match:(k,t)=>/MICOM/.test(t)&&/^p_(compositional|composicional)$/.test(k),crit:"p > 0,05",fn:v=>v>.05?"ok":"bad",
    plain:"En el paso 2 de MICOM interesa que no haya diferencias significativas: p mayor que 0,05 indica que no se detectó falta de invariancia composicional; sin ella no deben compararse las trayectorias."},
   {id:"pmicom3",match:(k,t)=>/MICOM/.test(t)&&/^p_(media|varianza|mean|variance)$/.test(k),crit:"p > 0,05 (paso 3)",fn:v=>v>.05?"ok":"warn",
    plain:"En el paso 3 de MICOM, un p de 0,05 o menos en medias o varianzas indica que no hay invariancia completa; con la invariancia parcial (pasos 1 y 2) todavía pueden compararse las trayectorias, pero los datos no deben agruparse sin más."},
-  {id:"p",match:(k,t)=>isP(k)&&!/^p_(compositional|composicional|media|varianza|mean|variance)$/.test(k)&&!/^Comparación de trayectorias/.test(t),crit:"p < 0,05",fn:v=>v<.05?"ok":v<.1?"warn":"bad",
+  {id:"p",match:(k,t)=>isP(k)&&!/^p_(compositional|composicional|media|varianza|mean|variance)$/.test(k)&&!/^Comparación de trayectorias/.test(t),crit:"p < 0,05",fn:v=>v<.05?"ok":"bad",
    plain:"Un valor p inferior a 0,05 indica que el efecto es poco compatible con el azar; no mide su importancia práctica."},
   {id:"q2",match:k=>k==="Q2_predict",crit:"Q² > 0",fn:v=>v>0?"ok":"bad",
    plain:"Q²predict mayor que 0 significa que el modelo predice mejor que limitarse a usar la media."},
@@ -541,7 +541,7 @@ const mark=flag=>flag?'<i class="mk mk-'+flag+'" title="'+FLAG_TEXT[flag]+'">'+M
 const worstFlag=flags=>flags.includes("bad")?"bad":flags.includes("warn")?"warn":flags.includes("ok")?"ok":null;
 const MARK_HEAD='<th scope="col" class="mk-col" title="Peor marca de la fila">Criterio</th>';
 const FLAG_LEGEND='<div class="modhead"><div class="legend-line"><b>Cómo leer las tablas</b><span class="lg">'+mark("ok")+' cumple</span><span class="lg">'+mark("warn")+' revisar</span><span class="lg">'+mark("bad")+' no cumple</span></div>'+
-  '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>El relleno tenue de cada celda usa el mismo color que la marca; la columna «Criterio» resume la fila con su peor marca y, en las matrices, la marca acompaña a cada valor. Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (puntual; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro plegable «En palabras sencillas» de cada tabla lleva un marcador del color del peor resultado que resume.</p></details></div>';
+  '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>El relleno tenue de cada celda usa el mismo color que la marca; la columna «Criterio» resume la fila con su peor marca y, en las matrices, la marca acompaña a cada valor. Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (0,85–0,90 revisar; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro plegable «En palabras sencillas» de cada tabla lleva un marcador del color del peor resultado que resume.</p></details></div>';
 function output(title,value,note,{open=false,extra=[]}={}) {
   const rows=Array.isArray(value)?value.filter(row=>row&&typeof row==="object"&&!Array.isArray(row)):
     value&&typeof value==="object"?Object.entries(value)
@@ -2158,11 +2158,16 @@ function diagMissing(groups){
 function sampleSizeRows(n){
   return [.10,.15,.20,.25,.30].map(p=>{const need=Math.ceil((2.486/p)**2);return {pmin:dnum(p,2),n_minimo:need,n_disponible:n,veredicto:n>=need?"Suficiente":"Insuficiente",_f:{veredicto:n>=need?"ok":"bad"}};});
 }
+/* Línea recta: el criterio (5 % revisar, 10 % no cumple; orientativo propio) se aplica al conjunto de indicadores del modelo.
+   Por constructo se informa sin marca: en bloques de tres ítems muy fiables, dar el mismo valor a los tres es una respuesta
+   coherente y frecuente, no un indicio de desatención (el ejemplo TAM supera el 15 % sin respuestas descuidadas). */
 function diagStraight(groups){
-  const rows=[];
+  const rows=[],pct=X=>{const s=X.filter(r=>r.every(v=>v===r[0])).length;return [s,100*s/X.length];};
   for(const g of groups){if(g.items.length<3)continue;const {rows:X}=completeCases(g.items);if(!X.length)continue;
-    const s=X.filter(r=>r.every(v=>v===r[0])).length,p=100*s/X.length;
-    rows.push({constructo:g.name,indicadores:g.items.length,casos_evaluados:X.length,en_linea_recta:s,porcentaje:pct1(p),_f:{porcentaje:p>10?"bad":p>5?"warn":"ok"}});}
+    const [s,p]=pct(X);rows.push({constructo:g.name,indicadores:g.items.length,casos_evaluados:X.length,en_linea_recta:s,porcentaje:pct1(p)});}
+  const all=[...new Set(groups.flatMap(g=>g.items))];
+  if(groups.length>1&&all.length>=4){const {rows:X}=completeCases(all);if(X.length){const [s,p]=pct(X);
+    rows.push({constructo:"Todos los indicadores del modelo",indicadores:all.length,casos_evaluados:X.length,en_linea_recta:s,porcentaje:pct1(p),_f:{porcentaje:p>10?"bad":p>5?"warn":"ok"},_global:true});}}
   return rows;
 }
 function diagMultivariate(groups){
@@ -2227,10 +2232,10 @@ function diagnosticsHtml(){
       fillTable([["pmin","Coeficiente mínimo a detectar",1],["n_minimo","n mínimo",1],["n_disponible","Casos completos",1],["veredicto","Veredicto"]],ss,"Tamaño muestral mínimo"),sumM));
   }
   const st=diagStraight(groups);
-  if(st.length){const w=st.filter(r=>r._f.porcentaje!=="ok");
-    parts.push(diagSection("Respuestas en línea recta (straightlining)","Casos con el mismo valor en todos los indicadores de un constructo (mínimo tres indicadores). No existe un umbral canónico: más del 5 % revisar y más del 10 % no cumple son criterios orientativos propios. En un constructo con ítems invertidos, la línea recta es especialmente sospechosa.",
+  if(st.length){const g=st.find(r=>r._global),f=g?g._f.porcentaje:null;
+    parts.push(diagSection("Respuestas en línea recta (straightlining)","Casos que dan el mismo valor a todos los indicadores. El criterio orientativo propio (más del 5 % revisar, más del 10 % no cumple; no existe un umbral canónico) se aplica al conjunto de indicadores del modelo. Por constructo se informa sin marca: en un bloque de pocos ítems muy fiables, responder igual a todos es coherente. En un bloque con ítems invertidos, la línea recta sí es especialmente sospechosa.",
       fillTable([["constructo","Constructo"],["indicadores","Indicadores",1],["casos_evaluados","Casos evaluados",1],["en_linea_recta","En línea recta",1],["porcentaje","%",1]],st,"Straightlining"),
-      [{text:w.length?w.length+" de "+st.length+" constructos superan el 5 % de respuestas en línea recta: "+w.map(r=>r.constructo).join(", ")+".":"Ningún constructo supera el 5 % de respuestas en línea recta.",plain:"Una respuesta uniforme puede indicar falta de atención y suele inflar las correlaciones entre los indicadores del constructo.",worst:st.some(r=>r._f.porcentaje==="bad")?"bad":w.length?"warn":"ok"}]));}
+      [{text:g?g.en_linea_recta+" de "+g.casos_evaluados+" casos ("+g.porcentaje+") dan el mismo valor a todos los indicadores del modelo"+(f==="ok"?"; no supera el 5 %.":f==="warn"?"; supera el 5 %: revise esos casos.":"; supera el 10 %: revise esos casos antes de estimar."):"Con un solo constructo no se evalúa el criterio global; la tabla por constructo es descriptiva.",plain:"Una respuesta uniforme a todo el cuestionario puede indicar falta de atención y suele inflar las correlaciones entre indicadores.",worst:g?f:"ok"}]));}
   const mv=diagMultivariate(groups);
   if(mv.note)parts.push(diagSection("Valores atípicos y normalidad multivariante","",'<p class="hint">'+esc(mv.note)+'</p>',[]));
   else{const m=mv.mardia;
@@ -2265,7 +2270,7 @@ function diagReport(){
   if(mi){out.push({t:"Casos completos y ausentes por caso",rows:mi.rows,note:"Indicadores del modelo; se marcan casos con más del 15 % de ausentes (convención habitual)."});
     if(mi.patterns.length)out.push({t:"Patrones de ausentes más frecuentes",rows:mi.patterns,note:"El mecanismo de ausencia no puede establecerse solo con estos datos."});
     out.push({t:"Tamaño muestral mínimo (raíz cuadrada inversa)",rows:sampleSizeRows(mi.complete),note:"n ≥ (2,486 / |p mínimo|)², 5 % de significación y 80 % de potencia (Kock y Hadaya, 2018)."});}
-  const st=diagStraight(groups);if(st.length)out.push({t:"Respuestas en línea recta por constructo",rows:st,note:"Criterio orientativo propio: más del 5 % revisar, más del 10 % no cumple."});
+  const st=diagStraight(groups);if(st.length)out.push({t:"Respuestas en línea recta",rows:st.map(({_global,...r})=>r),note:"Criterio orientativo propio sobre el conjunto de indicadores del modelo: más del 5 % revisar, más del 10 % no cumple; por constructo, sin marca."});
   const mv=diagMultivariate(groups);
   if(!mv.note){out.push({t:"Atípicos multivariantes (Mahalanobis)",rows:[{casos_completos:mv.n,indicadores:mv.items,atipicos_p001:mv.flagged,porcentaje:mv.pct}],note:"D² frente a χ² con "+mv.items+" gl; atípico si p < 0,001 (Tabachnick y Fidell)."});
     if(mv.mardia){const m=mv.mardia;out.push({t:"Normalidad multivariante (Mardia)",rows:[{prueba:"Asimetría",estadistico:m.skewStat,gl:m.df,p:m.skewP},{prueba:"Curtosis (z)",estadistico:m.kurtZ,gl:null,p:m.kurtP}],note:"Informativa: PLS-SEM no exige normalidad."});}}
