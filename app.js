@@ -413,7 +413,7 @@ const RULES=[
    plain:"Un VIF alto indica que los predictores se solapan demasiado (colinealidad); por encima de 5 las estimaciones son inestables."},
   {id:"r2",match:k=>k==="R2",crit:"R² ≥ 0,50 (0,25 débil)",fn:v=>v>=.5?"ok":v>=.25?"warn":"bad",
    plain:"R² es la parte de la variación del constructo que explica el modelo: 0,25 débil, 0,50 moderado, 0,75 sustancial."},
-  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"f² ≥ 0,02",fn:v=>v>=.15?"ok":v>=.02?"warn":"bad",
+  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"f² ≥ 0,15 (0,02 pequeño)",fn:v=>v>=.15?"ok":v>=.02?"warn":"bad",
    plain:"f² mide cuánto aporta cada predictor al R²: 0,02 pequeño, 0,15 mediano, 0,35 grande."},
   {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85",fn:v=>v<.85?"ok":"warn",
    plain:"HTMT compara constructos entre sí. Un valor puntual de 0,85 o más (0,90 como máximo) es una señal limítrofe, no un fallo: confirme con el intervalo bootstrap, que no debe incluir el 1."},
@@ -463,6 +463,12 @@ function cellFlag(key,value,row,title){
   if(/HTMT/.test(title)&&/^(97\.5\s*%|ci97\.5|upper)/i.test(key)&&num(value))
     return {flag:value<1?"ok":"bad",rule:{id:"htmtci",crit:"IC de HTMT sin el 1",plain:"Si el intervalo bootstrap del HTMT incluye el 1, no hay evidencia de que los constructos sean distintos."}};
   if(!num(value)&&typeof value!=="boolean")return null;
+  if(/^Cargas externas/.test(title)&&value!==0&&typeof row.Termino==="string"){
+    /* SEMinR devuelve las cargas como matriz indicador × constructo con ceros fuera del bloque: solo se valora la carga del indicador sobre su propio constructo reflectivo. */
+    const c=state.constructs.find(x=>x.id===key&&x.type==="R"&&!isHoc(x)&&x.items.includes(+row.Termino.slice(1)));
+    if(!c)return null;
+    const rl=RULES.find(r=>r.id==="loading");return {flag:rl.fn(value),rule:rl};
+  }
   const rule=RULES.find(r=>r.match(key,title));
   if(!rule)return null;
   if(rule.id==='f2'&&key!=='f2'&&value===0)return null;
@@ -673,7 +679,7 @@ function renderResults(r, prep) {
     output("Bootstrap de efectos totales",r.boot_total,"Intervalos para efectos totales.")+
     output("Bootstrap de efectos indirectos totales",r.boot_indirect,"Intervalos para efectos indirectos totales.")+
     output("Remuestras",r.boot_metadata,bootstrapNote(r.boot_metadata),{open:r.boot_metadata?.nboot<r.boot_metadata?.nboot_minimum})+
-    (r.information_criteria||[]).map(block=>output("Criterios de información"+(block.section?" · "+pretty(block.section):""),
+    (r.information_criteria||[]).map(block=>output("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),
       block.rows,"Criterios calculados por SEMinR.")).join("")+
     output("Descriptivos de indicadores",r.item_descriptives,"Estadísticos sobre los casos analizados.")+
     output("Descriptivos de constructos",r.construct_descriptives,"Estadísticos de las puntuaciones de los constructos.")+
@@ -1423,7 +1429,7 @@ function renderExtra(kind,result,request) {
   $("x-results").innerHTML='<div class="result-headlines">'+head+'</div>'+reading+note+engine+body.replace(/(<details class="result-section")/,FLAG_LEGEND+"$1")+
     '<div class="dl-row" role="group" aria-label="Descargas"><span class="dl-label">Descargas</span><button type="button" class="btn sm" id="x-download">Resultados JSON</button><button type="button" class="btn sm" id="x-registry">Registro CSV</button></div>';
   const file="mediaPLS-"+kind+".json";
-  $("x-download").onclick=()=>download(file,JSON.stringify({model:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
+  $("x-download").onclick=()=>download(file,JSON.stringify({model:result.plsc_ignored?{...contract(),estimator:"pls",estimator_label:"PLS composites Mode A (local engine; PLSc selected in the estimation step was not applied)"}:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
   $("x-registry").onclick=()=>download("result_registry_"+kind+".csv",registryCsv({[kind]:result},file),"text/csv");
 }
 /* Comprobaciones 1 (ceiling alternativo) y 5 (sin atípicos) del ítem 36 de SCoRe: requieren el paquete NCA de R.
@@ -1466,6 +1472,11 @@ async function runExtra() {
   try {
     const payload=request.prep?{action:kind,csv:request.prep.data,contract:contract(),options:request.options}:{action:kind,options:request.options};
     const result=await pythonCall(payload,job);
+    if(cfgPlsc()&&kind!=="power"){
+      /* El motor local solo estima compuestos (Modo A): se declara en el resultado, en el contrato exportado y en el informe. */
+      result.plsc_ignored=true;
+      result.nota=(result.nota?result.nota+" ":"")+"Aviso: la estimación principal usa PLSc, pero este análisis se calculó con compuestos PLS (Modo A) del motor local; sus cargas y trayectorias no están corregidas por la fiabilidad y pueden diferir de las de la estimación principal.";
+    }
     if(kind==="ncarob")await completeRobustnessWithR(result,request,job);
     if(kind==="predict")for(const row of result.predictions)row.source_row=request.prep.sourceRows[row.row_index];
     renderExtra(kind,result,request);
@@ -1725,6 +1736,7 @@ const REFS={
 const XREFS={ipma:["ipma"],bipma:["bipma","nca"],predict:["predict"],cvpat:["cvpat"],indirect:["hair2022"],modmed:["hayes","twostage"],fimix:["fimix"],micom:["micom"],ncarob:["nca"],power:["nca"]};
 function xMethod(kind,res,o,meta){
   const L=id=>label(id);
+  const plscNote=res&&res.plsc_ignored?" Con PLSc seleccionado en la estimación, este análisis se calculó con compuestos PLS (Modo A) del motor local, sin la corrección de PLSc.":"";
   const scale=o.scale_min==null?"mínimo y máximo observados de cada indicador":"rango teórico declarado de "+o.scale_min+" a "+o.scale_max;
   return {
     ipma:"Mapa de importancia y desempeño (IPMA; Ringle y Sarstedt, 2016) para "+L(o.target)+": importancia = efecto total no estandarizado sobre el constructo objetivo; desempeño = media de las puntuaciones reescaladas a 0–100 con el "+scale+".",
@@ -1737,7 +1749,7 @@ function xMethod(kind,res,o,meta){
     micom:"MICOM (Henseler et al., 2016) entre los grupos "+(meta?.groupA||"A")+" (n = "+res.n_a+") y "+(meta?.groupB||"B")+" (n = "+res.n_b+"): paso 1 (configural) confirmado por la persona usuaria, paso 2 (composicional) y paso 3 (medias y varianzas) por permutación con "+o.perms+" permutaciones.",
     ncarob:"Robustez de NCA (ítem 36 de SCoRe) para el resultado "+L(o.outcome)+": umbral de d alternativo (0,20), umbral de p alternativo (0,01), niveles del resultado al 50, 80 y 90 %"+(o.scale_min!==null&&o.scale_min!==undefined?", alcance teórico "+o.scale_min+"–"+o.scale_max:"")+(res.r_executed?", ceiling alternativo (CR-FDH) y exclusión de atípicos con NCA "+res.r_version+" en R":"")+"; "+o.perms+" permutaciones.",
     power:"Potencia de NCA por simulación (inspirada en NCA::nca_power; esquina 1, X e Y uniformes, línea de techo con pendiente "+o.slope+"): "+o.rep+" réplicas y "+o.test_rep+" permutaciones por prueba, semilla "+o.seed+". No usa los datos de la persona usuaria."
-  }[kind];
+  }[kind]+plscNote;
 }
 function extraTables(kind,res){
   const lab=rows=>rows.map(r=>({...r,construct:r.construct!==undefined?label(r.construct):undefined})).map(r=>{if(r.construct===undefined)delete r.construct;return r;});
@@ -1787,7 +1799,7 @@ function buildReport(opts={}){
   for(const d of diagReport())T(d.t,d.rows,d.note);
   out.push("### 1.3 Estimación y remuestreo","",
     "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+")"+(cfg.estimator==="plsc"?", con PLS consistente (PLSc; Dijkstra y Henseler, 2015): los constructos reflectivos se trataron como factores comunes y sus cargas y trayectorias se corrigieron por la fiabilidad (ρA)"+(formative?"; los formativos se estimaron como compuestos en Modo B":"")+". ":", con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+" (PLS-SEM clásico, sin corrección PLSc). ")+
-    (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
+    (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos percentil bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
     (local?" **Esta estimación procede del motor local de mediaPLS (Python), no de SEMinR ni de cSEM; verifíquela con R nativo antes de publicar.** Una validación con un conjunto sintético se documenta en docs/validacion-r-nativo.md y no equivale a validez general.":""),"",
     "### 1.4 Criterios de evaluación","",
     "Cargas ≥ 0,708; fiabilidad compuesta entre 0,70 y 0,95; AVE ≥ 0,50; HTMT < 0,85 (puntual, a confirmar con su intervalo bootstrap, que no debe incluir el 1; Henseler et al., 2015); criterio de Fornell y Larcker (1981); VIF < 3; R² de 0,25, 0,50 y 0,75 como referencia débil, moderada y sustancial; f² de 0,02, 0,15 y 0,35; significación con intervalos que no contienen el cero o p < 0,05 (Hair et al., 2022). Son umbrales de referencia, no pruebas.","");
@@ -1822,7 +1834,7 @@ function buildReport(opts={}){
   {const lin=linearityReport(r);if(lin){T("Linealidad de las trayectorias (RESET y término cuadrático)",lin.rows,"Puntuaciones del modelo estimado y mínimos cuadrados; RESET de Ramsey (1969) con potencias 2 y 3; p < 0,05 es un criterio orientativo sin corrección por múltiples pruebas. NCA no asume linealidad.");
     for(const d of lin.data)d.from.forEach((f,j)=>{const svg=linearitySvg(d,j);if(svg)F("Dispersograma "+label(f)+" → "+label(d.to),svg);});}}
   T("Remuestras bootstrap",r.boot_metadata,bootstrapNote(r.boot_metadata));
-  for(const block of r.information_criteria||[])T("Criterios de información"+(block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
+  for(const block of r.information_criteria||[])T("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),block.rows,"Criterios calculados por SEMinR.");
   if(hasAdvanced){
     out.push("## 4. Análisis adicionales","");
     for(const [k,x] of xs){

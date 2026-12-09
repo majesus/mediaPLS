@@ -28,7 +28,7 @@ En una especificación **reflectiva de factor común**, los indicadores se inter
 
 **PLSc** (PLS consistente) corrige las estimaciones del Modo A cuando los constructos reflectivos se conciben como factores comunes: sin esa corrección, las cargas tienden a sobrestimarse y las trayectorias entre factores a infraestimarse (Dijkstra & Henseler, 2015). PLSc no elimina errores de especificación ni compensa datos inadecuados, y la dirección de la diferencia entre PLS y PLSc en un coeficiente concreto no está garantizada de antemano.
 
-**En mediaPLS:** el selector **Técnica de estimación** ofrece «PLS-SEM clásico» y «PLSc». Con PLSc, el script R declara los bloques R con `reflective()` de SEMinR y mantiene los bloques F como compuestos en Modo B. La implementación se contrastó con `cSEM::csem(.disattenuate = TRUE)` en las pruebas del repositorio (`test_R.R`). PLSc se calcula siempre con SEMinR; el motor local, la interacción, el análisis multigrupo y los análisis adicionales estiman compuestos.
+**En mediaPLS:** el selector **Técnica de estimación** ofrece «PLS-SEM clásico» y «PLSc». Con PLSc, el script R declara los bloques R con `reflective()` de SEMinR y mantiene los bloques F como compuestos en Modo B. La implementación se contrastó con `cSEM::csem(.disattenuate = TRUE)` en las pruebas del repositorio (`test_R.R`). PLSc se calcula siempre con SEMinR: en la estimación principal, en la interacción de dos etapas y en la comparación de trayectorias multigrupo. El motor local y los análisis adicionales (IPMA, PLSpredict, CVPAT, efectos indirectos específicos, mediación moderada, FIMIX, BIPMA, robustez de NCA y MICOM local) estiman siempre compuestos en Modo A; si se ha elegido PLSc, cada uno de ellos lo advierte en pantalla, en el JSON exportado y en el informe (véase la sección 12).
 
 ## 2. Datos y diagnósticos previos
 
@@ -70,7 +70,7 @@ El **peso externo** es el coeficiente con que un indicador entra en la puntuaci�
 
 El **alfa de Cronbach**, la **fiabilidad compuesta ρC** y el coeficiente **ρA** estiman la fiabilidad bajo supuestos distintos. Alfa presupone cargas iguales; ρC las pondera según las cargas estimadas; ρA, propuesto por Dijkstra y Henseler (2015), suele situarse entre ambos (Hair et al., 2022), aunque esa ordenación no está garantizada en todas las muestras. Valores entre 0,70 y 0,95 suelen tomarse como referencia; valores muy altos pueden indicar redundancia entre ítems. Ningún coeficiente de fiabilidad demuestra validez.
 
-**En mediaPLS:** SEMinR informa de alfa, ρC, ρA y AVE para los bloques reflectivos; el motor local informa de alfa, ρC y AVE, sin ρA.
+**En mediaPLS:** ambos motores informan de alfa, ρC, ρA y AVE para los bloques reflectivos de varios indicadores. Dos matices: el alfa de SEMinR 2.6.0 es el estandarizado (a partir de la correlación media entre ítems), mientras que el motor local calcula el alfa clásico con covarianzas, por lo que pueden diferir en el tercer decimal; y ρA se calcula, en ambos, con la definición de Dijkstra y Henseler (2015).
 
 ### AVE y validez discriminante
 

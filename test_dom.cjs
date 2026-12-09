@@ -530,5 +530,22 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     assert.equal(w.api.suspectMissingCodes().length,0);
     mc.value="";w.api.state.headers=saved.h;w.api.state.rows=saved.r;
   }
+  // Auditoría: cargas de SEMinR (matriz indicador × constructo) marcadas, título de criterios de información sin «[object Object]» y aviso de PLSc en análisis locales
+  {
+    const cs=w.api.state.constructs.filter(c=>c.items.length>1),[c1]=cs,i0="I"+c1.items[0],i1="I"+c1.items[1];
+    const other=w.api.state.constructs.find(c=>c!==c1);
+    const loadings=[{Termino:i0,[c1.id]:.85,[other.id]:0},{Termino:i1,[c1.id]:.55,[other.id]:0}];
+    assert.equal(w.api.cellFlag(c1.id,.85,loadings[0],"Cargas externas")?.flag,"ok");
+    assert.equal(w.api.cellFlag(c1.id,.55,loadings[1],"Cargas externas")?.flag,"warn");
+    assert.equal(w.api.cellFlag(other.id,0,loadings[0],"Cargas externas"),null);
+    const cs2=w.api.state.constructs.map(c=>c.id);
+    w.api.renderResults({engine:"SEMinR",version:"2.6.0",R:"R",paths:[],r2:[],loadings,information_criteria:[{section:{},rows:[{Termino:"AIC",[cs2[1]]:-10}]}]},{n:10,missing:0,initial:10,missingByItem:[]});
+    assert.doesNotMatch(doc.getElementById("results").textContent,/\[object Object\]/);
+    assert.match(doc.getElementById("results").textContent,/Criterios de información/);
+    doc.getElementById("estimator").value="plsc";
+    w.api.renderExtra("cvpat",{cvpat:[],lectura:["x"],plsc_ignored:true,nota:"Aviso: la estimación principal usa PLSc"},{});
+    assert.match(doc.getElementById("x-results").textContent,/usa PLSc/);
+    doc.getElementById("estimator").value="pls";
+  }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

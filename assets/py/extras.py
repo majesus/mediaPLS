@@ -144,7 +144,7 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
     for r in rows + totals:
         nm = r["path"]
         if r["significativo"]:
-            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero, de modo que existe mediación.")
+            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero: hay evidencia de un efecto indirecto; el tipo de mediación depende además del efecto directo.")
         else:
             lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) no se distingue de cero; el intervalo ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) incluye el cero.")
     return {"effects": rows + totals, "n_boot_valid": len(fits), "lectura": lectura[:12]}

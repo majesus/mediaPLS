@@ -2,6 +2,7 @@
 import io
 import json
 import math
+import numpy as np
 import pandas as pd
 import plspm_fallback as pls
 import nca_fallback as nca
@@ -9,6 +10,23 @@ import extras
 
 def records(df):
     return df.to_dict(orient="records")
+
+def rho_a(data, spec, fit):
+    """Dijkstra-Henseler rho_A for each reflective multi-item block (same definition as seminr's summary()$reliability).
+    w: weights of the standardized indicators, rescaled so that the composite has unit variance."""
+    out = {}
+    for name, cfg in spec.constructs.items():
+        inds = cfg["indicators"]
+        if cfg.get("type") != "reflective" or len(inds) < 2:
+            continue
+        S = np.corrcoef(data[inds].astype(float).to_numpy(), rowvar=False)
+        w = np.asarray(fit["weights"][name], dtype=float)
+        w = w / math.sqrt(float(w @ S @ w))
+        ww = np.outer(w, w)
+        den = float(w @ (ww - np.diag(np.diag(ww))) @ w)
+        num = float(w @ (S - np.diag(np.diag(S))) @ w)
+        out[name] = float((w @ w) ** 2 * num / den) if den != 0 else float("nan")
+    return out
 
 def estimate(payload, progress):
     progress("Preparando los datos")
@@ -27,6 +45,7 @@ def estimate(payload, progress):
     progress("Calculando diagnósticos del modelo")
     quality=pls.measurement_quality(data,spec,fit)
     quality=quality[quality["construct"].isin([k for k,v in spec.constructs.items() if v["type"]=="reflective"])]
+    quality.insert(2,"rhoA",[rho_a(data,spec,fit).get(c,float("nan")) for c in quality["construct"]])
     htmt=pls.htmt_matrix(data,spec).rename_axis("construct").reset_index()
     result={
         "version":fit["engine"]["version"],"engine":"PLS-PM local (Python)",
@@ -47,6 +66,8 @@ def estimate(payload, progress):
         boot=pls.bootstrap_paths(data,spec,cfg["bootstrap"],cfg["seed"],base=fit,progress=progress)
         result["boot_metadata"]=boot.attrs
         enough=boot.attrs["nboot"]>=boot.attrs["nboot_minimum"]
+        # Convención de SEMinR (summary de bootstrap_model): t de Student con B − 1 grados de libertad, no la normal.
+        boot["p_two"]=[extras.p_two_sided(t,boot.attrs["nboot"]-1) if enough and math.isfinite(t) else float("nan") for t in boot["t"]]
         boot["evidencia"]=[("Efecto distinto de cero" if lo>0 or hi<0 else "Evidencia insuficiente")
                            if enough else "Remuestras válidas insuficientes"
                            for lo,hi in zip(boot["ci2.5"],boot["ci97.5"])]
