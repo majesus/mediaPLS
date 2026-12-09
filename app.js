@@ -9,10 +9,10 @@ function status(s,error=false){$("status").textContent=s;$("status").classList.t
 function dockEditor(name,inModal){const c=$(name+"-content"),home=$(name+"-home"),modal=$(name+"-modal");if(!c||!home||!modal)return;const target=inModal?modal:home;if(c.parentNode!==target)target.append(c);}
 function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="graph")status("");dockEditor(name,true);if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");dockEditor(name,false);}
-for(const n of ["measure","structure"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
+for(const n of ["measure","structure","hoc"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
-$("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("graph-full").onclick=()=>openEditor("graph");
-for(const n of ["measure","structure","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
+$("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("open-hoc").onclick=()=>openEditor("hoc");$("graph-full").onclick=()=>openEditor("graph");
+for(const n of ["measure","structure","hoc","graph"]){const d=$(n+"-dialog");d.addEventListener("click",e=>{if(e.target===d)closeEditor(n);});}
 const stages=[...document.querySelectorAll(".tabs [data-tab]")];
 const pipelineButtons=[...document.querySelectorAll(".pipeline-page [data-pipeline]")];
 let currentStage=0;
@@ -83,8 +83,9 @@ function render(){const c=state.constructs;const eligible=state.headers.map((h,i
  renderMeasureMatrix(c.filter(x=>!isHoc(x)),eligible);renderHoc();renderDescriptive();
  const old=$("outcome").value;$("outcome").innerHTML=c.filter(x=>!hocDimIds().has(x.id)).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old))$("outcome").value=old;
  renderPathMatrix();graph();conditions();renderAdvanced();audit();
- $("measure-count").textContent=c.length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
- $("structure-count").textContent=state.paths.length+" trayectorias especificadas";}
+ $("measure-count").textContent=c.filter(x=>!isHoc(x)).length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
+ $("structure-count").textContent=state.paths.length+" trayectorias especificadas";
+ $("hoc-count").textContent=state.constructs.some(isHoc)?state.constructs.filter(isHoc).length+" constructo(s) de segundo orden":"Opcional: agrupe constructos de primer orden.";}
 function renderMeasureMatrix(c,eligible){
  const grid=$("grid");
  grid.innerHTML=c.length?table(["Indicador",...c.map(x=>x.name)],state.headers.map((h,i)=>[h,...c.map(()=>eligible[i]?"":"—")])):'<p class="hint">Añada un constructo y cargue los datos.</p>';
@@ -121,19 +122,22 @@ function renderHoc(){
   $("hoc-dim-list").innerHTML=usable.length?usable.map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(checked.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join(""):'<span class="hint">Defina antes al menos dos constructos de primer orden con indicadores.</span>';
   $("hoc-list").innerHTML=state.constructs.filter(isHoc).map(c=>'<li><b>'+esc(c.name)+'</b> ← '+c.dims.map(d=>esc(label(d))).join(", ")+' · pesos Modo '+c.hmode+' <button type="button" class="matrix-delete" data-hoc="'+c.id+'" aria-label="Eliminar '+esc(c.name)+'">×</button></li>').join("");
   $("hoc-list").querySelectorAll("button[data-hoc]").forEach(b=>b.onclick=()=>{if(busy)return;const id=b.dataset.hoc;
-    state.constructs=state.constructs.filter(c=>c.id!==id);state.paths=state.paths.filter(q=>!q.includes(id));invalidate();render();status("Constructo de segundo orden eliminado.");});
+    const h=state.constructs.find(c=>c.id===id);state.constructs=state.constructs.filter(c=>c.id!==id);state.paths=state.paths.filter(q=>!q.includes(id));for(const q of h?.moved||[])if(q.every(x=>state.constructs.some(c=>c.id===x))&&!state.paths.some(r=>r[0]===q[0]&&r[1]===q[1]))state.paths.push(q);invalidate();render();status("Constructo de segundo orden eliminado; se restauraron las trayectorias de sus dimensiones.");});
 }
 function addHoc(){
   const name=$("hoc-name").value.trim(),dims=[...document.querySelectorAll("#hoc-dim-list input:checked")].map(e=>e.value);
   if(!name||state.constructs.some(c=>c.name===name))throw Error("Introduzca un nombre único para el constructo de segundo orden.");
   if(dims.length<2)throw Error("Un constructo de segundo orden necesita al menos dos dimensiones.");
   if($("estimator")?.value==="plsc")throw Error("Los constructos de segundo orden no están disponibles con PLSc; seleccione PLS clásico.");
-  const used=dims.filter(d=>state.paths.some(q=>q.includes(d)));
-  if(used.length)throw Error("Las dimensiones no pueden tener trayectorias propias: elimine las de "+used.map(label).join(", ")+" y relacione el HOC en su lugar.");
-  state.constructs.push({id:"C"+(++state.serial),name,type:"H",items:[],dims,hmode:$("hoc-mode").value,why:""});
-  $("hoc-name").value="";invalidate();render();status("Constructo de segundo orden añadido: "+name+".");
+  /* Las trayectorias de las dimensiones pasan al HOC (X → dimensión pasa a X → HOC); se guardan para restaurarlas al eliminar el HOC. */
+  const id="C"+(state.serial+1),moved=state.paths.filter(q=>q.some(x=>dims.includes(x))).map(q=>[...q]);
+  const before=state.paths.map(q=>[...q]),next=[];
+  for(const q of state.paths){const m=q.map(x=>dims.includes(x)?id:x);if(m[0]===m[1])continue;if(!next.some(r=>r[0]===m[0]&&r[1]===m[1]))next.push(m);}
+  state.serial++;state.constructs.push({id,name,type:"H",items:[],dims,hmode:$("hoc-mode").value,why:"",moved});state.paths=next;
+  try{topo();}catch(e){state.constructs.pop();state.serial--;state.paths=before;throw Error("Al trasladar las trayectorias de las dimensiones al HOC se formaría un ciclo; revise el modelo estructural.");}
+  $("hoc-name").value="";invalidate();render();status("Constructo de segundo orden añadido: "+name+(moved.length?" · "+moved.length+" trayectoria(s) de las dimensiones se trasladaron al HOC.":"."));
 }
-if($("add-hoc"))$("add-hoc").onclick=guard(addHoc);
+if($("add-hoc"))$("add-hoc").onclick=()=>{if(busy)return;const e=$("hoc-error");try{addHoc();e.hidden=true;e.textContent="";}catch(err){e.textContent=err.message;e.hidden=false;status(err.message,true);}};
 function topo(){const done=[];while(done.length<state.constructs.length){const next=state.constructs.find(c=>!done.includes(c.id)&&state.paths.filter(p=>p[1]===c.id).every(p=>done.includes(p[0])));if(!next)throw Error("El modelo contiene un ciclo.");done.push(next.id);}return done;}
 
 function togglePath(from,to,checked){
@@ -154,35 +158,37 @@ function renderPathMatrix(){
  }));
 }
 function modelSvg(vertical,arrow,annot=null){
- const c=state.constructs.filter(x=>!hocDimIds().has(x.id));
- const levels={};for(const id of topo())levels[id]=Math.max(0,...state.paths.filter(p=>p[1]===id).map(p=>levels[p[0]]+1));
+ const c=state.constructs;
+ /* Las dimensiones de un HOC se dibujan a su izquierda con flechas discontinuas dimensión → HOC (formación del compuesto de segundo orden). */
+ const virtual=state.constructs.filter(isHoc).flatMap(h=>h.dims.map(d=>[d,h.id])),E=[...state.paths,...virtual];
+ const levels={};{const pending=new Set(c.map(x=>x.id));while(pending.size){const id=[...pending].find(i=>E.filter(p=>p[1]===i).every(p=>!pending.has(p[0])));if(!id)throw Error("El modelo contiene un ciclo.");pending.delete(id);levels[id]=Math.max(0,...E.filter(p=>p[1]===id).map(p=>levels[p[0]]+1));}}
  const groups=Array.from({length:Math.max(...Object.values(levels))+1},(_,i)=>c.filter(x=>levels[x.id]===i));
- const longPaths=state.paths.map((p,i)=>({p,i})).filter(({p})=>levels[p[1]]-levels[p[0]]>1);
+ const longPaths=E.map((p,i)=>({p,i})).filter(({p})=>levels[p[1]]-levels[p[0]]>1);
  const NW=vertical?64:154,NH=vertical?154:(annot?78:64),GAP=Math.max(vertical?68:110,longPaths.length*9+40),pitch=NW+GAP,top=40+longPaths.length*26,spread=vertical?174:(annot?112:100);
  const W=Math.max(vertical?180:350,48+NW+(groups.length-1)*pitch),H=top+Math.max(spread,...groups.map(g=>g.length*spread))+28,coords={};
  const point=(x,y)=>vertical?[y,x]:[x,y],xy=(x,y)=>point(x,y).join(" ");
  const horizontal=x=> (vertical?" V ":" H ")+x, perpendicular=y=>(vertical?" H ":" V ")+y;
  const [viewW,viewH]=point(W,H);
  groups.forEach((g,i)=>g.forEach((x,j)=>coords[x.id]=[24+NW/2+i*pitch,top+(j+.5)*(H-top-28)/g.length]));
- const ports=(id,other,side,i)=>{const arr=state.paths.map((p,k)=>({p,k})).filter(({p})=>p[side===0?0:1]===id).sort((a,b)=>coords[a.p[1-side]][1]-coords[b.p[1-side]][1]||a.k-b.k);return (arr.findIndex(x=>x.k===i)-(arr.length-1)/2)*Math.min(11,44/Math.max(1,arr.length-1));};
- const lines=state.paths.map(([a,b],i)=>{
+ const ports=(id,other,side,i)=>{const arr=E.map((p,k)=>({p,k})).filter(({p})=>p[side===0?0:1]===id).sort((a,b)=>coords[a.p[1-side]][1]-coords[b.p[1-side]][1]||a.k-b.k);return (arr.findIndex(x=>x.k===i)-(arr.length-1)/2)*Math.min(11,44/Math.max(1,arr.length-1));};
+ const lines=E.map(([a,b],i)=>{
     const [xa,ya]=coords[a],[xb,yb]=coords[b],x1=xa+NW/2,y1=ya+ports(a,b,0,i),x2=xb-NW/2,y2=yb+ports(b,a,1,i);
     let d,lx,ly;const lane=longPaths.findIndex(x=>x.i===i);
     if(lane>=0){const y=25+lane*26,offset=12+lane*8;d="M "+xy(x1,y1)+horizontal(x1+offset)+perpendicular(y)+horizontal(x2-offset)+perpendicular(y2)+horizontal(x2);lx=(x1+x2)/2;ly=y-5;}
     else{const mid=(x1+x2)/2;d="M "+xy(x1,y1)+" C "+xy(mid,y1)+", "+xy(mid,y2)+", "+xy(x2,y2);lx=mid;ly=(y1+y2)/2-5;}
     [lx,ly]=point(lx,ly);
-    const text=annot?.edge?annot.edge(a,b):"";
-    return '<g data-edge="'+a+'-'+b+'"><title>'+esc(label(a)+" → "+label(b))+'</title><path d="'+d+'" fill="none" stroke="#C8102E" stroke-width="2" marker-end="url(#'+arrow+')"/>'+
+    const isV=i>=state.paths.length,text=!isV&&annot?.edge?annot.edge(a,b):"";
+    return '<g data-edge="'+a+'-'+b+'"'+(isV?' data-hoc="1"':"")+'><title>'+esc(label(a)+" → "+label(b)+(isV?" (forma el constructo de segundo orden)":""))+'</title><path d="'+d+'" fill="none" stroke="'+(isV?"#1A1A1A":"#C8102E")+'" stroke-width="'+(isV?1.6:2)+'"'+(isV?' stroke-dasharray="5 4"':"")+' marker-end="url(#'+(isV?arrow+"-h":arrow)+')"/>'+
       (text?'<text x="'+lx+'" y="'+ly+'" font-size="12" font-weight="700" fill="#1A1A1A" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle">'+esc(text)+'</text>':"")+'</g>';
  }).join("");
  const nodes=c.map(x=>{const [cx,cy]=point(...coords[x.id]),[nw,nh]=point(NW,NH),name=x.name.length>21?x.name.slice(0,20)+"…":x.name,extra=annot?.node?annot.node(x.id):"";
-   return '<g data-node="'+x.id+'"><title>'+esc(x.name)+'</title><rect x="'+(cx-nw/2)+'" y="'+(cy-nh/2)+'" width="'+nw+'" height="'+nh+'" fill="#F5F0E8" stroke="#1A1A1A" stroke-width="1.5"/><text x="'+cx+'" y="'+(cy-(extra?9:3))+'" font-size="13" font-weight="800" text-anchor="middle">'+esc(name)+'</text><text x="'+cx+'" y="'+(cy+(extra?9:17))+'" font-size="11" fill="#3F4A5A" text-anchor="middle">'+x.type+' · '+x.items.length+' ítems</text>'+
+   return '<g data-node="'+x.id+'"><title>'+esc(x.name)+'</title><rect x="'+(cx-nw/2)+'" y="'+(cy-nh/2)+'" width="'+nw+'" height="'+nh+'" fill="#F5F0E8" stroke="#1A1A1A" stroke-width="1.5"/><text x="'+cx+'" y="'+(cy-(extra?9:3))+'" font-size="13" font-weight="800" text-anchor="middle">'+esc(name)+'</text><text x="'+cx+'" y="'+(cy+(extra?9:17))+'" font-size="11" fill="#3F4A5A" text-anchor="middle">'+(isHoc(x)?'HOC · Modo '+x.hmode:x.type+' · '+x.items.length+' ítems')+'</text>'+
      (extra?'<text x="'+cx+'" y="'+(cy+27)+'" font-size="12" font-weight="700" fill="#C8102E" text-anchor="middle">'+esc(extra)+'</text>':"")+'</g>';
  }).join("");
- return '<svg class="graph" role="img" aria-label="Modelo estructural con '+state.paths.length+' trayectorias" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><defs><marker id="'+arrow+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#C8102E"/></marker></defs>'+lines+nodes+'</svg>';
+ return '<svg class="graph" role="img" aria-label="Modelo estructural con '+state.paths.length+' trayectorias" width="'+viewW+'" height="'+viewH+'" viewBox="0 0 '+viewW+' '+viewH+'"><defs><marker id="'+arrow+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#C8102E"/></marker><marker id="'+arrow+'-h" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 4L0 8Z" fill="#1A1A1A"/></marker></defs>'+lines+nodes+'</svg>';
 }
 function graph(vertical=window.matchMedia?.("(max-width: 560px)").matches||false){
- const c=state.constructs.filter(x=>!hocDimIds().has(x.id)), targets=["graph","graph-zoom"];
+ const c=state.constructs, targets=["graph","graph-zoom"];
  $("graph-count").textContent=state.paths.length+" relaciones";
  if(!c.length){targets.forEach(id=>$(id).innerHTML='<p class="hint">Añada constructos para visualizar el modelo.</p>');return;}
  for(const target of targets)$(target).innerHTML=modelSvg(vertical,"arrow-"+target);

@@ -206,18 +206,18 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
    w.api.state.constructs=keep.constructs.map(c=>({...c}));w.api.state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];
    w.eval("renderHoc()");doc.getElementById("hoc-name").value="Segundo orden";
    w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
-   await doc.getElementById("add-hoc").onclick();
-   assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);       /* dimensiones con trayectorias propias: rechazado */
-   w.api.state.paths=[];w.eval("renderHoc()");
-   w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
-   await doc.getElementById("add-hoc").onclick();                                  /* alta válida por la interfaz */
+   doc.getElementById("add-hoc").onclick();                                  /* alta por la interfaz con las trayectorias de las dimensiones */
    const created=w.api.state.constructs.find(c=>c.type==="H");
    assert.equal(JSON.stringify([created.dims,created.hmode]),JSON.stringify([["C1","C2"],"A"]));
+   assert.equal(JSON.stringify(w.api.state.paths),JSON.stringify([["C4","C3"]]));   /* C1→C3 y C2→C3 pasan a HOC→C3; C1→C2 se elimina */
    assert.equal(doc.querySelectorAll("#hoc-list li").length,1);
    assert.equal(doc.querySelectorAll("#path-grid thead th").length,1+2);            /* origen + C3 + HOC: las dimensiones no aparecen */
    assert.equal(doc.querySelectorAll("#grid thead th").length,1+3);           /* matriz de medida sin la columna del HOC */
+   assert.equal(doc.querySelectorAll("#graph g[data-node]").length,4);        /* el grafo dibuja dimensiones, HOC y C3 */
+   assert.equal(doc.querySelectorAll("#graph g[data-hoc]").length,2);         /* flechas discontinuas dimensión → HOC */
    doc.querySelector("#hoc-list button[data-hoc]").click();
    assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);
+   assert.equal(w.api.state.paths.length,3);                                   /* trayectorias originales restauradas */
    w.api.state.paths=[["C4","C3"]];
    w.api.state.constructs.push({id:"C4",name:"Segundo orden",type:"H",items:[],dims:["C1","C2"],hmode:"A",why:""});
    const hocCode=w.api.makeR().code;
