@@ -685,7 +685,7 @@ function renderNca(result) {
       '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
     '</ul></details>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
-    esc(technique)+' · '+ncaScopeText(result)+' · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.</p></div>'+
+    esc(technique)+' · '+ncaScopeText(result)+' · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.'+(state.result?.contract?.estimator==="plsc"?' '+PLSC_SCORES_NOTE:'')+'</p></div>'+
     ncaFigures(result)+output("Tamaño del efecto, prueba de permutación y veredicto",effects,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05 en la prueba de permutación. d mide el tamaño de la zona vacía bajo el techo, no un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.",{open:true})+
     output("Sensibilidad de los umbrales",sens,"¿Cambia el veredicto con umbrales más exigentes? Para la lista completa de comprobaciones (otra línea de techo, alcance teórico, atípicos) use Avanzados › Robustez NCA.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
@@ -1894,7 +1894,7 @@ function buildReport(opts={}){
     out.push("");
   }
   if(state.nca){const n=state.nca;out.push("### "+(hasAdvanced?"1.6":"1.5")+" Análisis de condiciones necesarias (NCA)","",
-    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+") con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", "+ncaScopeText(n)+" y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
+    "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+")"+(cfg.estimator==="plsc"?" sobre las puntuaciones compuestas del modelo (PLSc no produce puntuaciones de factor)":"")+" con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", "+ncaScopeText(n)+" y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
   out.push("### Reproducibilidad","","Semilla "+cfg.seed+"; el contrato del modelo y el registro de resultados (CSV) pueden descargarse desde la aplicación y permiten rastrear cada cifra hasta su fila.","",
     "## 2. Diagrama estructural","");
   F("Modelo estructural estimado. β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero) y R² en los constructos endógenos",structuralSvg(r));
@@ -2365,13 +2365,14 @@ function linearitySvg(d,j){
     '<text x="'+l+'" y="'+(H-6)+'" font-size="9.5" fill="'+COL.mute+'">Discontinua: ajuste lineal · Roja: suavizado local (span 0,5)</text>';
   return svgDoc(W,H,inner,"Linealidad "+label(d.from[j])+" → "+label(d.to));
 }
+const PLSC_SCORES_NOTE="Con PLSc, las puntuaciones de los constructos son compuestos: PLSc corrige cargas y trayectorias, pero no produce puntuaciones de factor; este análisis usa esos compuestos.";
 function linearityHtml(r){
   const data=linearityData(r);
   if(!data.length)return "";
   const rows=linearityRows(data),bad=rows.filter(x=>x._f.p!=="ok").length;
   const figs=data.flatMap(d=>d.from.map((f,j)=>{const svg=linearitySvg(d,j);if(!svg)return "";const key="lin-"+d.to+"-"+f;state.figs[key]=svg;
     return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';})).join("");
-  return '<details class="result-section"><summary>Linealidad de las trayectorias</summary><p class="hint">Puntuaciones de los constructos del modelo estimado y mínimos cuadrados (enfoque en dos etapas, como en Henseler y Chin, 2010). RESET de Ramsey (1969): añade las potencias 2 y 3 del valor ajustado. Término cuadrático: se añade X² (X centrada) al modelo de cada resultado. Marcado con p &lt; 0,05, criterio orientativo: se realizan varias pruebas sin corrección. La no linealidad es una señal para examinar el dispersograma, no una prueba de que el modelo lineal sea inválido; NCA no asume linealidad.</p>'+
+  return '<details class="result-section"><summary>Linealidad de las trayectorias</summary><p class="hint">Puntuaciones de los constructos del modelo estimado y mínimos cuadrados (enfoque en dos etapas, como en Henseler y Chin, 2010). RESET de Ramsey (1969): añade las potencias 2 y 3 del valor ajustado. Término cuadrático: se añade X² (X centrada) al modelo de cada resultado. Marcado con p &lt; 0,05, criterio orientativo: se realizan varias pruebas sin corrección. La no linealidad es una señal para examinar el dispersograma, no una prueba de que el modelo lineal sea inválido; NCA no asume linealidad.'+(state.result?.contract?.estimator==="plsc"||r.estimator?' '+PLSC_SCORES_NOTE:'')+'</p>'+
     fillTable([["resultado","Resultado"],["prueba","Prueba"],["estadistico","Estadístico",1],["gl","gl",1],["p","p",1],["delta_R2","Δ R²",1]],rows,"Linealidad")+
     '<div class="nca-figures">'+figs+'</div>'+
     readingBlock([{text:bad?bad+" de "+rows.length+" pruebas sugieren curvilinealidad (p < 0,05).":"Ninguna prueba sugiere curvilinealidad (p < 0,05).",plain:"Si una relación es curva, el coeficiente lineal resume mal el efecto: puede haber un efecto que se debilita o se invierte en niveles altos. Examine el dispersograma antes de modelar un término cuadrático.",worst:bad?"warn":"ok"}])+'</details>';
