@@ -223,7 +223,10 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 @media(max-width:1000px){.x-catalog{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.x-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Navegación inferior: rellena de rojo con letra blanca. */
-.pipeline-nav .btn.primary{color:#fff;padding:10px 16px}
+.btn.primary{color:#fff}
+.btn.nav{background:var(--dark);border-color:var(--dark);color:#fff}
+.btn.nav:hover{background:#3a3a3a;border-color:#3a3a3a;color:#fff}
+.pipeline-nav .btn.nav{padding:10px 16px}
 /* Barras de desplazamiento finas */
 *{scrollbar-width:thin;scrollbar-color:rgba(26,26,26,.35) transparent}
 *::-webkit-scrollbar{width:6px;height:6px}
