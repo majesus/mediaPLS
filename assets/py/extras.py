@@ -59,6 +59,24 @@ def _sig(lo, hi):
 
 # ---------------------------------------------------------------- bootstrap core
 
+def _es(x, d=3):
+    """Number with Spanish decimal comma for the plain-language texts (lectura)."""
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return str(x)
+    return f"{x:.{d}f}".replace(".", ",") if math.isfinite(x) else "—"
+
+
+def _ep(p):
+    """p value for the plain-language texts: '< 0,001' below 0.001, three decimals otherwise."""
+    try:
+        p = float(p)
+    except (TypeError, ValueError):
+        return str(p)
+    return "< 0,001" if math.isfinite(p) and p < .001 else ("= " + _es(p, 3))
+
+
 def boot_fits(data, spec, nboot, seed, progress=None):
     """Bootstrap path coefficients with sign alignment of every composite to the base fit."""
     rng = np.random.default_rng(seed)
@@ -144,9 +162,9 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
     for r in rows + totals:
         nm = r["path"]
         if r["significativo"]:
-            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) es distinto de cero: su intervalo de confianza al 95 % ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) no incluye el cero: hay evidencia de un efecto indirecto; el tipo de mediación depende además del efecto directo.")
+            lectura.append(f"{nm}: el efecto indirecto ({_es(r['beta'])}) es distinto de cero: su intervalo de confianza al 95 % ({_es(r['ci2.5'])}; {_es(r['ci97.5'])}) no incluye el cero: hay evidencia de un efecto indirecto; el tipo de mediación depende además del efecto directo.")
         else:
-            lectura.append(f"{nm}: el efecto indirecto ({r['beta']:.3f}) no se distingue de cero; el intervalo ({r['ci2.5']:.3f}; {r['ci97.5']:.3f}) incluye el cero.")
+            lectura.append(f"{nm}: el efecto indirecto ({_es(r['beta'])}) no se distingue de cero; el intervalo ({_es(r['ci2.5'])}; {_es(r['ci97.5'])}) incluye el cero.")
     return {"effects": rows + totals, "n_boot_valid": len(fits), "lectura": lectura[:12]}
 
 # ---------------------------------------------------------------- IPMA
@@ -160,13 +178,17 @@ def _scores100(data, spec, fit, scale=None):
         raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
         if (raw_w < 0).any() and len(inds) > 1:
             neg.append(c)
-        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
         X = data[inds].astype(float).to_numpy()
         if scale is not None:
             lo, hi = np.full(X.shape[1], float(scale[0])), np.full(X.shape[1], float(scale[1]))
         else:
             lo, hi = X.min(axis=0), X.max(axis=0)
         span = np.where(hi > lo, hi - lo, 1.0)
+        # Weights of the 0-100 rescaled indicators: raw weight x range (Ringle & Sarstedt, 2016). With a common declared
+        # scale the range is a constant and cancels out; with observed ranges that differ between indicators, omitting it
+        # makes the 0-100 score a non-linear-equivalent of the PLS score (importance and NCA d would then disagree).
+        w = raw_w * span
+        w = w / w.sum() if w.sum() != 0 else w
         out[c] = ((X - lo) / span * 100) @ w
     return out, neg
 
@@ -180,11 +202,12 @@ def _ipma_indicators(data, spec, fit, rows, scale=None):
         raw_w = np.array([fit["weights"][c][i] / fit["indicator_sds"][inds[i]] for i in range(len(inds))])
         if (raw_w < 0).any() and len(inds) > 1:
             skipped.append(c); continue
-        w = raw_w / raw_w.sum() if raw_w.sum() != 0 else raw_w
         X = data[inds].astype(float).to_numpy()
         lo, hi = ((np.full(X.shape[1], float(scale[0])), np.full(X.shape[1], float(scale[1]))) if scale is not None
                   else (X.min(axis=0), X.max(axis=0)))
         span = np.where(hi > lo, hi - lo, 1.0)
+        w = raw_w * span  # weight of the 0-100 rescaled indicator (see _scores100)
+        w = w / w.sum() if w.sum() != 0 else w
         perf = (((X - lo) / span * 100).mean(axis=0))
         for k, ind in enumerate(inds):
             out.append({"construct": c, "indicator": ind, "weight_rescaled": float(w[k]),
@@ -353,11 +376,11 @@ def cvpat(data, spec, folds=10, seed=20260712):
     lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
     for r in rows:
         if r["p_one"] < .05:
-            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p = {r['p_one']:.3f}).")
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p {_ep(r['p_one'])}).")
         elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
         else:
-            lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p = {r['p_one']:.3f}).")
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p {_ep(r['p_one'])}).")
     ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["p_one"] < .05]
     lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["p_one"] >= .05]
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
@@ -458,9 +481,9 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
                      for target, coefficients in equations.items() for term, value in coefficients.items()]
     lectura = []
     if index["significativo"]:
-        lectura.append(f"El efecto indirecto de {x} sobre {y} a través de {m} depende de {w}: el índice ({index['estimate']:.3f}) tiene un intervalo ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) que no incluye el cero.")
+        lectura.append(f"El efecto indirecto de {x} sobre {y} a través de {m} depende de {w}: el índice ({_es(index['estimate'])}) tiene un intervalo ({_es(index['ci2.5'])}; {_es(index['ci97.5'])}) que no incluye el cero.")
     else:
-        lectura.append(f"No hay evidencia de que el efecto indirecto cambie con {w}: el intervalo del índice ({index['ci2.5']:.3f}; {index['ci97.5']:.3f}) incluye el cero.")
+        lectura.append(f"No hay evidencia de que el efecto indirecto cambie con {w}: el intervalo del índice ({_es(index['ci2.5'])}; {_es(index['ci97.5'])}) incluye el cero.")
     lectura.append("Los efectos condicionales muestran la fuerza de la mediación cuando el moderador es bajo, medio o alto; los que tienen intervalo sin cero son significativos.")
     return {"index": [index], "conditional": conditional, "coefficients": paths, "stage": stage,
             "n_boot_valid": len(di), "lectura": lectura, "equations": equation_rows,
@@ -542,7 +565,7 @@ def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None):
     lectura.append(f"El número de segmentos con menor BIC es {min(rows, key=lambda r: r['BIC'])['K']}; con menor AIC3, {min(rows, key=lambda r: r['AIC3'])['K']}. Cuando los criterios discrepan, prefiera la solución con segmentos interpretables.")
     if best_k > 1:
         en = rows[best_k - 1]["EN"]
-        lectura.append("Entropía normalizada (EN) = %.2f: %s" % (en, "segmentos bien separados (≥ 0,50)." if en >= .5 else "segmentos poco separados (< 0,50); la solución es poco fiable."))
+        lectura.append("Entropía normalizada (EN) = %s: %s" % (_es(en, 2), "segmentos bien separados (≥ 0,50)." if en >= .5 else "segmentos poco separados (< 0,50); la solución es poco fiable."))
         if min(s["proporcion_pct"] for s in seg_rows) < 5:
             lectura.append("Hay un segmento con menos del 5 % de los casos: probablemente espurio.")
     else:
@@ -686,7 +709,7 @@ def bipma(data, spec, target, perms, seed, outcome_level=80, scale=None):
     return {"target": target, "bipma": rows, "mean_importance": base["mean_importance"],
             "mean_performance": base["mean_performance"], "outcome_level": lvl, "permutations": perms, "seed": seed,
             "ipma": base["ipma"], "lectura": lectura,
-            "nota": f"Necesidad: CE-FDH sobre puntuaciones 0-100, alcance empírico, nivel objetivo del resultado = {lvl:.0f} % de su rango, {perms} permutaciones, semilla {seed}."}
+            "nota": f"Necesidad: CE-FDH sobre puntuaciones 0-100, alcance empírico (mínimos y máximos observados de las puntuaciones), nivel objetivo del resultado = {lvl:.0f} % de su rango, {perms} permutaciones, semilla {seed}."}
 
 
 def nca_robustness(data, spec, outcome, perms, seed, scale=None):
@@ -711,7 +734,7 @@ def nca_robustness(data, spec, outcome, perms, seed, scale=None):
         r["c3_d_alternativo_0_20"] = verdict(e["d"], e["p_value"], dt=.20)
         r["c4_p_alternativo_0_01"] = verdict(e["d"], e["p_value"], pt=.01)
         levels = {b["outcome_level_pct"]: b for b in bott[c].to_dict(orient="records")}
-        r["c6_nivel_requerido_50_80_90"] = " / ".join(str(levels[l]["required_condition_pct"]) for l in (50.0, 80.0, 90.0))
+        r["c6_nivel_requerido_50_80_90"] = " / ".join(_es(levels[l]["required_condition_pct"], 1) if isinstance(levels[l]["required_condition_pct"], (int, float)) else str(levels[l]["required_condition_pct"]) for l in (50.0, 80.0, 90.0))
         executed = [r["c3_d_alternativo_0_20"], r["c4_p_alternativo_0_01"]] + ([] if theo is None else [r["c2_alcance_teorico"]])
         r["coherente_con_base"] = all(x == v0 for x in executed)
         rows.append(r)
@@ -774,7 +797,7 @@ def nca_power(sizes, effects, slope, p_threshold, rep, test_rep, seed, progress=
     lectura = ["La potencia es la probabilidad de detectar una condición necesaria que realmente existe con ese tamaño del efecto y esa muestra; se considera adecuada a partir de 0,80.",
                "Úsela antes del estudio, con un tamaño del efecto objetivo justificado. Calculada con el efecto observado (a posteriori) solo informa para estudios futuros y no justifica el tamaño de la muestra actual."]
     ok = [r for r in rows if r["adecuada"]]
-    lectura.append(("Combinaciones con potencia ≥ 0,80: " + "; ".join(f"n = {r['n']}, d = {r['d_objetivo']}" for r in ok) + ".") if ok
+    lectura.append(("Combinaciones con potencia ≥ 0,80: " + "; ".join(f"n = {r['n']}, d = {_es(r['d_objetivo'], 2)}" for r in ok) + ".") if ok
                    else "Ninguna combinación alcanza potencia 0,80: aumente la muestra o apunte a un efecto mayor.")
     return {"power": rows, "rep": rep, "test_rep": test_rep, "slope": slope, "p_threshold": p_threshold, "seed": seed,
-            "lectura": lectura, "nota": f"Simulación con {rep} réplicas y {test_rep} permutaciones por prueba; X e Y uniformes, línea de techo con pendiente {slope}, alcance (0, 1). Error de Monte Carlo aproximado ±{1.96*math.sqrt(.25/rep):.2f}."}
+            "lectura": lectura, "nota": f"Simulación con {rep} réplicas y {test_rep} permutaciones por prueba; X e Y uniformes, línea de techo con pendiente {slope}, alcance (0, 1). Error de Monte Carlo aproximado ±{_es(1.96*math.sqrt(.25/rep), 2)}."}
