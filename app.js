@@ -1329,7 +1329,7 @@ const XINTRO={
   indirect:"Desglosa cada cadena de mediación con su estimación, error típico, t, p e intervalo de confianza bootstrap, en lugar de un único efecto indirecto total.",
   modmed:"Comprueba si un efecto indirecto cambia según el nivel de un moderador (índice de Hayes, 2015) y lo muestra con el moderador bajo, medio y alto.",
   fimix:"Busca subgrupos ocultos con relaciones distintas entre constructos. Es exploratorio: sugiere segmentos, no los confirma.",
-  micom:"Antes de comparar dos grupos hay que comprobar que el instrumento mide lo mismo en ambos: paso 1 configural, paso 2 composicional y paso 3 igualdad de medias y varianzas (Henseler et al., 2016).",
+  micom:"Antes de comparar dos grupos hay que comprobar que el instrumento mide lo mismo en ambos: paso 1 configural, paso 2 composicional y paso 3 igualdad de medias y varianzas (Henseler et al., 2016). Es la comprobación rápida con el motor local; el bloque «Análisis multigrupo» repite MICOM con SEMinR y, si se cumple, compara las trayectorias.",
   bipma:"Une el IPMA con el análisis de condiciones necesarias (Richter et al., 2020): además de importancia y desempeño, indica si el constructo es necesario y qué nivel mínimo exige para alcanzar un resultado alto.",
   ncarob:"Comprueba si la conclusión de necesidad se mantiene al cambiar los umbrales, el nivel del resultado, la línea de techo y los casos atípicos. Una conclusión que solo se sostiene con una configuración es frágil.",
   power:"Estima, por simulación, la probabilidad de detectar una condición necesaria con un tamaño de muestra y un efecto dados. No usa sus datos: sirve para planificar la muestra."
@@ -1420,7 +1420,8 @@ function xRequest(kind) {
     state.rows.forEach((row,i)=>{const l=String(row[+index]??"").trim();if(l===a||l===b){selection.push(i);codes.push(l===a?"A":"B");}});
     const prep=prepared(selection,codes);
     const countA=prep.groups.filter(g=>g==="A").length;
-    if(Math.min(countA,prep.n-countA)<30)throw Error("MICOM necesita al menos 30 casos completos por grupo.");
+    /* Mismo criterio que el análisis multigrupo (decisión de la auditoría estadística): mínimo duro de 12 casos por grupo y aviso por debajo de 30. */
+    if(Math.min(countA,prep.n-countA)<12)throw Error("MICOM necesita al menos 12 casos completos por grupo.");
     return {prep,options:{perms:num("x-perms")},meta:{groupA:a,groupB:b}};
   }
   throw Error("Análisis desconocido.");
