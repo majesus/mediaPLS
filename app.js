@@ -988,17 +988,18 @@ function makeModeration(x,w,y,reps) {
     edges.push([w,y]);
   }
   edges.push([x+"*"+w,y]);
-  const blocks=cfg.constructs.map(c=>"composite("+rstr(c.id)+", c("+
-    c.items.map(i=>rstr("I"+i)).join(",")+"), weights="+(c.type==="F"?"mode_B":"mode_A")+")");
+  const plsc=cfg.estimator==="plsc";
+  const blocks=cfg.constructs.map(c=>(plsc&&c.type==="R"?"reflective(":"composite(")+rstr(c.id)+", c("+
+    c.items.map(i=>rstr("I"+i)).join(",")+")"+(plsc&&c.type==="R"?"":", weights="+(c.type==="F"?"mode_B":"mode_A"))+")");
   blocks.push("interaction_term(iv="+rstr(x)+", moderator="+rstr(w)+", method=two_stage)");
   const paths=edges.map(([a,b])=>"paths(from="+rstr(a)+", to="+rstr(b)+")");
   const code=`library(seminr)
 d <- read.csv("advanced_data.csv", check.names=FALSE)
 mm <- constructs(${blocks.join(",\n  ")})
 sm <- relationships(${paths.join(",\n  ")})
-result <- mediapls_fit_moderation(d,mm,sm,${[x,w,y].map(rstr).join(",")},${reps},${cfg.seed})
+result <- mediapls_fit_moderation(d,mm,sm,${[x,w,y].map(rstr).join(",")},${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
 `;
-  return {code,prep,meta:{predictor:x,moderator:w,outcome:y,paths:edges,method:"two_stage",seed:cfg.seed,reps}};
+  return {code,prep,meta:{predictor:x,moderator:w,outcome:y,paths:edges,method:"two_stage",estimator:cfg.estimator,seed:cfg.seed,reps}};
 }
 function makeGroups(index,a,b,reps) {
   if(index===""||!a||!b||a===b)throw Error("Selecciona dos categorías distintas.");
@@ -1012,13 +1013,14 @@ function makeGroups(index,a,b,reps) {
   const countA=prep.groups.filter(code=>code===1).length;
   if(Math.min(countA,prep.n-countA)<12)throw Error("Se necesitan al menos 12 casos completos por categoría para ejecutar este módulo.");
   const structural=cfg.paths.map(([from,to])=>to+" ~ "+from).join("\n");
-  const measurement=cfg.constructs.map(c=>c.id+" <~ "+c.items.map(i=>"I"+i).join(" + ")).join("\n");
+  const plsc=cfg.estimator==="plsc";
+  const measurement=cfg.constructs.map(c=>c.id+(plsc&&c.type==="R"?" =~ ":" <~ ")+c.items.map(i=>"I"+i).join(" + ")).join("\n");
   const modes=cfg.constructs.map(c=>c.id+"="+rstr(c.type==="F"?"modeB":"modeA")).join(",");
   const code=`d <- read.csv("advanced_data.csv", check.names=FALSE)
-result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed})
+result <- mediapls_fit_groups(d,${rstr(structural+"\n"+measurement)},${rstr(structural)},list(${modes}),${reps},${cfg.seed}${plsc?",plsc=TRUE":""})
 `;
   return {code,prep,meta:{column:state.headers[+index],groupA:a,groupB:b,
-    excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm",seed:cfg.seed,reps}};
+    excludedOther:state.rows.length-selection.length,excludedIncomplete:prep.missing,method:"Chin–Dibbern / Holm",estimator:cfg.estimator,seed:cfg.seed,reps}};
 }
 function moderationPlot(result,meta) {
   const colors=["#31526c","#252525","#c8102e"],styles=["6 4","","2 4"],levels=[-1,0,1];
@@ -1039,11 +1041,21 @@ function moderationPlot(result,meta) {
 }
 const figBlock=html=>html?figHead("Figura")+'<div class="nca-figures">'+html+'</div>':"";
 const figHead=(head,tail="")=>'<div class="modhead fig-head"><div class="legend-line"><b>'+head+'</b>'+(tail?'<span class="legend-tail">'+tail+'</span>':'')+'</div></div>';
+function plscItems(result,kind){
+  if(result.estimator!=="plsc")return [];
+  const bad=result.admissible===false;
+  const items=[];
+  if(bad)items.push({worst:"bad",text:"La solución PLSc es inadmisible (ρA fuera de (0, 1] o cargas estandarizadas > 1): las estimaciones no son interpretables como estimaciones consistentes del modelo de factores comunes. Revise indicadores y tamaño muestral antes de interpretar.",plain:"Es frecuente con pocas observaciones o indicadores poco correlacionados."});
+  items.push({worst:"ok",text:kind==="mod"?"Estimación PLSc: los bloques reflectivos se corrigen por atenuación (Dijkstra y Henseler, 2015). El término de interacción de la segunda etapa se trata como compuesto (ρA = 1), de modo que subsiste un sesgo residual (Becker et al., 2018); las remuestras con solución inadmisible se descartan.":
+    "Estimación PLSc en cSEM (.disattenuate = TRUE) para comparar trayectorias: los constructos reflectivos se corrigen por atenuación y los formativos no. MICOM se evalúa sobre los compuestos sin corregir, porque se define para compuestos (Henseler et al., 2016) y sus permutaciones PLSc resultaron inadmisibles con frecuencia.",plain:""});
+  if(result.estimator==="plsc"&&Number.isFinite(result.mga_valid))items.push({worst:"warn",text:"Con PLSc se descartan las permutaciones con solución inadmisible ("+result.mga_valid+" de "+result.reps+" válidas en la comparación de trayectorias). Se exige al menos el 80 % de remuestras válidas (criterio propio, sin umbral publicado); el valor p se calcula solo con las válidas.",plain:""});
+  return items;
+}
 function moderationReading(result,meta){
   const [x,w,y]=[label(meta.predictor),label(meta.moderator),label(meta.outcome)];
   const ok=result.ci.every(Number.isFinite),excl=ok&&(result.ci[0]>0||result.ci[1]<0);
   const sl=result.slopes||[],at=v=>sl.find(r=>r.moderator===v);
-  const items=[
+  const items=[...plscItems(result,"mod"),
     {worst:!ok?"warn":excl?"ok":"bad",text:!ok?"No hay remuestras válidas suficientes para un intervalo: la interacción no puede valorarse.":
       excl?"La interacción es distinta de cero (su IC 95 % no incluye el cero): el efecto de "+x+" sobre "+y+" cambia según "+w+".":
       "La interacción no es concluyente (su IC 95 % incluye el cero): no hay evidencia de que "+w+" modifique el efecto de "+x+" sobre "+y+".",
@@ -1053,7 +1065,7 @@ function moderationReading(result,meta){
   return readingBlock(items);
 }
 function groupsReading(result,meta,mga){
-  const items=[{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
+  const items=[...plscItems(result,"mga"),{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
     "La invariancia composicional no se cumple: los compuestos no se forman igual en ambos grupos y comparar trayectorias no es legítimo.",plain:"MICOM (Henseler et al., 2016) comprueba antes de comparar que el instrumento mide lo mismo en ambos grupos."},
     {worst:result.full?"ok":"warn",text:result.full?"Además, medias y varianzas no difieren: invariancia total. Podría analizarse la muestra conjunta.":"Medias o varianzas difieren en algún constructo: invariancia parcial; compare trayectorias, no medias.",plain:""}];
   if(mga.length){const d=mga.filter(r=>r.p_holm<.05);items.push({worst:"ok",text:d.length?"Difieren entre grupos (p de Holm < 0,05): "+d.map(r=>r.path).join(", ")+".":"Ninguna trayectoria difiere significativamente entre grupos (p de Holm ≥ 0,05).",plain:"Una diferencia no significativa no prueba que los efectos sean iguales; con grupos pequeños la prueba tiene poca potencia."});}
@@ -1070,7 +1082,7 @@ async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName=kind==="mod"?"seminr":"cSEM";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=3",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=6",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1641,6 +1653,7 @@ const REFS={
   ipma:"Ringle, C. M., y Sarstedt, M. (2016). Gain more insight from your PLS-SEM results: The importance-performance map analysis. *Industrial Management & Data Systems, 116*(9), 1865–1886.",
   bipma:"Richter, N. F., Schubring, S., Hauff, S., Ringle, C. M., y Sarstedt, M. (2020). When predictors of outcomes are necessary: Guidelines for the combined use of PLS-SEM and NCA. *Industrial Management & Data Systems, 120*(12), 2243–2267.",
   nca:"Dul, J. (2016). Necessary Condition Analysis (NCA): Logic and methodology of “necessary but not sufficient” causality. *Organizational Research Methods, 19*(1), 10–52.",
+  becker18:"Becker, J.-M., Ringle, C. M., y Sarstedt, M. (2018). Estimating moderating effects in PLS-SEM and PLSc-SEM: Interaction term generation*data treatment. *Journal of Applied Structural Equation Modeling, 2*(2), 1–21. https://doi.org/10.47263/jasem.2(2)01",
   plsc:"Dijkstra, T. K., y Henseler, J. (2015). Consistent partial least squares path modeling. *MIS Quarterly, 39*(2), 297–316. https://doi.org/10.25300/MISQ/2015/39.2.02",
   davis:"Davis, F. D. (1989). Perceived usefulness, perceived ease of use, and user acceptance of information technology. *MIS Quarterly, 13*(3), 319–340. https://doi.org/10.2307/249008",
   fimix:"Becker, J.-M., Rai, A., Ringle, C. M., y Völckner, F. (2013). Discovering unobserved heterogeneity in structural equation models to avert validity threats. *MIS Quarterly, 37*(3), 665–694."
@@ -1723,13 +1736,13 @@ function buildReport(opts={}){
     for(const [k,x] of xs){out.push("- **"+XKINDS[k].split(" · ")[0]+".** "+xMethod(k,x.result,x.options,x.meta));(XREFS[k]||[]).forEach(q=>refs.add(q));}
     if(mod){
       const {configuration:c,result:r}=mod;
-      out.push("- **Interacción.** SEMinR "+r.version+", dos etapas. "+MD(label(c.moderator))+" modera la trayectoria "+MD(label(c.predictor))+" → "+MD(label(c.outcome))+". Se usaron "+r.n+" casos y "+r.usable+" de "+r.reps+" remuestras válidas (semilla "+r.seed+"). "+r.bootstrap_method+".");
-      refs.add("twostage");
+      out.push("- **Interacción.** SEMinR "+r.version+", dos etapas. "+MD(label(c.moderator))+" modera la trayectoria "+MD(label(c.predictor))+" → "+MD(label(c.outcome))+". Se usaron "+r.n+" casos y "+r.usable+" de "+r.reps+" remuestras válidas (semilla "+r.seed+"). "+r.bootstrap_method+"."+(r.estimator==="plsc"?" Estimación PLSc (Dijkstra y Henseler, 2015) con el término de interacción tratado como compuesto (Becker et al., 2018)"+(r.admissible===false?"; la solución resultó inadmisible y no debe interpretarse":"")+".":""));
+      refs.add("twostage");if(r.estimator==="plsc"){refs.add("plsc");refs.add("becker18");}
     }
     if(mga){
       const {configuration:c,result:r}=mga;
-      out.push("- **Multigrupo.** cSEM "+r.version+", con MICOM y confirmación configural. Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
-      refs.add("micom");
+      out.push("- **Multigrupo.** cSEM "+r.version+", con MICOM y confirmación configural. "+(r.estimator==="plsc"?"Trayectorias comparadas con PLSc (.disattenuate = TRUE; Dijkstra y Henseler, 2015); MICOM sobre compuestos sin corregir. ":"")+"Grupos "+MD(c.groupA)+" (n = "+r.n_a+") y "+MD(c.groupB)+" (n = "+r.n_b+") según "+MD(c.column)+". MICOM usó "+r.valid+" de "+r.reps+" permutaciones válidas (semilla "+r.seed+"). "+(r.mga?"Se aplicó el contraste Chin–Dibbern con ajuste de Holm.":"La comparación de trayectorias no produjo un resultado interpretable."));
+      refs.add("micom");if(r.estimator==="plsc")refs.add("plsc");
     }
     out.push("");
   }

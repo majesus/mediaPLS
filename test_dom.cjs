@@ -234,6 +234,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.match(mod.code,/interaction_term\(iv="C1", moderator="C2", method=two_stage\)/);
   assert.match(mod.code,/paths\(from="C1\*C2", to="C3"\)/);
   assert.throws(()=>w.api.makeModeration("C1","C3","C2",200),/ciclo/);
+  assert.doesNotMatch(mod.code,/reflective\(|plsc=TRUE/);
+  const estSel=doc.getElementById("estimator");estSel.value="plsc";
+  const modC=w.api.makeModeration("C1","C2","C3",200);
+  assert.match(modC.code,/reflective\("C1", c\(/);
+  assert.doesNotMatch(modC.code,/composite\("C1"/);
+  assert.match(modC.code,/200,\d+,plsc=TRUE\)/);
+  assert.equal(modC.meta.estimator,"plsc");
+  assert.equal(w.eval("plscItems({estimator:\"plsc\",admissible:false},\"mod\")").map(i=>i.worst).join(),"bad,ok");
+  assert.equal(w.eval("plscItems({estimator:\"pls\"},\"mod\")").length,0);
+  estSel.value="pls";
   const points=[-1,0,1].flatMap(m=>[-1,0,1].map(x=>({moderator:m,x,y:x*(1+m)})));
   doc.getElementById("mod-results").innerHTML=w.api.moderationPlot({lines:points}, mod.meta);
   assert.equal(doc.querySelectorAll("#mod-results polyline").length,3);
@@ -243,6 +253,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
   assert.equal(groups.prep.groups.filter(v=>v===1).length,120);
   assert.equal(groups.prep.groups.filter(v=>v===2).length,120);
   assert.match(groups.code,/C3 ~ C2/);
+  assert.doesNotMatch(groups.code,/=~|plsc=TRUE/);
+  estSel.value="plsc";
+  const groupsC=w.api.makeGroups("10","A","B",199);
+  assert.match(groupsC.code,/C1 =~ I0/);
+  assert.match(groupsC.code,/,plsc=TRUE\)/);
+  estSel.value="pls";
   // Umbrales críticos y lectura sencilla
   const html=w.api.output("Cargas externas",[{construct:"C1",indicator:"I0",loading:.82},{construct:"C1",indicator:"I1",loading:.55},{construct:"C1",indicator:"I2",loading:.31}],"x");
   const box=doc.createElement("div");box.innerHTML=html;

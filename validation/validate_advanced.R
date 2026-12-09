@@ -68,6 +68,49 @@ chk("B3", "IPMA de indicadores: importancia vs peso reescalado × efecto total n
 sums <- tapply(ind$importance, ind$construct, sum)
 chk("B4", "IPMA de indicadores: la suma de importancias de un bloque es la importancia del constructo", sums, P$ipma$ipma$importance[match(names(sums), P$ipma$ipma$construct)], 1e-12)
 
+## C. PLSc en interacción (dos etapas, SEMinR) y multigrupo (cSEM .disattenuate = TRUE).
+## Datos simulados reproducibles (factores comunes con interacción verdadera) porque d (validación) produce soluciones PLSc inadmisibles.
+set.seed(11); n <- 600
+xs <- rnorm(n); ws <- rnorm(n); ys <- as.numeric(scale(.4 * xs + .2 * ws + .25 * xs * ws + rnorm(n, sd = .8)))
+mk <- function(l, lo) sapply(seq_along(lo), function(k) lo[k] * l + rnorm(n, sd = sqrt(1 - lo[k]^2)))
+S <- data.frame(mk(xs, c(.8, .75, .7)), mk(ws, c(.8, .7, .75)), mk(ys, c(.8, .8, .7)))
+names(S) <- paste0("I", 0:8); S$GROUP <- rep(1:2, length.out = n)
+mod_src <- readLines(file.path(here, "..", "assets", "advanced.R"), warn = FALSE, encoding = "UTF-8")
+eval(parse(text = mod_src))
+mmr <- constructs(reflective("X", c("I0","I1","I2")), reflective("W", c("I3","I4","I5")), reflective("Y", c("I6","I7","I8")),
+                  interaction_term(iv = "X", moderator = "W", method = two_stage))
+smr <- relationships(paths(from = "X", to = "Y"), paths(from = "W", to = "Y"), paths(from = "X*W", to = "Y"))
+mres <- suppressMessages(mediapls_fit_moderation(S[, 1:9], mmr, smr, "X", "W", "Y", 100, 1, plsc = TRUE))
+## Referencia independiente: puntuaciones de la 1.ª etapa de cSEM (PLSc), producto estandarizado (ρA = 1) y regresión sobre correlaciones desatenuadas.
+c1 <- csem(S[, 1:9], "X =~ I0+I1+I2\nW =~ I3+I4+I5\nY =~ I6+I7+I8\nY ~ X + W", .disattenuate = TRUE,
+           .PLS_modes = list(X = "modeA", W = "modeA", Y = "modeA"), .PLS_weight_scheme_inner = "path", .tolerance = 1e-7, .iter_max = 300)
+Sc <- as.data.frame(getConstructScores(c1)$Construct_scores); Sc$XW <- as.numeric(scale(Sc$X * Sc$W))
+rel <- c(c1$Estimates$Reliabilities[c("X","W")], XW = 1, c1$Estimates$Reliabilities["Y"])
+Rm <- cor(Sc[, c("X","W","XW","Y")]); Rc <- Rm / sqrt(outer(rel, rel)); diag(Rc) <- 1
+bref <- solve(Rc[1:3, 1:3], Rc[1:3, 4])
+sl <- mres$slopes; ln <- mres$lines
+bw <- ln$y[ln$moderator == 1 & ln$x == 0]
+chk("C1", "PLSc interacción (SEMinR dos etapas, función de advanced.R): β de X, W y X*W vs recálculo independiente con cSEM",
+    c(sl$slope[sl$moderator == 0], bw, mres$beta), bref, 1e-3,
+    note = "Referencia: puntuaciones PLSc de cSEM, producto estandarizado con ρA = 1 y correlaciones desatenuadas; difiere en ≤ 2e-4 por convergencia entre motores.")
+chk("C2", "PLSc interacción: solución admisible y estimador declarado", as.numeric(isTRUE(mres$admissible) && mres$estimator == "plsc"), 1, 0)
+dres <- suppressMessages(mediapls_fit_moderation(d, constructs(reflective("C1", c("I0","I1","I2")), reflective("C2", c("I3","I4","I5")), reflective("C4", c("I9","I10","I11")),
+  interaction_term(iv = "C1", moderator = "C2", method = two_stage)), relationships(paths(from = c("C1","C2","C1*C2"), to = "C4")), "C1", "C2", "C4", 40, 1, plsc = TRUE))
+chk("C3", "PLSc interacción: la solución inadmisible de los datos de validación se detecta (admissible = FALSE) y se informa", as.numeric(!dres$admissible && length(dres$warnings) > 0), 1, 0)
+gm <- "X =~ I0 + I1 + I2\nW =~ I3 + I4 + I5\nY =~ I6 + I7 + I8\nY ~ X + W"
+gres <- mediapls_fit_groups(S, gm, "Y ~ X\nY ~ W", list(X = "modeA", W = "modeA", Y = "modeA"), 199, 1, plsc = TRUE)
+gs <- split(S[, 1:9], S$GROUP)
+mmg <- constructs(reflective("X", c("I0","I1","I2")), reflective("W", c("I3","I4","I5")), reflective("Y", c("I6","I7","I8")))
+smg <- relationships(paths(from = c("X","W"), to = "Y"))
+fa <- estimate_pls(gs[[1]], mmg, smg); fb <- estimate_pls(gs[[2]], mmg, smg)
+ord <- gres$mga$path
+ref_a <- sapply(ord, function(pp) { e <- trimws(strsplit(pp, "~", fixed = TRUE)[[1]]); fa$path_coef[e[2], e[1]] })
+ref_b <- sapply(ord, function(pp) { e <- trimws(strsplit(pp, "~", fixed = TRUE)[[1]]); fb$path_coef[e[2], e[1]] })
+chk("C4", "PLSc multigrupo (cSEM .disattenuate = TRUE): β del grupo A vs SEMinR PLSc por grupo", gres$mga$beta_a, ref_a, 1e-4)
+chk("C5", "PLSc multigrupo (cSEM .disattenuate = TRUE): β del grupo B vs SEMinR PLSc por grupo", gres$mga$beta_b, ref_b, 1e-4)
+chk("C7", "PLSc multigrupo: MICOM con compuestos sin corregir (invariancia composicional evaluada) y comparación disponible", as.numeric(isTRUE(gres$compositional) && !is.null(gres$mga)), 1, 0)
+chk("C6", "PLSc multigrupo: estimador declarado", as.numeric(gres$estimator == "plsc"), 1, 0)
+
 res <- do.call(rbind, rows)
 print(res[, c("id","quantity","max_diff","tolerance","result")], row.names = FALSE, right = FALSE)
 write.csv(res, file.path(here, "resultados_validacion_avanzada.csv"), row.names = FALSE)
