@@ -206,11 +206,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={buildReport,mo
    w.api.state.constructs=keep.constructs.map(c=>({...c}));w.api.state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];
    w.eval("renderHoc()");doc.getElementById("hoc-name").value="Segundo orden";
    w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
-   await doc.getElementById("add-hoc").onclick();
+   doc.getElementById("add-hoc").onclick();
+   assert.equal(doc.getElementById("hoc-error").hidden,false);assert.match(doc.getElementById("hoc-error").textContent,/trayectorias propias/);
    assert.equal(w.api.state.constructs.filter(c=>c.type==="H").length,0);       /* dimensiones con trayectorias propias: rechazado */
    w.api.state.paths=[];w.eval("renderHoc()");
    w.document.querySelectorAll("#hoc-dim-list input").forEach(e=>{e.checked=e.value==="C1"||e.value==="C2";});
-   await doc.getElementById("add-hoc").onclick();                                  /* alta válida por la interfaz */
+   doc.getElementById("add-hoc").onclick();                                  /* alta válida por la interfaz */
    const created=w.api.state.constructs.find(c=>c.type==="H");
    assert.equal(JSON.stringify([created.dims,created.hmode]),JSON.stringify([["C1","C2"],"A"]));
    assert.equal(doc.querySelectorAll("#hoc-list li").length,1);

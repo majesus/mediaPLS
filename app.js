@@ -129,11 +129,11 @@ function addHoc(){
   if(dims.length<2)throw Error("Un constructo de segundo orden necesita al menos dos dimensiones.");
   if($("estimator")?.value==="plsc")throw Error("Los constructos de segundo orden no están disponibles con PLSc; seleccione PLS clásico.");
   const used=dims.filter(d=>state.paths.some(q=>q.includes(d)));
-  if(used.length)throw Error("Las dimensiones no pueden tener trayectorias propias: elimine las de "+used.map(label).join(", ")+" y relacione el HOC en su lugar.");
+  if(used.length)throw Error("No se puede añadir: "+used.map(label).join(" y ")+(used.length>1?" tienen":" tiene")+" trayectorias propias en el modelo estructural. Desmárquelas en «Relaciones entre constructos» (columna derecha); después el HOC aparecerá allí para relacionarlo con otros constructos.");
   state.constructs.push({id:"C"+(++state.serial),name,type:"H",items:[],dims,hmode:$("hoc-mode").value,why:""});
   $("hoc-name").value="";invalidate();render();status("Constructo de segundo orden añadido: "+name+".");
 }
-if($("add-hoc"))$("add-hoc").onclick=guard(addHoc);
+if($("add-hoc"))$("add-hoc").onclick=()=>{if(busy)return;const e=$("hoc-error");try{addHoc();e.hidden=true;e.textContent="";}catch(err){e.textContent=err.message;e.hidden=false;status(err.message,true);}};
 function topo(){const done=[];while(done.length<state.constructs.length){const next=state.constructs.find(c=>!done.includes(c.id)&&state.paths.filter(p=>p[1]===c.id).every(p=>done.includes(p[0])));if(!next)throw Error("El modelo contiene un ciclo.");done.push(next.id);}return done;}
 
 function togglePath(from,to,checked){
