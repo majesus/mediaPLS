@@ -205,5 +205,33 @@ for bad_scale in ((5, 5), (7, 1)):
         extras._check_scale(df, spec_obj, bad_scale); raise AssertionError(bad_scale)
     except ValueError:
         pass
+# PLS-04: MICOM local sin permutaciones válidas no da el visto bueno. Inyección de fallo: fallan todas las reestimaciones
+# permutadas (una permutación fallida consume una llamada: la del grupo A), mientras que los ajustes observados y el conjunto siguen siendo válidos.
+_orig_fit = extras.pls.fit_plspm
+for fail_upto, expect in ((None, None), (2 + 10, "none"), (4, "few")):
+    calls = {"n": 0}
+    def _flaky(*a, **k):
+        calls["n"] += 1
+        if fail_upto is not None and 3 <= calls["n"] <= fail_upto:
+            raise RuntimeError("fallo inyectado")
+        return _orig_fit(*a, **k)
+    extras.pls.fit_plspm = _flaky
+    try:
+        rm = call("micom", same, perms=10)
+    finally:
+        extras.pls.fit_plspm = _orig_fit
+    if expect is None:
+        assert rm["evaluable"] and all(e["perm_validas"] == 10 and e["paso2_estado"] == "Evaluado" for e in rm["micom"])
+        continue
+    valid = 0 if expect == "none" else 8
+    assert not rm["evaluable"], expect
+    for e in rm["micom"]:
+        assert e["paso2"] is None and e["resultado"] == "No evaluable" and e["perm_validas"] == valid and e["perm_descartadas"] == 10 - valid, e
+    assert any("no evaluable" in t for t in rm["lectura"]) and not any(t.startswith("Paso 2 superado") for t in rm["lectura"])
+# Indicador único: «no aplicable», no «no evaluable».
+cfg1 = {**cfg, "constructs": cfg["constructs"][:3] + [{"id": "C4", "type": "R", "items": [9]}]}
+rm1 = json.loads(bridge.dispatch(json.dumps({"action": "micom", "csv": same.to_csv(index=False), "contract": cfg1, "options": {"perms": 20}})))
+c4 = next(e for e in rm1["micom"] if e["construct"] == "C4")
+assert c4["paso2"] is True and c4["paso2_estado"].startswith("No aplicable") and c4["perm_validas"] is None
 assert extras._es(0.1234) == "0,123" and extras._ep(0.0004) == "< 0,001" and extras._ep(0.05) == "= 0,050"
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

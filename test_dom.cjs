@@ -376,6 +376,26 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   w.api.renderExtra("ncarob",rob,{});
   assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/5 de 6 comprobaciones/);
   assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/frágil/);
+  // Auditoría 2026-12-11, PLS-06: un fallo de la detección de atípicos no cuenta como comprobación ni como «0 atípicos»
+  const rob2={outcome:"C3",executed_local:3,required:6,scale_declared:false,permutations:500,seed:1,lectura:["Se ejecutaron 3 de las 6 comprobaciones en el motor local."],
+    robustness:[{construct:"C1",d:.22,p_value:.002,veredicto_base:true,c3_d_alternativo_0_20:true,c4_p_alternativo_0_01:true,c6_nivel_requerido_50_80_90:"1 / 2 / NA",coherente_con_base:true}]};
+  w.__mediaplsMergeRobustness(rob2,{version:"5.1.0",rows:[{construct:"C1",c1_ceiling_alternativo:true,d_cr_fdh:.2,c5_sin_atipicos:null,n_atipicos:null,d_sin_atipicos:null,
+    atipicos_estado:"No evaluable (fallo de la detección)",atipicos_error:"fallo inyectado"}]});
+  assert.equal(rob2.r_checks,1);assert.equal(rob2.robustness[0].coherente_con_base,true);
+  assert.match(rob2.lectura[0],/4 de las 6/);assert.match(rob2.lectura.at(-1),/no equivale a «0 atípicos»/);assert.match(rob2.lectura.at(-1),/fallo inyectado/);
+  w.api.renderExtra("ncarob",rob2,{});
+  assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/4 de 6 comprobaciones/);
+  assert.match(doc.getElementById("x-results").textContent,/No evaluable \(fallo de la detección\)/);
+  // PLS-04: MICOM local sin permutaciones válidas suficientes: «No evaluable», nunca «Supera» ni invariancia
+  const micomNa={n_a:150,n_b:150,permutations:10,evaluable:false,lectura:["x"],nota:"n",micom:[
+    {construct:"C1",c_corr:.99,c_q05:null,p_composicional:null,paso2:null,paso2_estado:"No evaluable (0 de 10 permutaciones válidas; se exige el 90 %)",perm_solicitadas:10,perm_validas:0,perm_descartadas:10,
+     dif_media:0,media_ic_inf:-.1,media_ic_sup:.1,dif_logvar:0,var_ic_inf:-.1,var_ic_sup:.1,paso3_media:true,paso3_var:true,resultado:"No evaluable"}]};
+  w.api.renderExtra("micom",micomNa,{meta:{groupA:"A",groupB:"B"}});
+  const mh=doc.getElementById("x-results");
+  assert.match(mh.querySelector(".result-headlines").textContent,/No evaluable/);
+  assert.doesNotMatch(mh.querySelector(".result-headlines").textContent,/Invariancia/);
+  assert.match(mh.innerHTML,/>No evaluable<\/text>/);assert.doesNotMatch(mh.innerHTML,/>Supera<\/text>/);
+  assert.match(mh.textContent,/Permutaciones válidas/);
   doc.getElementById("x-kind").value="power";w.api.renderExtraControls();
   const pq=w.api.xRequest("power");assert.equal(pq.prep,null);assert.equal(JSON.stringify(pq.options.sizes),"[50,100,200,300]");
   w.api.renderExtra("power",{power:[{n:50,d_objetivo:.3,potencia:.52,adecuada:false},{n:100,d_objetivo:.3,potencia:.86,adecuada:true}],lectura:["x"],nota:"n"},{});
@@ -475,6 +495,10 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
       seed:731,lines:points,ci:[.1,.3],beta:.2,slopes:[{moderator:0,slope:.2}],bootstrap_method:"Bootstrap SEMinR"}},
       mga:{configuration:{column:"Grupo",groupA:"A",groupB:"B"},result:{version:"0.7.1",n_a:120,n_b:120,valid:199,reps:199,
         seed:731,compositional:true,micom:[{construct:A,p_compositional:.1}],mga:[{path:"C2 ~ C1",p_holm:.04}]}}};
+    {const blocked={...w.api.state.advanced.mga.result,mga:undefined,mga_blocked:"Comparación de trayectorias bloqueada: solución PLSc inadmisible en el grupo A."};
+      const keep=w.api.state.advanced.mga.result;w.api.state.advanced.mga.result=blocked;
+      assert.match(w.api.buildReport(),/Invariancia parcial\. Comparación de trayectorias bloqueada: solución PLSc inadmisible en el grupo A\./);   // PLS-05
+      w.api.state.advanced.mga.result=keep;}
     for(const text of [w.api.buildReport(),w.api.buildReport({quarto:true})]) {
       assert.match(text,/rango teórico declarado de 1 a 7/);
       assert.match(text,/dos referencias: la media de entrenamiento de cada indicador endógeno/);

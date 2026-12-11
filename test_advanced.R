@@ -33,4 +33,32 @@ stopifnot(fit$configural,fit$compositional,fit$n_a==200,fit$n_b==200,
           fit$mga$beta_b>fit$mga$beta_a,abs(fit$mga$delta)>.25,fit$mga$p_holm<.05)
 print(fit$micom)
 print(fit$mga)
-message("PASS: SEMinR moderation, simple slopes, SEMinR MICOM and direct MGA")
+
+# Auditoría 2026-12-11, PLS-05: con PLSc, un ajuste OBSERVADO inadmisible bloquea la comparación de trayectorias aunque MICOM
+# se cumpla. Inyección de fallo: la captura del ajuste observado del grupo A (2.ª llamada: conjunto, A, B, permutaciones) se marca
+# como inadmisible; las permutaciones siguen siendo válidas.
+orig_capture <- mediapls_capture
+n_cap <- 0
+mediapls_capture <- function(expr) { n_cap <<- n_cap + 1; out <- orig_capture(expr); if (n_cap == 2) out$inadmissible <- TRUE; out }
+blocked <- mediapls_fit_groups(data,mmg,smg,list(c("X","Y")),199,123,plsc=TRUE)
+mediapls_capture <- orig_capture
+stopifnot(blocked$compositional, is.null(blocked$mga), grepl("inadmisible en el grupo A", blocked$mga_blocked),
+          isFALSE(blocked$observed_admissible$a), isTRUE(blocked$observed_admissible$b), blocked$mga_valid == 199)
+unblocked <- mediapls_fit_groups(data,mmg,smg,list(c("X","Y")),199,123,plsc=TRUE)
+stopifnot(is.null(unblocked$mga_blocked), nrow(unblocked$mga) == 1)
+
+# PLS-06: un fallo de NCA::nca_outliers no se convierte en «0 atípicos»; queda «no evaluable» con su motivo.
+if (requireNamespace("NCA", quietly = TRUE)) {
+  source("assets/robustness.R")
+  set.seed(9); xr <- runif(60, 0, 100); yr <- pmin(runif(60, 0, 100), xr + 20)
+  dr <- data.frame(C1 = xr, C3 = yr)
+  ok <- mediapls_nca_robustness(dr, "C3", "C1", 20, 1)$rows[[1]]
+  stopifnot(ok$atipicos_estado %in% c("Ejecutado sin atípicos", "Ejecutado con exclusión"), is.logical(ok$c5_sin_atipicos), !is.na(ok$c5_sin_atipicos))
+  orig_out <- NCA::nca_outliers
+  assignInNamespace("nca_outliers", function(...) stop("fallo inyectado"), "NCA")
+  bad <- tryCatch(mediapls_nca_robustness(dr, "C3", "C1", 20, 1)$rows[[1]], finally = assignInNamespace("nca_outliers", orig_out, "NCA"))
+  stopifnot(grepl("^No evaluable", bad$atipicos_estado), bad$atipicos_error == "fallo inyectado", is.na(bad$n_atipicos),
+            is.na(bad$c5_sin_atipicos), is.na(bad$d_sin_atipicos), is.logical(bad$c1_ceiling_alternativo))
+  message("PASS: NCA robustness distinguishes outlier-detection failure from no outliers")
+}
+message("PASS: SEMinR moderation, simple slopes, SEMinR MICOM and direct MGA (observed PLSc inadmissibility blocks MGA)")

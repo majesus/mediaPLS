@@ -11,9 +11,22 @@ mediapls_nca_robustness <- function(data, outcome, conditions, perms, seed) {
     d_cr <- pick("cr_fdh", "Effect size"); p_cr <- pick("cr_fdh", "p-value")
     out <- list(construct = cn, d_ce_fdh = d_ce, p_ce_fdh = p_ce, d_cr_fdh = d_cr, p_cr_fdh = p_cr,
                 c1_ceiling_alternativo = verdict(d_cr, p_cr), veredicto_ce_fdh = verdict(d_ce, p_ce))
-    o <- tryCatch(suppressMessages(NCA::nca_outliers(data, cn, outcome, ceiling = "ce_fdh")), error = function(e) NULL)
+    # Tres estados (auditoría 2026-12-11, PLS-06): «sin atípicos» (nca_outliers devuelve NULL), «con exclusión» y «fallo».
+    # Un fallo de la detección no se confunde con la ausencia de atípicos: c5 queda sin evaluar (NA) y se conserva el motivo.
+    o <- tryCatch(list(ok = TRUE, v = suppressMessages(NCA::nca_outliers(data, cn, outcome, ceiling = "ce_fdh"))),
+                  error = function(e) list(ok = FALSE, msg = conditionMessage(e)))
+    if (o$ok && (isFALSE(o$v) || (!is.null(o$v) && !is.data.frame(o$v))))
+      o <- list(ok = FALSE, msg = "nca_outliers no devolvió una tabla de atípicos")
+    if (!o$ok) {
+      out$atipicos_estado <- "No evaluable (fallo de la detección)"; out$atipicos_error <- o$msg
+      out$n_atipicos <- NA_integer_; out$d_sin_atipicos <- NA_real_; out$p_sin_atipicos <- NA_real_
+      out$c5_sin_atipicos <- NA; out$ids_atipicos <- ""
+      return(out)
+    }
+    o <- o$v
     ids <- if (is.null(o)) character(0) else as.character(o$outliers[o$ceiling == "X"])
     out$n_atipicos <- length(ids)
+    out$atipicos_estado <- if (length(ids) > 0) "Ejecutado con exclusión" else "Ejecutado sin atípicos"
     if (length(ids) > 0) {
       keep <- !(rownames(data) %in% ids)
       set.seed(seed)

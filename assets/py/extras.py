@@ -658,37 +658,53 @@ def micom(data, spec, groups, perms, seed, progress=None):
         for c in names:
             pm[c].append(scores[c][a].mean() - scores[c][b].mean())
             pv[c].append(math.log(scores[c][a].var(ddof=1) / scores[c][b].var(ddof=1)))
+    # Paso 2 con tres estados: «no aplicable» (indicador único: la invariancia composicional se cumple por definición),
+    # evaluado, y «no evaluable» cuando las reestimaciones permutadas válidas no llegan al 90 % de las solicitadas (mismo
+    # criterio que el multigrupo con SEMinR, assets/advanced.R). Sin evidencia suficiente no se da el visto bueno.
+    min_valid = math.ceil(.9 * perms)
     for c in names:
         r = {"construct": c}
-        if c in multi and perm_c[c]:
+        if c not in multi:
+            r.update({"c_corr": float("nan"), "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
+                      "paso2": True, "paso2_estado": "No aplicable (indicador único)",
+                      "perm_solicitadas": perms, "perm_validas": None, "perm_descartadas": None})
+        elif perms > 0 and len(perm_c[c]) >= min_valid:
             pcs = np.array(perm_c[c])
             q = float(np.quantile(pcs, .05))
             r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
-                      "paso2": bool(obs[c] >= q)})
+                      "paso2": bool(obs[c] >= q), "paso2_estado": "Evaluado",
+                      "perm_solicitadas": perms, "perm_validas": len(pcs), "perm_descartadas": perms - len(pcs)})
         else:
-            r.update({"c_corr": float("nan"), "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"), "paso2": True})
+            r.update({"c_corr": obs[c], "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
+                      "paso2": None, "paso2_estado": "No evaluable (%d de %d permutaciones válidas; se exige el 90 %%)" % (len(perm_c[c]), perms),
+                      "perm_solicitadas": perms, "perm_validas": len(perm_c[c]), "perm_descartadas": perms - len(perm_c[c])})
         lo, hi = np.quantile(pm[c], [.025, .975]); vlo, vhi = np.quantile(pv[c], [.025, .975])
         r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi),
                   "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
                   "dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi),
                   "p_varianza": float((np.abs(pv[c]) >= abs(var_d[c])).mean()),
                   "paso3_media": bool(lo <= mean_d[c] <= hi), "paso3_var": bool(vlo <= var_d[c] <= vhi)})
-        r["resultado"] = ("Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
+        r["resultado"] = ("No evaluable" if r["paso2"] is None else
+                          "Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
                           "Invariancia parcial" if r["paso2"] else "Sin invariancia composicional")
         rows.append(r)
     lectura = ["MICOM comprueba que el instrumento mide lo mismo en los dos grupos antes de comparar sus resultados."]
     lectura.append("Paso 1 (configural): se cumple por diseño si ambos grupos usan los mismos indicadores, el mismo tratamiento de los datos y el mismo algoritmo.")
-    bad = [r["construct"] for r in rows if not r["paso2"]]
+    bad = [r["construct"] for r in rows if r["paso2"] is False]
+    unk = [r for r in rows if r["paso2"] is None]
+    if unk:
+        lectura.append("Paso 2 no evaluable en: " + ", ".join(f"{r['construct']} ({r['perm_validas']} de {perms} permutaciones válidas)" for r in unk)
+                       + ". Sin permutaciones válidas suficientes no hay evidencia de invariancia composicional: no compare trayectorias entre grupos con estos constructos.")
     if bad:
         lectura.append("Paso 2 no superado en: " + ", ".join(bad) + ". No compare trayectorias entre grupos con estos constructos.")
-    else:
+    elif not unk:
         lectura.append("Paso 2 superado en todos los constructos: se puede comparar trayectorias entre grupos (invariancia parcial).")
     if any(r["paso2"] and not (r["paso3_media"] and r["paso3_var"]) for r in rows):
         lectura.append("Paso 3 no superado en algún constructo: la invariancia es solo parcial. Compare trayectorias, pero no medias ni datos agrupados, y trate las diferencias entre grupos como exploratorias salvo que el contraste formal las confirme.")
     if all(r["resultado"] == "Invariancia total" for r in rows):
         lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
-            "permutations": perms, "lectura": lectura,
+            "permutations": perms, "evaluable": not unk, "lectura": lectura,
             "nota": "Los pasos 2 y 3 se evalúan por permutación; el paso 3 usa las ponderaciones del modelo conjunto."}
 
 
