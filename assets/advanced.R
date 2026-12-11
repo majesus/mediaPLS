@@ -155,12 +155,12 @@ mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
   o3 <- mv(g)
   m3 <- array(NA_real_, c(2, length(cons), reps))
   for (r in seq_len(reps)) m3[, , r] <- mv(sample(g))
-  p3 <- function(k) vapply(seq_along(cons), function(j) mean(m3[k, j, ] > abs(o3[k, j])) + mean(m3[k, j, ] < -abs(o3[k, j])), numeric(1))
+  p3 <- function(k) vapply(seq_along(cons), function(j) mean(abs(m3[k, j, ]) >= abs(o3[k, j])), numeric(1))
   micom <- data.frame(construct=cons, correlation=NA_real_, p_compositional=NA_real_, dif_media=o3[1, ], p_mean=p3(1), dif_logvar=o3[2, ], p_variance=p3(2), row.names=NULL)
   micom$correlation[match(multi, cons)] <- unname(c_obs); micom$p_compositional[match(multi, cons)] <- unname(p2)
   valid2 <- sum(ok_micom)
-  passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 > .05)
-  full <- passed && all(micom$p_mean > .05) && all(micom$p_variance > .05)
+  passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 >= .05)
+  full <- passed && all(is.finite(micom$p_mean) & micom$p_mean >= .05) && all(is.finite(micom$p_variance) & micom$p_variance >= .05)
   result <- list(version=as.character(utils::packageVersion("seminr")), R=R.version.string, reps=reps, seed=seed, n_a=sum(ia), n_b=sum(ib),
     estimator=if (plsc) "plsc" else "pls", configural=TRUE, compositional=passed, full=full, valid=valid2, micom=micom,
     observed_admissible=list(a=!isTRUE(obs$a$bad), b=!isTRUE(obs$b$bad)), observed_warnings=unique(c(obs$a$warnings, obs$b$warnings)))

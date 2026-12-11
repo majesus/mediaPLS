@@ -20,6 +20,12 @@ with sync_playwright() as p:
         page.locator("#demo").click()
         # Flujo real: el ejemplo se queda en 01 · Datos (descriptivos); la matriz se abre desde 02 · Configuración del modelo.
         page.locator("#descriptive table").first.wait_for()
+        before_csv = page.locator("#descriptive").inner_text()
+        page.set_input_files("#file", dict(name="dos.csv", mimeType="text/csv", buffer=b"a;b\n1;2\n3;4\n"))
+        page.wait_for_selector("#csv-preview[open]")
+        assert "2 columnas" in page.locator("#preview-data").inner_text()
+        page.click("#preview-cancel")
+        assert page.locator("#descriptive").inner_text() == before_csv
         preview = page.locator("#descriptive .chart-preview").first
         modal = page.get_by_role("dialog", name="Distribución de los indicadores", exact=False)
         preview.locator("svg").click()

@@ -69,7 +69,7 @@ def estimate(payload, progress):
         enough=boot.attrs["nboot"]>=boot.attrs["nboot_minimum"]
         # Convención de SEMinR (summary de bootstrap_model): t de Student con B − 1 grados de libertad, no la normal.
         boot["p_two"]=[extras.p_two_sided(t,boot.attrs["nboot"]-1) if enough and math.isfinite(t) else float("nan") for t in boot["t"]]
-        boot["evidencia"]=[("Efecto distinto de cero" if lo>0 or hi<0 else "Evidencia insuficiente")
+        boot["evidencia"]=[("Ajuste perfecto. Revise las columnas duplicadas" if not math.isfinite(lo) else "Efecto distinto de cero" if lo>0 or hi<0 else "Evidencia insuficiente")
                            if enough else "Remuestras válidas insuficientes"
                            for lo,hi in zip(boot["ci2.5"],boot["ci97.5"])]
         result["boot_paths"]=records(boot)

@@ -147,6 +147,10 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     const b=[...doc.querySelectorAll("#grid input")].find(x=>x.getAttribute("aria-label")===label);
     b.checked=checked;b.dispatchEvent(new w.Event("change",{bubbles:true}));
   };
+  w.confirm=()=>false;
+  choose("FAC1 → Facilidad · F",true);
+  assert.equal(w.api.state.constructs[0].type,"R");
+  w.confirm=()=>true;
   choose("FAC1 → Facilidad · F",true);
   assert.equal(w.api.state.constructs[0].type,"F");
   assert.equal(doc.querySelectorAll("#grid .mode-f input:checked").length,3);
