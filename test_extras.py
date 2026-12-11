@@ -233,5 +233,30 @@ cfg1 = {**cfg, "constructs": cfg["constructs"][:3] + [{"id": "C4", "type": "R", 
 rm1 = json.loads(bridge.dispatch(json.dumps({"action": "micom", "csv": same.to_csv(index=False), "contract": cfg1, "options": {"perms": 20}})))
 c4 = next(e for e in rm1["micom"] if e["construct"] == "C4")
 assert c4["paso2"] is True and c4["paso2_estado"].startswith("No aplicable") and c4["perm_validas"] is None
+# PLS-08: CVPAT con un empate exacto (el LM devuelve exactamente las predicciones de PLS): t y ambos p ausentes en las filas
+# frente al LM, nunca p bilateral = 0; las filas frente a la media siguen evaluándose.
+_orig_lm = extras._lm_da
+def _lm_equal(train, test, spec):
+    return extras.pls.predict_endogenous_indicators(test, extras.pls.fit_plspm(train, spec), spec)
+extras._lm_da = _lm_equal
+try:
+    rcv = call("cvpat", folds=5)
+finally:
+    extras._lm_da = _orig_lm
+lm_rows = [x for x in rcv["cvpat"] if x["benchmark"].startswith("Modelo lineal")]
+assert lm_rows and all(x["evaluable"] is False and x["t"] is None and x["p_one"] is None and x["p_value"] is None and x["diferencia"] == 0 for x in lm_rows), lm_rows
+assert all(x["evaluable"] is True and x["p_value"] is not None for x in rcv["cvpat"] if x["benchmark"].startswith("Media")), rcv["cvpat"]
+assert any("no evaluable" in t and "idénticas" in t for t in rcv["lectura"])
+# Diferencias constantes nulas y no nulas: no evaluables; con variación, la t emparejada habitual.
+for dd in (np.zeros(30), np.full(30, .3), np.full(30, -.3)):
+    t_, p1_, p2_, ok_ = extras._cvpat_paired_t(dd)
+    assert not ok_ and all(math.isnan(v) for v in (t_, p1_, p2_))
+t_, p1_, p2_, ok_ = extras._cvpat_paired_t(np.array([-.2, -.1, -.3, 0., -.25]))
+assert ok_ and t_ < 0 and p1_ < .05 and math.isclose(p2_, 2 * p1_, rel_tol=1e-9)
+# PLS-07: con un Q²predict ≤ 0 en algún indicador la valoración lo declara y se cuenta por constructo.
+rp7 = call("predict", folds=5)
+for c in rp7["constructs"]:
+    q2n = sum(m["Q2_predict"] <= 0 for m in rp7["metrics"] if m["indicator"] in spec_obj.constructs[c["construct"]]["indicators"])
+    assert c["Q2_no_positivo"] == q2n and (("Q² ≤ 0" in c["valoracion"]) == (q2n > 0))
 assert extras._es(0.1234) == "0,123" and extras._ep(0.0004) == "< 0,001" and extras._ep(0.05) == "= 0,050"
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

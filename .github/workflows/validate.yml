@@ -36,6 +36,13 @@ jobs:
         run: |
           python validation/run_python_adv.py
           Rscript validation/validate_advanced.R
+      - name: Prueba de interfaz en Chromium (flujo real) y motor local en el navegador
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          python -m http.server 8765 >/dev/null 2>&1 &
+          sleep 2
+          ENGINE_TEST=python python test_ui.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

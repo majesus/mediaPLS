@@ -354,16 +354,31 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         verdict = ("Poder predictivo alto" if k == len(sub) else "Poder predictivo medio" if k > len(sub) / 2
                    else "Poder predictivo entre bajo y medio (empate)" if k * 2 == len(sub)
                    else "Poder predictivo bajo" if k > 0 else "Sin poder predictivo frente al modelo lineal")
-        q2neg = any(r["Q2_predict"] <= 0 for r in sub)
-        if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if all(r["Q2_predict"] <= 0 for r in sub) else verdict + " · Q² ≤ 0 en algún indicador"
-        cons.append({"construct": c, "indicadores": len(sub), "PLS_mejor_que_LM": k, "valoracion": verdict})
+        q2neg = sum(r["Q2_predict"] <= 0 for r in sub)
+        if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if q2neg == len(sub) else verdict + " · Q² ≤ 0 en algún indicador"
+        # Dos referentes por separado (auditoría 2026-12-11, PLS-07): la media de entrenamiento (Q²predict) y el modelo lineal (RMSE).
+        cons.append({"construct": c, "indicadores": len(sub), "PLS_mejor_que_LM": k, "Q2_no_positivo": int(q2neg), "valoracion": verdict})
     lectura = ["Q²predict mayor que 0 indica que el modelo predice mejor que usar simplemente la media. Un RMSE de PLS menor que el del modelo lineal indica buena capacidad predictiva fuera de muestra."]
     for c in cons:
         lectura.append(f"{c['construct']}: PLS supera al modelo lineal en {c['PLS_mejor_que_LM']} de {c['indicadores']} indicadores → {c['valoracion']}.")
+        if 0 < c["Q2_no_positivo"] < c["indicadores"]:
+            lectura.append(f"{c['construct']}: evidencia mixta: {c['Q2_no_positivo']} de {c['indicadores']} indicadores no superan a la media de entrenamiento (Q²predict ≤ 0), aunque se comparen bien con el modelo lineal.")
     lectura.append(f"Configuración: {folds} pliegues, {repetitions} repetición(es), semilla {seed}, esquema de antecedentes directos (DA); la media y el modelo lineal se calculan solo con los datos de entrenamiento.")
     return {"metrics": rows, "insample": ins, "constructs": cons, "folds": folds,
             "repetitions": repetitions, "seed": seed, "esquema": "DA",
             "predictions": pred.round(6).to_dict(orient="records"), "lectura": lectura}
+
+
+def _cvpat_paired_t(d, scale=1.0):
+    """Paired t of the CVPAT loss differences (H0 for p_one: the PLS loss is not smaller). Without variation of the differences
+    (exact tie or constant difference) the t statistic is undefined (audit 2026-12-11, PLS-08): t and both p are NaN and the
+    row is flagged as not evaluable, instead of t = ±inf with a two-sided p of 0."""
+    d = np.asarray(d, dtype=float); n = len(d)
+    sd = float(d.std(ddof=1)) if n > 1 else float("nan")
+    if not (math.isfinite(sd) and sd > 1e-12 * scale):
+        return float("nan"), float("nan"), float("nan"), False
+    t = float(d.mean() / (sd / math.sqrt(n)))
+    return t, float(t_cdf(t, n - 1)), p_two_sided(t, n - 1), True
 
 
 def cvpat(data, spec, folds=10, seed=20260712):
@@ -393,22 +408,25 @@ def cvpat(data, spec, folds=10, seed=20260712):
                  for method in loss}
         for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)")):
             d = total["PLS"] - total[bench]
-            sd = d.std(ddof=1)
-            t = d.mean() / (sd / math.sqrt(n)) if sd > 0 else (-math.inf if d.mean() < 0 else math.inf)
-            p_one = float(t_cdf(t, n - 1)) if math.isfinite(t) else (0.0 if t < 0 else 1.0)
+            t, p_one, p_two, ok = _cvpat_paired_t(d, max(1.0, float(np.abs(total["PLS"]).mean()), float(np.abs(total[bench]).mean())))
             rows.append({"construct": name, "benchmark": label, "loss_PLS": float(total["PLS"].mean()),
                          "loss_benchmark": float(total[bench].mean()), "diferencia": float(d.mean()),
-                         "t": float(t), "p_one": p_one, "p_value": p_two_sided(t, n - 1), "n": n})
+                         "t": t, "p_one": p_one, "p_value": p_two, "n": n, "evaluable": ok})
     lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
     for r in rows:
-        if r["p_one"] < .05:
+        if not r["evaluable"]:
+            dif = r["diferencia"]
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: contraste no evaluable: las diferencias de pérdida no varían entre casos, de modo que la t no está definida. "
+                           + ("Las pérdidas son idénticas en todos los casos: no hay diferencia predictiva." if abs(dif) <= 1e-12 * max(1.0, abs(r["loss_PLS"]))
+                              else f"Descriptivamente, la pérdida de PLS es {'menor' if dif < 0 else 'mayor'} en la misma cuantía en todos los casos ({_es(dif)})."))
+        elif r["p_one"] < .05:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p {_ep(r['p_one'])}).")
         elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
         else:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p {_ep(r['p_one'])}).")
-    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["p_one"] < .05]
-    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["p_one"] >= .05]
+    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["evaluable"] and r["p_one"] < .05]
+    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] >= .05]
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
         lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
     return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],

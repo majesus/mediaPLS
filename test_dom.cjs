@@ -386,6 +386,15 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   w.api.renderExtra("ncarob",rob2,{});
   assert.match(doc.getElementById("x-results").querySelector(".result-headlines").textContent,/4 de 6 comprobaciones/);
   assert.match(doc.getElementById("x-results").textContent,/No evaluable \(fallo de la detección\)/);
+  // PLS-07: la tarjeta de PLSpredict no oculta un Q²predict ≤ 0 (caso de la auditoría: Q² = −0,278 y +0,028, ambos mejores que LM)
+  w.api.renderExtra("predict",{folds:5,repetitions:1,seed:5,lectura:["x"],metrics:[],insample:[],predictions:[],
+    constructs:[{construct:"C3",indicadores:2,PLS_mejor_que_LM:2,Q2_no_positivo:1,valoracion:"Poder predictivo alto · Q² ≤ 0 en algún indicador"}]},{});
+  const ph=doc.getElementById("x-results").querySelector(".result-headlines").textContent;
+  assert.match(ph,/alto \(evidencia mixta\)/);assert.match(ph,/1 de 2 indicadores no superan a la media/);
+  // PLS-08: CVPAT con empate exacto: «No evaluable», sin p = 0
+  w.api.renderExtra("cvpat",{folds:5,lectura:["x"],nota:"n",cvpat:[{construct:"Global",benchmark:"Modelo lineal (LM)",loss_PLS:1,loss_benchmark:1,diferencia:0,t:null,p_one:null,p_value:null,n:300,evaluable:false}]},{});
+  const ch=doc.getElementById("x-results").querySelector(".result-headlines").textContent;
+  assert.match(ch,/No evaluable/);assert.doesNotMatch(ch,/p /);
   // PLS-04: MICOM local sin permutaciones válidas suficientes: «No evaluable», nunca «Supera» ni invariancia
   const micomNa={n_a:150,n_b:150,permutations:10,evaluable:false,lectura:["x"],nota:"n",micom:[
     {construct:"C1",c_corr:.99,c_q05:null,p_composicional:null,paso2:null,paso2_estado:"No evaluable (0 de 10 permutaciones válidas; se exige el 90 %)",perm_solicitadas:10,perm_validas:0,perm_descartadas:10,

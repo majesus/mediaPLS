@@ -373,7 +373,7 @@ const resultLabels={
   c3_d_alternativo_0_20:"3 · d ≥ 0,20", c4_p_alternativo_0_01:"4 · p < 0,01", c6_nivel_requerido_50_80_90:"6 · Nivel requerido (50/80/90 %)",
   c1_ceiling_alternativo:"1 · CR-FDH (R)", d_cr_fdh:"d con CR-FDH", c5_sin_atipicos:"5 · Sin atípicos (R)", n_atipicos:"Atípicos", d_sin_atipicos:"d sin atípicos", atipicos_estado:"Estado de atípicos", atipicos_error:"Motivo del fallo",
   coherente_con_base:"Coherente con la base",
-  c_corr:"c (correlación)", c_perm_media:"c media permutación", c_q05:"Percentil 5", p_composicional:"p composicional", paso2:"Paso 2", paso2_estado:"Estado del paso 2",
+  Q2_no_positivo:"Indicadores con Q² ≤ 0", evaluable:"Evaluable", c_corr:"c (correlación)", c_perm_media:"c media permutación", c_q05:"Percentil 5", p_composicional:"p composicional", paso2:"Paso 2", paso2_estado:"Estado del paso 2",
   perm_solicitadas:"Permutaciones solicitadas", perm_validas:"Permutaciones válidas", perm_descartadas:"Permutaciones descartadas",
   dif_media:"Δ media", media_ic_inf:"IC inf. Δ media", media_ic_sup:"IC sup. Δ media", p_media:"p medias",
   dif_logvar:"Δ log-varianza", var_ic_inf:"IC inf. Δ var.", var_ic_sup:"IC sup. Δ var.", p_varianza:"p varianzas",
@@ -398,7 +398,7 @@ const resultLabels={
 };
 const isP=k=>/^p(_|\b)|p_value|^p$|valor p/i.test(k);
 const resultNumber=new Intl.NumberFormat("es-ES",{minimumFractionDigits:3,maximumFractionDigits:3,useGrouping:false});
-const countColumns=new Set(["perm_solicitadas","perm_validas","perm_descartadas","K","segmento","n","n_atipicos","source_row","row_index","No.","Missing","missing_count","n_peers","permutations","n_cases_below","nboot","nboot_requested","nboot_converged","nboot_dropped","nboot_minimum","valid_boot",
+const countColumns=new Set(["Q2_no_positivo","perm_solicitadas","perm_validas","perm_descartadas","K","segmento","n","n_atipicos","source_row","row_index","No.","Missing","missing_count","n_peers","permutations","n_cases_below","nboot","nboot_requested","nboot_converged","nboot_dropped","nboot_minimum","valid_boot",
   "casos","n_minimo","n_disponible","casos_evaluados","en_linea_recta","casos_completos","atipicos_p001","indicadores","n_indicadores","ausentes","PLS_mejor_que_LM","n_a","n_b","gl","reps","valid","usable"]);
 const resultLabel=key=>Object.hasOwn(resultLabels,key)?resultLabels[key]:pretty(key);
 function resultCell(value,key) {
@@ -1464,13 +1464,17 @@ function renderExtra(kind,result,request) {
     body=figHead("Figura")+ipmaPlot(result)+output("IPMA por constructo",result.ipma.map(r=>({...r,construct:label(r.construct)})),"Importancia = efecto total no estandarizado sobre el objetivo; desempeño = media 0-100.",{open:true});
     if(result.indicators?.length)body+=figHead("Figura · indicadores")+ipmaPlot(result,true)+output("IPMA por indicador",result.indicators.map(r=>({...r,construct:label(r.construct),indicator:pretty(r.indicator)})),"Importancia = peso externo no estandarizado reescalado (suma 1 en el bloque) × efecto total no estandarizado del constructo; desempeño = media del indicador reescalada a 0-100 (Ringle y Sarstedt, 2016). Las líneas de referencia son las medias de los indicadores mostrados.");
   } else if(kind==="predict") {
-    head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")).join(" / "),"Valoración por constructo endógeno frente al modelo lineal");
+    /* Dos referentes por separado: el modelo lineal (RMSE) en la cifra y la media de entrenamiento (Q²predict) en el texto; un Q² ≤ 0 nunca queda oculto. */
+    const q2mix=result.constructs.filter(c=>(c.Q2_no_positivo??(/Q² ≤ 0/.test(c.valoracion)?1:0))>0);
+    head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")+(c.valoracion.includes(" · ")?" (evidencia mixta)":"")).join(" / "),
+      "Valoración por constructo endógeno frente al modelo lineal"+(q2mix.length?". Evidencia mixta: "+q2mix.map(c=>label(c.construct)+" ("+(c.Q2_no_positivo??"algún")+" de "+c.indicadores+" indicadores no superan a la media, Q²predict ≤ 0)").join("; "):". Todos los indicadores superan a la media (Q²predict > 0)"));
     body=figBlock(figureHtml("plspredict","PLSpredict · RMSE por indicador",svgPredict(result),"PLS frente al modelo lineal; menor es mejor."))+output("Valoración por constructo",result.constructs.map(r=>({...r,construct:label(r.construct)})),"Número de indicadores en que PLS tiene menor RMSE que el modelo lineal.",{open:true})+
       output("Predicción fuera de muestra (indicadores)",result.metrics.map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE (%) de PLS y del modelo lineal (LM); MEAN_RMSE usa la media de entrenamiento.",{open:true})+
       output("Ajuste dentro de muestra (contexto)",result.insample.map(r=>({...r,indicator:pretty(r.indicator)})),"Error dentro de muestra frente al error fuera de muestra: una gran diferencia indica sobreajuste.");
   } else if(kind==="cvpat") {
     const g=result.cvpat.filter(r=>r.construct==="Global"&&!/muestral/.test(r.benchmark));
-    head=g.map(r=>resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"p "+pTxt(r.p_one),r.p_one<.05?"El modelo predice significativamente mejor":"Sin ventaja predictiva demostrada")).join("");
+    head=g.map(r=>r.evaluable===false?resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"No evaluable","Las diferencias de pérdida no varían entre casos: la t no está definida"):
+      resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"p "+pTxt(r.p_one),r.p_one<.05?"El modelo predice significativamente mejor":"Sin ventaja predictiva demostrada")).join("");
     body=output("CVPAT",result.cvpat.map(r=>({...r,construct:label(r.construct)})),"Diferencia de pérdida media (PLS − referencia); negativa favorece al modelo.",{open:true});
   } else if(kind==="indirect") {
     const eff=result.effects.map(r=>({...r,from:label(r.from),to:label(r.to),path:r.path.split(" → ").map(label).join(" → ")}));
