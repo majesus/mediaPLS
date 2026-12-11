@@ -233,9 +233,9 @@ for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=i
 function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc||hasHoc();
   const tech=plsc?(hasF?"PLSc (PLS consistente) para los reflectivos y compuestos en Modo B para los formativos":"PLSc (PLS consistente), con los constructos reflectivos como factores comunes"):hasF?"PLS-SEM clásico, con constructos reflectivos en Modo A y formativos en Modo B":"PLS-SEM clásico, con todos los constructos reflectivos en Modo A";
   const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
-  if(req==="auto")t="<b>Técnica aplicada:</b> "+tech+". El cálculo se realiza automáticamente con "+prog+".";
-  else if(req==="python")t=needR?"<b>No aplicable:</b> esta técnica ("+tech+") no puede calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con el motor local (Python).";
-  else t="<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con SEMinR (R); la primera carga puede tardar unos segundos.";
+  if(req==="auto")t="<b>Técnica seleccionada:</b> "+tech+". Se calculará automáticamente con "+prog+".";
+  else if(req==="python")t=needR?"<b>No aplicable:</b> esta técnica ("+tech+") no puede calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"<b>Técnica seleccionada:</b> "+tech+". Se calculará con el motor local (Python), forzado.";
+  else t="<b>Técnica seleccionada:</b> "+tech+". Se calculará con SEMinR (R), forzado; la primera carga puede tardar unos segundos.";
   el.innerHTML=t;el.classList.toggle("warn",req==="python"&&needR);}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
 function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
@@ -774,6 +774,22 @@ const EXPLAIN=[
  [/^Cuellos de botella/,"Nivel mínimo de la condición exigido para cada nivel del resultado.","Se lee sobre la línea de techo, en porcentaje del alcance.","Traducir la necesidad en umbrales concretos. Solo se interpretan para condiciones con necesidad respaldada."],
  [/^Potencia por tamaño/,"Probabilidad de detectar una condición necesaria de un tamaño dado.","Simulación de muestras con zona vacía conocida y prueba de permutación en cada una.","Planificar el tamaño muestral antes de recoger datos."]
 ];
+/* Nota bajo el título de cada tabla: dato específico de cómo leerla. El concepto (qué es, cómo se calcula, para qué sirve) va en el bloque EXPLAIN. */
+const SECTION_NOTE=[
+ [/^Trayectorias$/,"Una fila por trayectoria; su significación se valora con el bootstrap."],
+ [/^R²$/,"Una fila por constructo endógeno."],
+ [/^Cargas externas/,"Se valora la carga de cada indicador sobre su propio constructo reflectivo; los ceros fuera de su bloque son estructurales."],
+ [/^Fiabilidad y AVE/,"Una fila por bloque reflectivo de varios indicadores; un constructo de un solo indicador no tiene fiabilidad estimable."],
+ [/^HTMT · reflectivos$|^HTMT \(reflectivos\)$/,"Matriz simétrica: cada celda compara dos constructos y la diagonal vale 1 por definición. Es una estimación puntual: confírmela con su intervalo bootstrap."],
+ [/^Cargas cruzadas/,"Cada indicador debe cargar más en su propio constructo que en los demás."],
+ [/^Pesos externos/,"Un peso por indicador; en bloques formativos, valore su significación con el bootstrap."],
+ [/^VIF formativo/,"Un VIF por indicador de cada bloque formativo."],
+ [/^VIF estructural/,"Una fila por predictor de cada constructo endógeno; un guion indica que el motor no informó un VIF."],
+ [/^Tamaños del efecto f²/,"Una fila por trayectoria; la etiqueta indica la magnitud según las referencias convencionales."],
+ [/^Efectos totales/,"Directo más indirectos, por par de constructos."],
+ [/^Bootstrap de /,"Intervalos percentil bilaterales al 95 %."]
+];
+function sectionNote(title,note){const n=SECTION_NOTE.find(x=>x[0].test(title));return n?n[1]:note;}
 function explainBlock(title){
   const e=EXPLAIN.find(x=>x[0].test(title));if(!e)return "";
   return '<p class="explain"><b>Qué es.</b> '+esc(e[1])+' <b>Cómo se calcula.</b> '+esc(e[2])+' <b>Para qué sirve.</b> '+esc(e[3])+'</p>';
@@ -808,7 +824,7 @@ function output(title,value,note,{open=false,extra=[],readingItems=[],center=fal
   }).join("")+(markCol?'<td class="mk-col">'+mark(worstFlag(flags[i]))+'</td>':'')+'</tr>').join("");
   const reading=readingBlock([...(estimationFlagsOff?[]:flagSummary(title,rows,columns)),...readingItems],extra);
   return '<details class="result-section"'+(open?' open':'')+'><summary>'+esc(title)+'</summary>'+
-    explainBlock(title)+'<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
+    explainBlock(title)+'<p class="hint">'+esc(sectionNote(title,note))+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
     esc(title)+'"><table class="res"><thead><tr>'+heads+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+reading+'</details>';
 }
 function resultCard(kicker, value, caption) {
