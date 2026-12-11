@@ -18,6 +18,10 @@ with sync_playwright() as p:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(os.getenv("MEDIAPLS_URL", "http://127.0.0.1:8765"))
         page.locator("#demo").click()
+        # El ejemplo abre automáticamente un modal con las 10 primeras filas.
+        page.wait_for_selector("#preview-dialog[open]")
+        assert "primeros 10 de 240 casos" in page.locator("#preview-note").inner_text()
+        page.click("#preview-dialog [data-close-preview]")
         # Flujo real: el ejemplo se queda en 01 · Datos (descriptivos); la matriz se abre desde 02 · Configuración del modelo.
         page.locator("#descriptive table").first.wait_for()
         before_csv = page.locator("#descriptive").inner_text()
@@ -80,7 +84,7 @@ with sync_playwright() as p:
         ]:
             page.locator(f'[data-tab="{panel}"]').click()
             if panel == "estimate":
-                page.locator(".adv-engine > summary").click()
+                page.locator(".adv-engine").evaluate("(el) => { el.open = true; }")
             for field, name in fields:
                 details = page.locator(f"#{field} + details.ssel")
                 summary = details.locator("summary")

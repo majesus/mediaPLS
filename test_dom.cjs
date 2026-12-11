@@ -868,7 +868,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     w.api.renderResults(res,{n:10,missing:0,initial:10,missingByItem:[]});
     const html=doc.getElementById("results").innerHTML;
     assert.match(html,/class="magnitude-tag">pequeño</);assert.match(html,/class="magnitude-tag">débil</);
-    assert.match(html,/class="explain"><b>Qué es\.<\/b>/);
+    assert.match(html,/class="explain"><p><b>Qué es\.<\/b>/);
     assert.match(w.api.explainBlock("HTMT · reflectivos"),/validez discriminante/);
     const it=w.api.collectIssues();
     assert.equal(it.length>=4,true);

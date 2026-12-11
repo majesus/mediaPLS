@@ -50,7 +50,7 @@ const text = el => el.textContent.replace(/\s+/g, " ").trim();
 // El estado visible que debe reaparecer idéntico al abrir el proyecto.
 function visible(s) {
   const { $, w } = s, out = {};
-  for (const id of ["results", "nca-results", "mod-results", "mga-results", "data-summary", "descriptive"]) out[id] = text($(id));
+  for (const id of ["results", "nca-results", "mod-results", "mga-results", "preview-note", "descriptive"]) out[id] = text($(id));
   // Por diseño, el script y los datos de cada ejecución avanzada no se guardan (se avisa en el propio bloque).
   for (const id of ["mod-results", "mga-results"]) out[id] = out[id].replace(/Script RDatos del análisis$/, "");
   for (const kind of Object.keys(w.p.state.extras)) {
@@ -227,8 +227,8 @@ const strip = doc => { const { savedAt, ...rest } = JSON.parse(doc); return rest
   await d2.w.p.loadDemo();
   await open(d2, await save(c));
   assert.equal(d2.$("missing").value, "complete");
-  for (const key of ["data-summary", "descriptive"]) assert.deepEqual(visible(d2)[key], codedView[key], "valor perdido: " + key);
-  assert.match(codedView["data-summary"] + codedView.descriptive, /-99|ausente|perdid/i);
+  for (const key of ["preview-note", "descriptive"]) assert.deepEqual(visible(d2)[key], codedView[key], "valor perdido: " + key);
+  assert.match(codedView["preview-note"] + codedView.descriptive, /-99|ausente|perdid/i);
   d2.close();
   console.log("PASS: código de valor perdido y BOM");
 
