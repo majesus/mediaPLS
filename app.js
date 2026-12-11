@@ -23,7 +23,7 @@ function adjacentStage(direction){
 }
 function tab(id){
   if(id==="estimate")engineNote();
-  if(id==="audit")renderMethodTrace();
+  if(id==="audit"){renderIssues();renderMethodTrace();}
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
   stages.forEach((button,index)=>{
@@ -743,6 +743,41 @@ const worstFlag=flags=>flags.includes("bad")?"bad":flags.includes("warn")?"warn"
 const MARK_HEAD='<th scope="col" class="mk-col" title="Peor marca de la fila">Criterio</th>';
 const FLAG_LEGEND='<div class="modhead"><div class="legend-line"><b>Cómo leer las tablas</b><span class="lg">'+mark("ok")+' cumple</span><span class="lg">'+mark("warn")+' revisar</span><span class="lg">'+mark("bad")+' no cumple</span></div>'+
   '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>El relleno tenue de cada celda usa el mismo color que la marca; la columna «Criterio» resume la fila con su peor marca y, en las matrices, la marca acompaña a cada valor. Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (0,85–0,90 revisar; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro «En palabras sencillas» usa verde si se cumplen los criterios resumidos, ámbar si requieren revisión, rojo si alguno no se cumple y gris si solo explica o describe. Una magnitud no equivale a cumplir un criterio.</p></details></div>';
+/* Explicación breve de cada resultado al abrir su desplegable: qué es, cómo se calcula y para qué sirve. Conceptos y umbrales según Hair et al. (2022) y las fuentes citadas en el glosario. */
+const EXPLAIN=[
+ [/^Trayectorias$|^Coeficientes del modelo/,"Coeficientes de regresión estandarizados (β) entre constructos.","Cada constructo endógeno se regresa por mínimos cuadrados sobre sus antecedentes, usando las puntuaciones de los compuestos.","Valorar el signo y la magnitud de cada relación hipotetizada, controlando por los demás predictores. Su significación requiere bootstrap."],
+ [/^R²$/,"Proporción de la varianza de un constructo endógeno que explican sus antecedentes en la muestra.","1 − SCE/SCT de su ecuación estructural.","Valorar el poder explicativo dentro de la muestra. No mide la predicción de casos nuevos (véase PLSpredict)."],
+ [/^Cargas externas/,"Correlación entre un indicador y la puntuación de su constructo.","Correlación entre el indicador estandarizado y el compuesto estimado.","En un bloque reflectivo, su cuadrado es la varianza del indicador compartida con el constructo (fiabilidad del indicador). En un bloque formativo no se evalúa con el umbral 0,708: se examinan los pesos y el VIF."],
+ [/^Fiabilidad y AVE/,"Alfa de Cronbach, ρA y ρC miden la consistencia interna del bloque; el AVE, la varianza media de los indicadores que capta el constructo.","El AVE es la media de las cargas al cuadrado; ρC pondera cada indicador por su carga y ρA (Dijkstra y Henseler, 2015) por los pesos del compuesto.","Comprobar que los indicadores miden de forma coherente un mismo constructo (fiabilidad) y que este explica más de la mitad de su varianza (validez convergente)."],
+ [/^HTMT/,"Cociente heterorrasgo-monorrasgo: correlación media entre indicadores de constructos distintos, dividida por la media geométrica de las correlaciones medias dentro de cada constructo.","Se calcula con las correlaciones absolutas entre indicadores. El bootstrap aporta un intervalo de confianza.","Evaluar la validez discriminante: un valor próximo a 1 indica que dos constructos apenas se distinguen. Se espera < 0,85 (0,90 como límite laxo) y un intervalo que no incluya el 1 (Henseler et al., 2015)."],
+ [/^Fornell–Larcker/,"Compara la raíz cuadrada del AVE de cada constructo con sus correlaciones con los demás.","Se sitúa √AVE en la diagonal de la matriz de correlaciones entre constructos.","Criterio clásico de validez discriminante: un constructo debe compartir más varianza con sus indicadores que con otros constructos. Detecta mal la falta de validez discriminante; úsese junto con el HTMT."],
+ [/^Cargas cruzadas/,"Correlación de cada indicador con todos los constructos del modelo.","Correlación entre el indicador y cada puntuación de constructo.","Un indicador debe cargar más sobre su constructo que sobre los demás. Es una comprobación complementaria y poco sensible."],
+ [/^Pesos externos|^Bootstrap de pesos/,"Coeficientes con que cada indicador entra en la puntuación de su compuesto.","Modo A: correlación del indicador con la aproximación interna. Modo B: regresión múltiple del constructo sobre sus indicadores.","En bloques formativos, un peso pequeño o no significativo invita a revisar el contenido del indicador; no justifica eliminarlo de forma mecánica."],
+ [/^VIF formativo/,"Factor de inflación de la varianza de cada indicador respecto a los demás indicadores del bloque.","1/(1 − R²) al regresar el indicador sobre los restantes del bloque.","Detectar colinealidad entre indicadores formativos, que vuelve inestables los pesos. Referencia: < 3 (preferible) y < 5 (tolerable)."],
+ [/^VIF estructural/,"Factor de inflación de la varianza de cada predictor de un constructo endógeno.","1/(1 − R²) al regresar cada predictor sobre los demás de la misma ecuación.","Detectar colinealidad entre predictores, que inestabiliza las trayectorias. Referencia: < 3 (preferible) y < 5 (tolerable)."],
+ [/^Tamaños del efecto f²/,"Cambio en R² al omitir un predictor, relativo a la varianza no explicada.","(R² con el predictor − R² sin él) / (1 − R² con el predictor), reestimando el modelo sin la trayectoria.","Valorar cuánto aporta cada predictor, más allá de su significación. Referencias: 0,02 pequeño, 0,15 mediano y 0,35 grande."],
+ [/^Efectos totales|^Bootstrap de efectos totales/,"Efecto directo más todos los efectos indirectos entre dos constructos.","Suma del coeficiente directo y de los productos de coeficientes de cada cadena de mediación.","Valorar la influencia global de un constructo sobre otro, incluida la que pasa por mediadores."],
+ [/^Efectos indirectos/,"Efecto de un constructo sobre otro a través de uno o más mediadores.","Producto de las trayectorias de la cadena; su incertidumbre se evalúa con bootstrap.","Valorar la mediación. Un indirecto distinto de cero no indica por sí solo mediación completa: hay que mirar también el efecto directo."],
+ [/^Bootstrap de /,"Distribución de cada estimación en muestras aleatorias con reemplazo de los datos.","Se reestima el modelo en cada remuestra del mismo tamaño que la original y se toman los percentiles 2,5 y 97,5.","Obtener error típico, valor t e intervalo de confianza sin suponer normalidad. Si el intervalo del 95 % no contiene el cero, el efecto se distingue de cero."],
+ [/^Remuestras/,"Recuento de remuestras bootstrap solicitadas y válidas.","Una remuestra es válida si el algoritmo converge y la solución es admisible.","Comprobar que la inferencia descansa en suficientes remuestras (al menos el 90 % de las solicitadas)."],
+ [/^Criterios de información/,"AIC y BIC ponderan el ajuste de un modelo y su complejidad.","Combinan la suma de cuadrados de los residuos de cada ecuación con el número de predictores y, el BIC, con ln n.","Comparar modelos alternativos sobre los mismos datos: gana el valor menor. No tienen sentido de forma aislada."],
+ [/^Predicción fuera de muestra|^Valoración por constructo|^Ajuste dentro de muestra/,"PLSpredict: capacidad del modelo para predecir casos que no se usaron en la estimación.","Validación cruzada en k pliegues: se estima con los de entrenamiento y se predicen los reservados. RMSE y MAE miden el error; Q²predict lo compara con la media de entrenamiento.","Valorar la validez predictiva. PLS debe superar a un modelo lineal sencillo (LM) en la mayoría de los indicadores (Shmueli et al., 2019)."],
+ [/^CVPAT/,"Prueba formal de si el error de predicción del modelo es menor que el de una referencia.","Pérdida cuadrática por caso en validación cruzada y prueba t emparejada de la diferencia frente a la media (IA) y frente al modelo lineal (LM).","Pasar de «predice mejor» a «predice significativamente mejor» (Liengaard et al., 2021). Superar a IA es un mínimo; la prueba relevante es el LM."],
+ [/^Índice de mediación moderada|^Efectos indirectos condicionales/,"Mediación moderada: el efecto indirecto cambia con el nivel de un moderador.","El índice es el producto del coeficiente de interacción del tramo moderado por el del otro tramo; el IC se obtiene por bootstrap.","Comprobar si la mediación depende del moderador: si el intervalo del índice excluye el cero, el efecto indirecto difiere entre niveles (Hayes, 2015)."],
+ [/^Pendientes simples/,"Pendiente de X sobre Y en niveles bajo, medio y alto del moderador.","b₁ + b₃·M, con M en −1 DE, la media y +1 DE.","Interpretar una interacción: líneas no paralelas indican moderación en la muestra; la conclusión exige el IC del coeficiente de interacción."],
+ [/^MICOM|^Invariancia de medida/,"Invariancia de medida de los compuestos entre grupos (Henseler et al., 2016).","Paso 2: correlación entre puntuaciones con los pesos de cada grupo, contrastada por permutación. Paso 3: igualdad de medias y varianzas.","Verificar que los grupos entienden el constructo del mismo modo. Con invariancia parcial (pasos 1 y 2) pueden compararse las trayectorias; con la total, agrupar los datos."],
+ [/^Comparación de trayectorias/,"Contraste de la diferencia de una trayectoria entre dos grupos.","Se permutan los casos entre grupos y se compara la diferencia observada con su distribución; p con ajuste de Holm.","Saber si un efecto difiere entre grupos. Que sea significativo en uno y no en otro no demuestra que difieran."],
+ [/^Segmentos$|^Trayectorias por segmento/,"FIMIX-PLS: segmentos latentes de casos con relaciones estructurales distintas.","Mezcla finita de regresiones sobre las puntuaciones, ajustada por EM con varios inicios aleatorios.","Explorar heterogeneidad no observada. Es exploratorio: los segmentos son una hipótesis que requiere variables explicativas."],
+ [/^IPMA|^BIPMA/,"Mapa de importancia y desempeño de los antecedentes de un constructo objetivo.","Importancia: efecto total no estandarizado; desempeño: media de la puntuación reescalada a 0-100. El BIPMA añade el d de NCA.","Priorizar mejoras: importancia alta con desempeño bajo señala dónde actuar (Ringle y Sarstedt, 2016)."],
+ [/^Tamaño del efecto, prueba de permutación/,"NCA: tamaño de la zona vacía (esquina superior izquierda) del diagrama condición–resultado.","d = área vacía / área del alcance, con la línea de techo CE-FDH; p por permutación.","Identificar condiciones necesarias pero no suficientes. Se considera respaldada con d ≥ 0,10 y p < 0,05, y exige un argumento teórico (Dul, 2016)."],
+ [/^Sensibilidad de los umbrales|^Comprobaciones de robustez/,"Comprobaciones de si el veredicto de necesidad se mantiene al cambiar umbrales, alcance, techo o casos atípicos.","Se repite el NCA con cada alternativa y se compara con el veredicto base.","Evitar conclusiones frágiles: una necesidad que solo aparece con una configuración no es sólida."],
+ [/^Cuellos de botella/,"Nivel mínimo de la condición exigido para cada nivel del resultado.","Se lee sobre la línea de techo, en porcentaje del alcance.","Traducir la necesidad en umbrales concretos. Solo se interpretan para condiciones con necesidad respaldada."],
+ [/^Potencia por tamaño/,"Probabilidad de detectar una condición necesaria de un tamaño dado.","Simulación de muestras con zona vacía conocida y prueba de permutación en cada una.","Planificar el tamaño muestral antes de recoger datos."]
+];
+function explainBlock(title){
+  const e=EXPLAIN.find(x=>x[0].test(title));if(!e)return "";
+  return '<p class="explain"><b>Qué es.</b> '+esc(e[1])+' <b>Cómo se calcula.</b> '+esc(e[2])+' <b>Para qué sirve.</b> '+esc(e[3])+'</p>';
+}
 function output(title,value,note,{open=false,extra=[],readingItems=[],center=false}={}) {
   const rows=Array.isArray(value)?value.filter(row=>row&&typeof row==="object"&&!Array.isArray(row)):
     value&&typeof value==="object"?Object.entries(value)
@@ -750,6 +785,14 @@ function output(title,value,note,{open=false,extra=[],readingItems=[],center=fal
   if(!rows.length)return "";
   const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))]
     .filter(key=>key!=="_row"&&key!=="_key"&&(key!=="estado"||rows.some(row=>row[key])));
+  /* Etiquetas de magnitud (con relleno rojo tenue): f², R² y d de NCA (Dul, 2016). */
+  const magOf=(key,row)=>{
+    if(estimationFlagsOff||!num(row[key]))return null;
+    if(title==="Tamaños del efecto f²"){const r=RULES.find(q=>q.id==="f2");return r.match(key,title)&&f2Applicable(row,key)?r.mag(row[key]):null;}
+    if(title==="R²"){const r=RULES.find(q=>q.id==="r2");return r.match(key,title)?r.mag(row[key]):null;}
+    if(/^Tamaño del efecto, prueba de permutación/.test(title)&&key==="d"){const v=row[key];return v>=.5?"muy grande":v>=.3?"grande":v>=.1?"mediano":"pequeño";}
+    return null;
+  };
   const magRule=title==="Tamaños del efecto f²"&&RULES.find(r=>r.id==="f2");
   const numeric=key=>rows.some(row=>typeof row[key]==="number")&&rows.every(row=>row[key]==null||typeof row[key]==="number");
   const heads=columns.map(key=>'<th scope="col"'+(center||numeric(key)?' class="result-number"':'')+'>'+esc(resultLabel(key))+'</th>').join("");
@@ -759,14 +802,13 @@ function output(title,value,note,{open=false,extra=[],readingItems=[],center=fal
   const body=rows.map((row,i)=>'<tr>'+columns.map((key,j)=>{
     const f=flags[i][j],cls=(center||numeric(key)?"result-number":"")+(f?" fl fl-"+f:"");
     const isF2=magRule&&magRule.match(key,title);
-    const magnitude=!estimationFlagsOff&&isF2&&f2Applicable(row,key)?
-      (num(row[key])?magRule.mag(row[key]):"No estimable"):null;
+    const magnitude=isF2&&!estimationFlagsOff&&f2Applicable(row,key)&&!num(row[key])?"No estimable":magOf(key,row);
     const displayKey=isF2?"f2":key==="value"&&row._key?row._key:key;
     return '<td'+(cls?' class="'+cls.trim()+'"':'')+(f?' title="'+FLAG_TEXT[f]+'"':'')+'>'+esc(resultCell(row[key],displayKey))+(matrix&&f?' '+mark(f):'')+(magnitude?' <span class="magnitude-tag">'+esc(magnitude)+'</span>':'')+'</td>';
   }).join("")+(markCol?'<td class="mk-col">'+mark(worstFlag(flags[i]))+'</td>':'')+'</tr>').join("");
   const reading=readingBlock([...(estimationFlagsOff?[]:flagSummary(title,rows,columns)),...readingItems],extra);
   return '<details class="result-section"'+(open?' open':'')+'><summary>'+esc(title)+'</summary>'+
-    '<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
+    explainBlock(title)+'<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
     esc(title)+'"><table class="res"><thead><tr>'+heads+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+reading+'</details>';
 }
 function resultCard(kicker, value, caption) {
@@ -2214,6 +2256,97 @@ function methodsDocument(rows){
   return ["# mediaPLS · Trazabilidad y citas","","## Métodos: software y algoritmos","",...traceMarkdown(rows),"",
     "## Referencias","","Cite el método, el software realmente empleado y las versiones registradas arriba.","",
     ...methodRefKeys(rows).map(k=>"- "+REFS[k]),""].join("\n");
+}
+/* ---- Incidencias: todo lo que el usuario debe revisar (R, NC y magnitudes bajas), reunido de los análisis ejecutados ---- */
+const ISSUE_ADVICE={
+  loading:"Revise el contenido y la redacción del indicador y la fiabilidad del bloque; no lo elimine de forma mecánica.",
+  rel:"Compruebe la consistencia interna del bloque; por encima de 0,95 puede haber indicadores redundantes.",
+  ave:"El constructo explica menos de la mitad de la varianza de sus indicadores: revise la validez convergente.",
+  vif:"Hay colinealidad entre predictores o indicadores: las estimaciones pueden ser inestables.",
+  htmt:"Señal limítrofe de validez discriminante: confirme con el intervalo bootstrap del HTMT.",
+  htmtci:"El intervalo incluye el 1: no hay evidencia de que los dos constructos sean distintos.",
+  t:"Efecto no distinguible de cero con estos datos; no lo presente como apoyado.",
+  p:"Efecto no distinguible de cero con estos datos; no lo presente como apoyado.",
+  ci:"El intervalo contiene el cero: el efecto no es concluyente.",
+  pmicom:"Falta invariancia composicional: no compare trayectorias entre grupos sin resolverlo.",
+  pmicom3:"No hay invariancia completa: puede compararse con invariancia parcial, pero no agrupar los datos sin más.",
+  q2:"El modelo no predice mejor que la media de entrenamiento.",
+  diffpred:"PLS no mejora al modelo lineal en este indicador.",
+  nca:"Efecto de necesidad pequeño (d < 0,10): no suele considerarse una condición necesaria relevante.",
+  en:"Segmentos poco separados: la solución FIMIX es poco fiable.",
+  seg:"Segmento muy pequeño: probablemente espurio.",
+  power:"Potencia insuficiente: un resultado no significativo no permite descartar la necesidad.",
+  coh:"La conclusión cambia con esta comprobación de robustez.",
+  bool:"No se cumple esta comprobación.",bool3:"No se cumple esta comprobación.",
+  mag_r2:"Poder explicativo bajo en la muestra; valórelo según la disciplina y el objetivo del modelo.",
+  mag_f2:"Contribución pequeña del predictor al R².",
+  mag_d:"Zona vacía pequeña en el diagrama de NCA."
+};
+function issueRowId(row,title){
+  const parts=[];
+  if(row.from!==undefined&&row.to!==undefined)parts.push(label(row.from)+" → "+label(row.to));
+  else for(const k of ["path","construct","indicator","Termino","_row","outcome","predictor","condition","benchmark","segmento","K"])
+    if(row[k]!==undefined&&row[k]!==null&&typeof row[k]!=="object"){parts.push(k==="construct"||k==="Termino"||k==="_row"||k==="outcome"||k==="predictor"?label(String(row[k])):String(row[k]));if(parts.length>=2)break;}
+  return parts.join(" · ")||"—";
+}
+function collectIssues(){
+  const tables=[];
+  const r=state.result?.results;
+  if(r){
+    const off=plscInadmissible(r);
+    if(!off)for(const [t,k] of PLS_SECTIONS)tables.push(["Estimación",t,r[k]]);
+  }
+  for(const [k,x] of Object.entries(state.extras||{}))for(const [t,v] of extraTables(k,x.result))tables.push([XKINDS[k].split(" · ")[0],t,v]);
+  if(state.nca?.effects)tables.push(["NCA","Tamaño del efecto, prueba de permutación y veredicto",state.nca.effects]);
+  const items=[],seenPairs=new Set();
+  for(const [origin,title,value] of tables){
+    const rows=Array.isArray(value)?value.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)):[];
+    if(!rows.length)continue;
+    const cols=[...new Set(rows.flatMap(x=>Object.keys(x)))].filter(k=>!["_row","_key","_f","estado"].includes(k));
+    const matrixTitle=/^(HTMT|Fornell|Cargas externas|Cargas cruzadas)/.test(title);
+    for(const row of rows){
+      const found=new Map();
+      for(const key of cols){
+        const v=row[key];if(v===null||v===undefined)continue;
+        const fl=cellFlag(key,v,row,title);
+        const idx=rule=>rule?rule.id:"txt_"+key;
+        if(fl&&(fl.flag==="warn"||fl.flag==="bad")){
+          const id=idx(fl.rule);if(id==="ci"&&found.has("ci"))continue;
+          const prev=found.get(id);if(prev&&prev.flag==="bad")continue;
+          found.set(id,{flag:fl.flag,key,value:v,rule:fl.rule,id});
+        } else if(num(v)){
+          const small=title==="R²"&&key==="R2"&&v<.25?["mag_r2","R²","débil o inferior a 0,25"]:
+            title==="Tamaños del efecto f²"&&RULES.find(q=>q.id==="f2").match(key,title)&&f2Applicable(row,key)&&v<.15?["mag_f2","f²",v<.02?"inferior a 0,02":"pequeño"]:
+            /^Tamaño del efecto, prueba de permutación/.test(title)&&key==="d"&&v<.1?["mag_d","d","pequeño"]:null;
+          if(small)found.set(small[0],{flag:"mag",key,value:v,rule:{id:small[0],crit:"magnitud "+small[2]},id:small[0]});
+        }
+      }
+      if(!found.size)continue;
+      const list=[...found.values()];
+      const worst=list.some(x=>x.flag==="bad")?"bad":list.some(x=>x.flag==="warn")?"warn":"mag";
+      const isMat=matrixTitle&&list.every(x=>x.key!=="loading"&&x.key!=="value"&&!x.rule?.id?.startsWith("mag_"));
+      const matName=/^HTMT/.test(title)?"HTMT":/^Cargas externas/.test(title)?"Carga":"Valor";
+      if(isMat&&/^HTMT|^Fornell/.test(title)){const pair=[String(row.construct??row.Termino??row._row),list[0].key].sort().join("|");if(seenPairs.has(title+pair))continue;seenPairs.add(title+pair);}
+      const metrics=list.map(x=>(isMat?matName:resultLabel(x.key))+" = "+(typeof x.value==="string"?x.value:resultCell(x.value,x.key==="value"&&row._key?row._key:x.key))).join("; ");
+      const where=isMat?issueRowId(row,title)+" × "+label(list[0].key):issueRowId(row,title);
+      const w=list.find(x=>x.flag===worst);
+      items.push({origin,table:title.replace(/ ·.*$| \(.*$/,""),where,metrics,worst,crit:[...new Set(list.map(x=>x.rule?.crit).filter(Boolean))].join(" · ")||"—",
+        advice:ISSUE_ADVICE[w.id]||w.rule?.plain||"Revise este valor en su tabla."});
+    }
+  }
+  const order={bad:0,warn:1,mag:2};
+  return items.sort((a,b)=>order[a.worst]-order[b.worst]);
+}
+function renderIssues(){
+  const dest=$("issues-results");if(!dest)return;
+  if(!state.result){dest.innerHTML='<p class="hint">Aún no hay resultados que revisar. Estime el modelo para ver aquí las incidencias.</p>';return;}
+  const it=collectIssues();
+  if(!it.length){dest.innerHTML='<p class="hint">Ningún valor de los análisis ejecutados queda marcado como «revisar» o «no cumple», ni con magnitud baja. Esto no certifica la validez del modelo: revise también las hipótesis, el diseño y la potencia.</p>';return;}
+  const n={bad:0,warn:0,mag:0};it.forEach(x=>n[x.worst]++);
+  const tag={bad:'<i class="mk mk-bad" title="No cumple">NC</i>',warn:'<i class="mk mk-warn" title="Revisar">R</i>',mag:'<span class="magnitude-tag">Magnitud baja</span>'};
+  dest.innerHTML='<p class="hint"><b>'+it.length+' puntos de atención</b>: '+n.bad+' no cumplen, '+n.warn+' por revisar y '+n.mag+' de magnitud baja. Se ordenan de mayor a menor gravedad; los criterios son orientativos, no veredictos.</p>'+
+    '<div class="datawrap tablewrap issues-table"><table class="res"><thead><tr><th scope="col">Marca</th><th scope="col">Análisis</th><th scope="col">Elemento</th><th scope="col">Valor</th><th scope="col">Criterio</th><th scope="col">Qué revisar</th></tr></thead><tbody>'+
+    it.map(x=>'<tr><td>'+tag[x.worst]+'</td><td>'+esc(x.origin)+' · '+esc(x.table)+'</td><td>'+esc(x.where)+'</td><td>'+esc(x.metrics)+'</td><td>'+esc(x.crit)+'</td><td>'+esc(x.advice)+'</td></tr>').join("")+'</tbody></table></div>';
 }
 function renderMethodTrace(){
   const dest=$("methods-results"); if(!dest)return;

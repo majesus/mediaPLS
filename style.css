@@ -267,7 +267,9 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 
 .analysis-downloads{border-top:2px solid var(--dark);padding-top:10px;margin-top:14px}
 .download-scope{flex-basis:100%;margin:0 0 4px;color:var(--slate);font-size:11.5px;line-height:1.45}
-.magnitude-tag{display:inline-block;margin-inline-start:3px;padding:1px 5px;border:1px solid var(--border);color:var(--slate);font-size:.9em}
+.magnitude-tag{display:inline-block;margin-inline-start:3px;padding:1px 5px;border:1px solid rgba(200,16,46,.4);background:rgba(200,16,46,.14);color:inherit;font-weight:700;font-size:.9em}
+.explain{margin:6px 0 8px;padding:6px 10px;border-left:3px solid var(--dark);background:rgba(0,0,0,.035);font-size:12.5px;line-height:1.5}
+.explain b{font-weight:800}
 
 /* Vista ampliada de gráficos: el tamaño de las tarjetas no cambia. */
 .page button.chart-preview{display:block;width:100%;margin:0;padding:0;border:0;background:transparent;color:inherit;text-align:right;text-transform:none;letter-spacing:normal;cursor:zoom-in}
@@ -302,3 +304,9 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .methods details{margin-bottom:.75rem}
 #methods-refs-list a{overflow-wrap:anywhere}
 @media(max-width:600px){.method-list>div{grid-template-columns:minmax(0,1fr)}}
+
+.explain-model{margin:6px 0 10px;border-left:3px solid var(--dark);padding-left:10px;font-size:12.5px;line-height:1.5}
+.explain-model summary{cursor:pointer;font-weight:700}
+.explain-model p{margin:6px 0}
+
+.issues{margin-bottom:18px}.issues-table td:last-child{min-width:220px}.issues-table td,.issues-table th{vertical-align:top}
