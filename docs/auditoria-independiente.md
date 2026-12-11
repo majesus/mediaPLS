@@ -20,7 +20,7 @@ Auditoría de solo lectura sobre el commit `5eab69b`, con ocho incidencias de re
 
 - **Potencia NCA (no recogida por la auditoría).** `extras.nca_power` usaba la misma función de área con alcance (0, 1), igual que `NCA::nca_power` (`scope = c(0, 1, 0, 1)`), y heredaba el sesgo de PLS-01. La corrección se aplica también a la potencia. Un contraste exploratorio con `nca_power` nativo da diferencias ≤ 0,075, compatibles con el error de Monte Carlo, pero no demuestra equivalencia (`docs/validacion-r-nativo.md`).
 - **Tercer contraejemplo.** Con un único punto de techo (30, 50) y puntos (60, 40) y (90, 20), el motor local daba *d* = 0,500 y NCA 0,650.
-- **PLS-05, estimación principal.** No se ha revisado en esta ronda cómo se presentan los avisos de inadmisibilidad de la estimación principal con PLSc; la corrección se limita a la puerta del multigrupo.
+- **PLS-05, estimación principal.** El PR #31 se limitó a la puerta del multigrupo. Después se añadió la detección en la estimación principal con PLSc: el script R captura el aviso de SEMinR 2.6.0 y comprueba cargas estandarizadas > 1 y ρA fuera de (0, 1] (SEMinR 2.4.2, la versión del navegador, no avisa). Con una solución inadmisible la aplicación muestra un aviso visible, no marca ningún criterio como cumplido en pantalla ni en el informe y el resumen en lenguaje claro remite al aviso; las cifras siguen visibles para diagnosticar el problema. SEMinR 2.6.0 detiene la estimación cuando ρA ≤ 0, de modo que ese caso llega como error. Prueba en `test_R.R` con datos sintéticos (n = 30) que dan cargas > 1 en SEMinR 2.6.0, y en `test_dom.cjs`.
 - **Criterio del 90 % en MICOM local.** Es el mismo que ya aplica el multigrupo con SEMinR; es un criterio propio, sin umbral publicado.
 
 ## Límites

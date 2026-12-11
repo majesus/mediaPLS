@@ -244,11 +244,13 @@ const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter form
    los bloques R se declaran con reflective() y SEMinR aplica la corrección PLSc a cargas y trayectorias (factores comunes).
    Los bloques F siguen siendo compuestos en Modo B. Validado contra cSEM::csem(.disattenuate = TRUE) en test_R.R. */
 function makeR(nca=false){const prep=prepared(),cfg=contract(),plsc=cfg.estimator==="plsc";const items=c=>'c('+c.items.map(i=>'"I'+i+'"').join(",")+')';
- const mm=[...cfg.constructs.filter(c=>!isHoc(c)),...cfg.constructs.filter(isHoc)].map(c=>isHoc(c)?'higher_composite("'+c.id+'", c('+c.dims.map(d=>'"'+d+'"').join(",")+'), weights = '+(c.hmode==="B"?"regression_weights":"correlation_weights")+')':plsc&&c.type==="R"?'reflective("'+c.id+'", '+items(c)+')':'composite("'+c.id+'", '+items(c)+', weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)\ns <- summary(fit)\n';
+ const mm=[...cfg.constructs.filter(c=>!isHoc(c)),...cfg.constructs.filter(isHoc)].map(c=>isHoc(c)?'higher_composite("'+c.id+'", c('+c.dims.map(d=>'"'+d+'"').join(",")+'), weights = '+(c.hmode==="B"?"regression_weights":"correlation_weights")+')':plsc&&c.type==="R"?'reflective("'+c.id+'", '+items(c)+')':'composite("'+c.id+'", '+items(c)+', weights = '+(c.type==="R"?"mode_A":"mode_B")+')').join(",\n  ");const sm=cfg.paths.map(p=>'paths(from="'+p[0]+'", to="'+p[1]+'")').join(",\n  ");let code='library(seminr)\nlibrary(jsonlite)\nset.seed('+cfg.seed+')\nanalysis_data <- read.csv("analysis_data.csv", check.names=FALSE)\nstopifnot(all(complete.cases(analysis_data)))\nmm <- constructs(\n  '+mm+'\n)\nsm <- relationships(\n  '+sm+'\n)\nfit <- '+(plsc?'withCallingHandlers(estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm), warning=function(w) { plsc_warnings <<- c(plsc_warnings, conditionMessage(w)); invokeRestart("muffleWarning") })':'estimate_pls(data=analysis_data, measurement_model=mm, structural_model=sm)')+'\ns <- summary(fit)\n';if(plsc)code=code.replace("\nfit <- ","\nplsc_warnings <- character()\nfit <- ");
  const fitCode=code.slice(0,code.lastIndexOf("s <- summary(fit)"));
  const reflective=cfg.constructs.filter(c=>c.type==="R"&&c.items.length>1).map(c=>c.id);const formative=cfg.constructs.filter(c=>c.type==="F").map(c=>c.id);const vec=a=>'c('+a.map(rstr).join(",")+')';code+='ref <- '+vec(reflective)+'\nform <- '+vec(formative)+'\n';
  code+='as_table <- function(x) { if(is.null(x)) return(NULL); x <- as.data.frame(x); data.frame(Termino=rownames(x), x, check.names=FALSE, row.names=NULL) }\nsubrows <- function(x, ix) { if(is.null(x)||!length(ix)) return(NULL); x[intersect(rownames(x),ix),,drop=FALSE] }\nht <- s$validity$htmt\nif (!is.null(ht)) ht <- ht[intersect(rownames(ht),ref),intersect(colnames(ht),ref),drop=FALSE]\n';
  code+='out <- list(version=as.character(packageVersion("seminr")), R=R.version.string, paths=as_table(s$paths), loadings=as_table(s$loadings), reliability=as_table(subrows(s$reliability,ref)), HTMT=as_table(ht), weights=as_table(s$weights), f2=as_table(s$fSquare), total=as_table(s$total_effects))\n';
+ /* PLSc: admisibilidad de la estimación principal (avisos de SEMinR 2.6.0; con 2.4.2, que no avisa, cargas estandarizadas > 1 y ρA fuera de (0, 1]). */
+ if(plsc)code+=PLSC_ADMISSIBILITY_R;
  code+='fv <- list()\n'+cfg.constructs.filter(c=>c.type==="F").map(c=>'fv[["'+c.id+'"]] <- sapply('+vec(c.items.map(i=>"I"+i))+', function(k) { others <- setdiff('+vec(c.items.map(i=>"I"+i))+', k); 1/(1-summary(lm(reformulate(others,k),data=analysis_data))$r.squared) })').join("\n")+'\n';
  code+=`out$total_indirect <- as_table(s$total_indirect_effects)
 vif_table <- function(blocks, block_key, value_key) {
@@ -473,7 +475,19 @@ function textFlag(key,value){
   return null;
 }
 /* Una celda se marca por su columna; los intervalos se marcan por fila (¿excluyen el cero?). */
+/* PLSc inadmisible en la estimación principal: mientras se pintan sus tablas (pantalla e informe) no se marca ningún cumplimiento. */
+let estimationFlagsOff=false;
+const plscInadmissible=r=>r?.admissibility?.inadmissible===true;
+function plscAdmissibilityText(a){
+  const parts=[];
+  if(Array.isArray(a?.loadings_over_1)&&a.loadings_over_1.length)parts.push("cargas estandarizadas mayores que 1 ("+a.loadings_over_1.map(x=>pretty(x.indicator)+" en "+label(x.construct)+" = "+pretty(x.loading)).join("; ")+")");
+  if(Array.isArray(a?.rhoA_out)&&a.rhoA_out.length)parts.push("ρA fuera de (0, 1] ("+a.rhoA_out.map(x=>label(x.construct)+" = "+(Number.isFinite(x.rhoA)?pretty(x.rhoA):"no calculable")).join("; ")+")");
+  const warns=[].concat(a?.warnings||[]).filter(Boolean);
+  if(!parts.length&&warns.length)parts.push("aviso de SEMinR: «"+warns.join(" ")+"»");
+  return "La solución PLSc es inadmisible: "+parts.join(" y ")+". Las cargas, la fiabilidad, el HTMT y las trayectorias de esta estimación no son interpretables como estimaciones consistentes del modelo de factores comunes, por lo que no se marca ningún criterio como cumplido. Las cifras se muestran solo para diagnosticar el problema: no las informe. Revise los indicadores del bloque afectado, el tamaño muestral o use PLS-SEM clásico (compuestos).";
+}
 function cellFlag(key,value,row,title){
+  if(estimationFlagsOff)return null;
   if(/^HTMT/.test(title)&&key===(row.construct??row.Termino??row._row))return null;
   const t=textFlag(key,value);
   if(t)return {flag:t,rule:null};
@@ -706,6 +720,7 @@ function renderNca(result) {
    de cada relación, R² en palabras y cautelas de comunicación. Solo usa resultados calculados; no añade umbrales nuevos. */
 const BETA_PLAIN="β se expresa en desviaciones típicas: β = 0,30 significa que, si el origen sube una desviación típica y los demás predictores no cambian, el destino sube en promedio 0,30 desviaciones típicas. No es un porcentaje ni una probabilidad.";
 function plainSummaryItems(r){
+  if(plscInadmissible(r))return [{worst:"bad",text:plscAdmissibilityText(r.admissibility),plain:"PLSc corrige la atenuación por error de medida; si la corrección da valores imposibles (cargas mayores que 1 o fiabilidad fuera de su rango), el modelo de factores comunes no se sostiene con estos datos."}];
   const items=[],any=(rows,title)=>{let bad=false,warn=false;for(const row of rows||[])for(const k of Object.keys(row)){const f=cellFlag(k,row[k],row,title)?.flag;if(f==="bad")bad=true;else if(f==="warn")warn=true;}return {bad,warn};};
   const parts=[any(r.loadings,"Cargas externas"),any(r.reliability,"Fiabilidad y AVE · reflectivos"),any(r.HTMT,"HTMT · reflectivos"),any(r.boot_htmt,"Bootstrap de HTMT · reflectivos")];
   const bad=parts.some(x=>x.bad),warn=parts.some(x=>x.warn),hasRefl=(r.reliability||[]).length>0;
@@ -732,7 +747,10 @@ function bootstrapNote(meta) {
 }
 function renderResults(r, prep) {
   state.figs={};
-  $("results").innerHTML=resultCards(r,prep)+readingBlock(plainSummaryItems(r),[],"Resumen en lenguaje claro")+resultFigures(r)+FLAG_LEGEND+
+  estimationFlagsOff=plscInadmissible(r);
+  try {
+  $("results").innerHTML=(estimationFlagsOff?'<div class="dsinfo err plsc-inadmissible" role="alert"><h3>Solución PLSc inadmisible</h3><p>'+esc(plscAdmissibilityText(r.admissibility))+'</p></div>':'')+
+    resultCards(r,prep)+readingBlock(plainSummaryItems(r),[],"Resumen en lenguaje claro")+resultFigures(r)+(estimationFlagsOff?"":FLAG_LEGEND)+
     '<div class="result-card"><h3>Modelo estimado con '+esc(r.engine||"SEMinR")+' '+esc(r.version)+(r.estimator?' · '+esc(r.estimator):'')+'</h3>'+
     '<p>'+prep.n+' casos analizados · '+prep.missing+' casos excluidos · '+esc(r.R)+'</p></div>'+
     output("Trayectorias",r.paths,"Coeficientes del modelo dentro de la muestra (β estandarizados). Su significación se valora con el bootstrap.",{open:true,extra:[BETA_PLAIN]})+
@@ -760,6 +778,7 @@ function renderResults(r, prep) {
     (r.information_criteria||[]).map(block=>output("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),
       block.rows,"Criterios calculados por SEMinR.")).join("")+
     output("Correlaciones entre constructos",r.construct_correlations,"Matriz de correlaciones de las puntuaciones de los constructos.");
+  } finally { estimationFlagsOff=false; }
   /* Los descriptivos, las correlaciones entre indicadores y los ausentes por indicador ya figuran en Datos › Descriptivo y
      Diagnóstico previo (calculados igual con cualquier motor); no se repiten aquí. Siguen en el JSON exportado. */
 }
@@ -1785,6 +1804,19 @@ function mermaidModel(r){
     ...state.paths.map(([a,b])=>{const p=beta[a+">"+b];return '  '+a+' -->'+(p?'|"β = '+f2(p.beta)+(pathSig(r,a,b)===true?" *":"")+'"|':"")+' '+b;})];
   return lines.join("\n");
 }
+const PLSC_ADMISSIBILITY_R=`mediapls_admissibility <- function(fit, s, ref, warns) {
+  L <- as.matrix(fit$outer_loadings)
+  idx <- which(is.finite(L) & L != 0 & abs(L) > 1 + 1e-8, arr.ind=TRUE)
+  over <- if (nrow(idx)) data.frame(indicator=rownames(L)[idx[,1]], construct=colnames(L)[idx[,2]], loading=L[idx]) else NULL
+  rel <- subrows(s$reliability, ref)
+  ra <- if (!is.null(rel) && "rhoA" %in% colnames(rel)) stats::setNames(as.numeric(rel[, "rhoA"]), rownames(rel)) else numeric()
+  bad <- ra[!is.finite(ra) | ra <= 0 | ra > 1]
+  rho <- if (length(bad)) data.frame(construct=names(bad), rhoA=unname(bad)) else NULL
+  list(inadmissible=any(grepl("inadmissible", warns, ignore.case=TRUE)) || !is.null(over) || !is.null(rho),
+    warnings=I(unique(warns)), loadings_over_1=over, rhoA_out=rho)
+}
+out$admissibility <- mediapls_admissibility(fit, s, ref, plsc_warnings)
+`;
 const PLS_SECTIONS=[
   ["Trayectorias","paths","Coeficientes del modelo estructural dentro de la muestra."],
   ["R²","r2","Variación explicada en la muestra."],
@@ -1923,7 +1955,9 @@ function buildReport(opts={}){
   if(opts.quarto)out.push('::: {.content-visible when-format="html"}',"","```{mermaid}",mermaidModel(r),"```",":::","","## 3. Resultados de la estimación","");
   else out.push("<details><summary>Versión editable (Mermaid)</summary>","","```mermaid",mermaidModel(r),"```","","</details>","","## 3. Resultados de la estimación","");
   F("Cargas externas",svgLoadings(r));F("HTMT entre constructos",svgHtmt(r));
-  for(const [title,key,note] of PLS_SECTIONS)T(title,r[key],note);
+  estimationFlagsOff=plscInadmissible(r);
+  try { if(estimationFlagsOff)out.push("> **Solución PLSc inadmisible.** "+MD(plscAdmissibilityText(r.admissibility)),"");
+    for(const [title,key,note] of PLS_SECTIONS)T(title,r[key],note); } finally { estimationFlagsOff=false; }
   {const lin=linearityReport(r);if(lin){T("Linealidad de las trayectorias (RESET y término cuadrático)",lin.rows,"Puntuaciones del modelo estimado y mínimos cuadrados; RESET de Ramsey (1969) con potencias 2 y 3; p < 0,05 (marcado como revisar) es un criterio orientativo sin corrección por múltiples pruebas. NCA no asume linealidad.",{own:true});
     for(const d of lin.data)d.from.forEach((f,j)=>{const svg=linearitySvg(d,j);if(svg)F("Dispersograma "+label(f)+" → "+label(d.to),svg);});}}
   T("Remuestras bootstrap",r.boot_metadata,bootstrapNote(r.boot_metadata));

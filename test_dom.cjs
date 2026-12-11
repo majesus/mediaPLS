@@ -251,6 +251,17 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   assert.equal(doc.querySelector('[aria-label="Descriptivos de indicadores"]'),null);
   assert.match(doc.getElementById("results").textContent,/Resumen en lenguaje claro/);
   assert.match(doc.querySelector('[aria-label="VIF formativo"]').textContent,/ConstructoIndicadorVIFCriterioFacilidadFAC12,100C/);
+  /* PLSc inadmisible en la estimación principal: aviso visible, ningún criterio marcado y resumen que remite al aviso. */
+  {const inad={paths:[{from:"C1",to:"C2",beta:.9}],r2:[{construct:"C2",R2:.8}],
+     loadings:[{Termino:"I0",C1:1.03,C2:0},{Termino:"I1",C1:.4,C2:0}],reliability:[{Termino:"C1",alpha:.5,rhoA:1.2,rhoC:.6,AVE:.3}],
+     admissibility:{inadmissible:true,warnings:"The PLSc solution is inadmissible: standardized loading above one (I0).",loadings_over_1:[{indicator:"I0",construct:"C1",loading:1.031}],rhoA_out:[{construct:"C1",rhoA:1.2}]}};
+   w.api.renderResults(inad,prep);
+   const alert=doc.querySelector("#results .plsc-inadmissible");
+   assert.ok(alert);assert.match(alert.textContent,/1,031/);assert.match(alert.textContent,/ρA fuera de \(0, 1\]/);
+   assert.equal(doc.querySelectorAll("#results td.fl").length,0);
+   assert.match(doc.querySelector("#results .reading-main, #results details.reading")?.textContent||"",/inadmisible/);
+   w.api.renderResults({...inad,admissibility:{inadmissible:false,warnings:[],loadings_over_1:{},rhoA_out:{}}},prep);
+   assert.equal(doc.querySelector("#results .plsc-inadmissible"),null);assert.ok(doc.querySelectorAll("#results td.fl").length>0);}
   w.api.renderNca({conditions:["C1"],outcome:"C3",engine:"NCA",version:"fixture",ceiling:"ce_fdh",permutations:100,
     effects:[{condition:"C1",d:.1,p_value:.02}],raw:"$salida R",
     diagnostics:[{condition:"C1",metric:"Fit",value:90}],
@@ -515,6 +526,11 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
       assert.match(text,/Invariancia de medida \(MICOM\)/);
       assert.match(text,/Comparación de trayectorias/);
     }
+    {const rr=w.api.state.result.results,keep=rr.admissibility;   // PLSc inadmisible: nota en el informe y tablas de estimación sin ✓▲✕
+     rr.admissibility={inadmissible:true,warnings:[],loadings_over_1:[{indicator:"I0",construct:"C1",loading:1.02}],rhoA_out:{}};
+     const rep=w.api.buildReport();assert.match(rep,/\*\*Solución PLSc inadmisible\.\*\*/);
+     const i0=rep.indexOf("Solución PLSc inadmisible"),est=rep.slice(i0,rep.slice(i0).search(/\n#{2,3} /)+i0);assert.match(est,/Trayectorias/);assert.match(est,/Cargas externas/);
+     assert.doesNotMatch(est,/[✓▲✕]/);rr.admissibility=keep;}
     w.api.state.result=null;w.api.state.extras={};w.api.state.advanced={};
   }
   assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");

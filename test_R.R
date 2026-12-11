@@ -100,3 +100,21 @@ stopifnot(all(is.finite(out$pathHighlights$beta)), is.data.frame(out$loadings), 
 source("demo_hoc_boot.R")
 stopifnot(is.data.frame(out$boot_paths), nrow(out$boot_paths) > 0, all(is.finite(out$boot_paths$`T Stat.`) | TRUE))
 cat("HOC: ajuste y bootstrap con constructo de segundo orden ejecutados\n")
+
+# PLSc inadmisible en la estimación principal: el script exportado lo detecta (aviso de SEMinR 2.6.0 o cargas > 1 con 2.4.2).
+# Datos sintéticos (n = 30) que dan cargas estandarizadas mayores que 1 en I5 e I7 con SEMinR 2.6.0.
+local({
+  old <- setwd(tempdir()); on.exit(setwd(old))
+  set.seed(2); n <- 30
+  f1 <- rnorm(n); f2 <- .6*f1+rnorm(n); f3 <- .6*f2+rnorm(n)
+  d <- data.frame(I0=f1+rnorm(n,sd=.4), I1=.3*f1+rnorm(n), I2=.3*f1+rnorm(n), I3=f2+rnorm(n,sd=.5), I4=f2+rnorm(n,sd=.5),
+                  I5=f2+rnorm(n,sd=.5), I6=f3+rnorm(n,sd=.5), I7=f3+rnorm(n,sd=.5), I8=f3+rnorm(n,sd=.5))
+  write.csv(d, "analysis_data.csv", row.names=FALSE)
+  e <- new.env(); sys.source(file.path(old, "demo_plsc_noboot.R"), envir=e)
+  a <- e$out$admissibility
+  stopifnot(isTRUE(a$inadmissible), all(c("I5","I7") %in% a$loadings_over_1$indicator), all(a$loadings_over_1$loading > 1))
+  j <- jsonlite::fromJSON(jsonlite::toJSON(a, dataframe="rows", auto_unbox=TRUE))
+  stopifnot(is.character(j$warnings))
+  message("PASS: PLSc inadmisible detectada en la estimación principal")
+})
+
