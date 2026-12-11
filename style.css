@@ -231,7 +231,7 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 *::-webkit-scrollbar-thumb:hover{background:var(--accent)}
 .pls-cases .case p.src b{font:700 11px 'Inter',sans-serif}
 
-.engine-note{color:#111;font-weight:600}
+.engine-note{color:#111;font-weight:400}
 .engine-note.warn{color:#C8102E}
 .adv-engine{margin:.4rem 0 .8rem;border-top:1px solid #111;padding-top:.4rem}.adv-engine .ctl{margin-top:.6rem;max-width:520px}
 
@@ -328,6 +328,12 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .disclosure :is(p,li,small,.hint),.thresholds :is(p,li,small,.hint),.reading :is(p,li,small,.hint){color:var(--slate);opacity:1}
 
 #grid .matrix-tick{display:inline-flex;align-items:center;justify-content:center;flex-direction:column;min-width:24px;min-height:24px;cursor:pointer}
-#path-grid input{width:24px;height:24px}
+
 #csv-preview{width:min(640px,94vw);max-height:90dvh;overflow:auto}
 #csv-preview select{display:block;width:100%;margin-bottom:10px}
+
+/* Leyenda de tablas: título, marcas en línea aparte y umbrales con el mismo cuerpo tipográfico que el título. */
+.legend-line b{flex:0 0 100%;font:800 10px/1.4 'Inter',sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--slate);margin:0 0 2px}
+.modhead .thresholds{flex:0 0 100%}
+.explain p{margin:0}
+.explain>p+p{margin-top:5px}
