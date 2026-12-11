@@ -93,6 +93,15 @@ with sync_playwright() as p:
                 axis = "x" if width < 560 else "y"
                 assert max(box[axis] for box in boxes)-min(box[axis] for box in boxes) <= 1
                 assert max(box["height"] for box in boxes)-min(box["height"] for box in boxes) <= 1
+        # «Guardar proyecto» es la última casilla del menú de etapas: visible y dentro del menú en todas las etapas.
+        for stage in ("data", "model", "estimate", "nca", "advanced", "audit"):
+            page.locator(f'[data-tab="{stage}"]').click()
+            save_box = page.locator("nav.tabs #save-project-global").bounding_box()
+            nav_box = page.locator("nav.tabs").bounding_box()
+            assert save_box and nav_box["x"] <= save_box["x"] and save_box["x"] + save_box["width"] <= nav_box["x"] + nav_box["width"] + 1
+            if width < 560:
+                assert save_box["width"] >= nav_box["width"] - 4, "en móvil ocupa toda la fila"
+        assert page.locator("#data #open-project").count() == 1 and page.locator("#save-project").count() == 0
         page.locator('[data-tab="estimate"]').click()
         assert not errors, errors
         print(f"PASS viewport {width}: demo, matrix, paths, export, dropdown labels and alignment")
