@@ -442,7 +442,7 @@ const RULES=[
   {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"magnitud: pequeño ≥ 0,02, mediano ≥ 0,15, grande ≥ 0,35",fn:()=>null,mag:v=>v>=.35?"grande":v>=.15?"mediano":v>=.02?"pequeño":"inferior a 0,02",
    plain:"f² mide cuánto aporta cada predictor al R². Las referencias 0,02, 0,15 y 0,35 son convenciones generales de efecto pequeño, mediano y grande, no criterios de aceptación: se informan como magnitud, sin marca."},
   {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85 (0,85–0,90 revisar)",fn:v=>v<.85?"ok":v<.9?"warn":"bad",
-   plain:"HTMT compara constructos entre sí. Entre 0,85 y 0,90 es una señal limítrofe, aceptable si los constructos son conceptualmente muy próximos; desde 0,90 no se cumple ninguno de los dos criterios de Henseler et al. (2015). Confirme con el intervalo bootstrap, que no debe incluir el 1."},
+   plain:"HTMT compara constructos entre sí. Entre 0,85 y 0,90 es una señal limítrofe, aceptable si los constructos son conceptualmente muy próximos; desde 0,90 no se cumple ninguno de los dos criterios de Henseler et al. (2015). Confirme con el intervalo bootstrap: su límite superior debe quedar por debajo de 1."},
   {id:"t",match:k=>/^t$|^t[ _]stat|^t statistic/i.test(k),crit:"|t| ≥ 1,96",fn:v=>Math.abs(v)>=1.96?"ok":"bad",
    plain:"Un valor t de 1,96 o más equivale a significación al 5 %."},
   {id:"pmicom",match:(k,t)=>/MICOM/.test(t)&&/^p_(compositional|composicional)$/.test(k),crit:"p > 0,05",fn:v=>v>.05?"ok":"bad",
@@ -508,7 +508,7 @@ function cellFlag(key,value,row,title){
     }
   }
   if(/HTMT/.test(title)&&/^(97\.5\s*%|ci97\.5|upper)/i.test(key)&&num(value))
-    return {flag:value<1?"ok":"bad",rule:{id:"htmtci",crit:"IC de HTMT sin el 1",plain:"Si el intervalo bootstrap del HTMT incluye el 1, no hay evidencia de que los constructos sean distintos."}};
+    return {flag:value<1?"ok":"bad",rule:{id:"htmtci",crit:"Límite superior del IC de HTMT < 1",plain:"Si el límite superior del intervalo bootstrap del HTMT llega a 1 o lo supera, no hay evidencia de que los constructos sean distintos. Un intervalo situado entero por encima de 1 tampoco incluye el 1 y no respalda la validez discriminante."}};
   if(!num(value)&&typeof value!=="boolean")return null;
   if(/^Cargas externas/.test(title)&&value!==0&&typeof row.Termino==="string"){
     /* SEMinR devuelve las cargas como matriz indicador × constructo con ceros fuera del bloque: solo se valora la carga del indicador sobre su propio constructo reflectivo. */
@@ -1714,7 +1714,7 @@ function svgHtmt(r){
     });
   });
   const h=top+n*cell+52;
-  inner+='<text x="12" y="'+(h-34)+'" font-size="10" fill="'+COL.mute+'">C (verde): HTMT &lt; 0,85 · R (ámbar): 0,85–0,90 · NC (rojo): ≥ 0,90</text><text x="12" y="'+(h-21)+'" font-size="10" fill="'+COL.mute+'">Mismos tres colores que las tablas.</text><text x="12" y="'+(h-8)+'" font-size="10" fill="'+COL.mute+'">Confirme con el IC bootstrap: no debe incluir el 1.</text>';
+  inner+='<text x="12" y="'+(h-34)+'" font-size="10" fill="'+COL.mute+'">C (verde): HTMT &lt; 0,85 · R (ámbar): 0,85–0,90 · NC (rojo): ≥ 0,90</text><text x="12" y="'+(h-21)+'" font-size="10" fill="'+COL.mute+'">Mismos tres colores que las tablas.</text><text x="12" y="'+(h-8)+'" font-size="10" fill="'+COL.mute+'">Confirme con el IC bootstrap: límite superior &lt; 1.</text>';
   return svgDoc(Math.max(left+n*cell+30,400),Math.max(h,100),inner,"HTMT entre constructos");
 }
 function dumbbell(title,rows,domain,fmt,legend){
@@ -1927,7 +1927,7 @@ function buildReport(opts={}){
     (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos percentil bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
     (local?" **Esta estimación procede del motor local de mediaPLS (Python), no de SEMinR ni de cSEM; verifíquela con R nativo antes de publicar.** Una validación con un conjunto sintético se documenta en docs/validacion-r-nativo.md y no equivale a validez general.":""),"",
     "### 1.4 Criterios de evaluación","",
-    "Cargas ≥ 0,708; fiabilidad compuesta entre 0,70 y 0,95; AVE ≥ 0,50; HTMT < 0,85 (puntual, a confirmar con su intervalo bootstrap, que no debe incluir el 1; Henseler et al., 2015); "+(r.fornell_larcker?"criterio de Fornell y Larcker (1981), solo informativo porque detecta mal la falta de validez discriminante (Henseler et al., 2015); ":"")+"VIF < 3; R² de 0,25, 0,50 y 0,75 como referencia débil, moderada y sustancial; f² de 0,02, 0,15 y 0,35; significación con intervalos que no contienen el cero o p < 0,05 (Hair et al., 2022). Son umbrales de referencia, no pruebas.","");
+    "Cargas ≥ 0,708; fiabilidad compuesta entre 0,70 y 0,95; AVE ≥ 0,50; HTMT < 0,85 (puntual, a confirmar con su intervalo bootstrap, cuyo límite superior debe quedar por debajo de 1; Henseler et al., 2015); "+(r.fornell_larcker?"criterio de Fornell y Larcker (1981), solo informativo porque detecta mal la falta de validez discriminante (Henseler et al., 2015); ":"")+"VIF < 3; R² de 0,25, 0,50 y 0,75 como referencia débil, moderada y sustancial; f² de 0,02, 0,15 y 0,35; significación con intervalos que no contienen el cero o p < 0,05 (Hair et al., 2022). Son umbrales de referencia, no pruebas.","");
   refs.add("htmt");if(r.fornell_larcker)refs.add("fl");
   const xs=Object.entries(state.extras);
   const {mod,mga}=state.advanced;
