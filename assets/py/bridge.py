@@ -103,7 +103,9 @@ def necessity(payload, progress):
         x = data[condition].to_numpy(dtype=float)
         bounds = nca._resolve_bounds(x, y, condition, payload["outcome"], kind, bounds_file)
         _, _, _, peers = nca.effect_size_ce_fdh(x, y, bounds)
-        ceiling = [peers[0]]
+        # Same geometry as the ceiling zone (extras._ce_fdh_effect): with a theoretical scope the strip between the lower
+        # bound of X and the first peer is empty, so the line starts on the lower bound of Y.
+        ceiling = ([(bounds.x_min, bounds.y_min), (peers[0][0], bounds.y_min)] if peers[0][0] > bounds.x_min else []) + [peers[0]]
         for px, py in peers[1:]:
             ceiling.extend(((px, ceiling[-1][1]), (px, py)))
         ceiling.append((bounds.x_max, ceiling[-1][1]))

@@ -15,10 +15,15 @@ with sync_playwright() as p:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(os.getenv("MEDIAPLS_URL", "http://127.0.0.1:8765"))
         page.locator("#demo").click()
+        # Flujo real: el ejemplo se queda en 01 · Datos (descriptivos); la matriz se abre desde 02 · Configuración del modelo.
+        page.locator("#descriptive table").first.wait_for()
+        page.locator('[data-tab="model"]').click()
         page.locator("#open-measure").click()
         page.locator("#grid tbody tr").first.wait_for()
-        assert page.locator("#grid tbody tr").count() == 9
+        # Una fila por columna del archivo: 9 indicadores del TAM y la columna de grupo GRUPO, que no se asigna a ningún constructo.
+        assert page.locator("#grid tbody tr").count() == 10
         assert page.locator("#grid input:checked").count() == 9
+        assert page.locator("#grid tbody tr", has_text="GRUPO").locator("input:checked").count() == 0
         page.locator('[data-close="measure"]').last.click()
         page.locator("#open-structure").click()
         assert page.locator("#path-grid input:checked").count() == 3
@@ -64,6 +69,22 @@ with sync_playwright() as p:
         page.locator('[data-tab="estimate"]').click()
         assert not errors, errors
         print(f"PASS viewport {width}: demo, matrix, paths, export, dropdown labels and alignment")
+        if os.getenv("ENGINE_TEST") == "python" and width == 1280:
+            # Ejecución real del motor local en el navegador (Pyodide en un worker): confirma que la estimación no depende de R nativo.
+            page.locator(".adv-engine").evaluate("(el) => { el.open = true; }")
+            details = page.locator("#engine + details.ssel")
+            details.locator("summary").click()
+            details.get_by_text("Motor local en Python · solo PLS-SEM clásico con reflectivos", exact=True).last.click()
+            page.keyboard.press("Escape")
+            page.locator("#run").click()
+            # status() escribe «Estimación completada · <motor>» al terminar; el texto del motor en #results puede estar
+            # dentro de un <details> plegado (inner_text no lo incluye), por eso se usa text_content.
+            page.wait_for_function("/Estimación completada|rror/.test(document.querySelector('#status').textContent)", timeout=300000)
+            final = page.locator("#status").text_content()
+            assert "Estimación completada · PLS-PM local (Python)" in final, final
+            assert "PLS-PM local" in page.locator("#results").text_content()
+            assert not errors, errors
+            print("Python engine status:", final)
         if os.getenv("WEBR_TEST") and width == 1280:
             page.locator("#run").click()
             page.wait_for_function("document.querySelector('#run').disabled === false", timeout=240000)

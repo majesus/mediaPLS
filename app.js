@@ -371,9 +371,10 @@ const resultLabels={
   potencia:"Potencia", d_objetivo:"d objetivo", adecuada:"Adecuada (≥ 0,80)", n:"n",
   veredicto_base:"Necesaria (base)", c2_alcance_teorico:"2 · Alcance teórico", c2_d_teorico:"d con alcance teórico",
   c3_d_alternativo_0_20:"3 · d ≥ 0,20", c4_p_alternativo_0_01:"4 · p < 0,01", c6_nivel_requerido_50_80_90:"6 · Nivel requerido (50/80/90 %)",
-  c1_ceiling_alternativo:"1 · CR-FDH (R)", d_cr_fdh:"d con CR-FDH", c5_sin_atipicos:"5 · Sin atípicos (R)", n_atipicos:"Atípicos", d_sin_atipicos:"d sin atípicos",
+  c1_ceiling_alternativo:"1 · CR-FDH (R)", d_cr_fdh:"d con CR-FDH", c5_sin_atipicos:"5 · Sin atípicos (R)", n_atipicos:"Atípicos", d_sin_atipicos:"d sin atípicos", atipicos_estado:"Estado de atípicos", atipicos_error:"Motivo del fallo",
   coherente_con_base:"Coherente con la base",
-  c_corr:"c (correlación)", c_perm_media:"c media permutación", c_q05:"Percentil 5", p_composicional:"p composicional", paso2:"Paso 2",
+  Q2_no_positivo:"Indicadores con Q² ≤ 0", evaluable:"Evaluable", c_corr:"c (correlación)", c_perm_media:"c media permutación", c_q05:"Percentil 5", p_composicional:"p composicional", paso2:"Paso 2", paso2_estado:"Estado del paso 2",
+  perm_solicitadas:"Permutaciones solicitadas", perm_validas:"Permutaciones válidas", perm_descartadas:"Permutaciones descartadas",
   dif_media:"Δ media", media_ic_inf:"IC inf. Δ media", media_ic_sup:"IC sup. Δ media", p_media:"p medias",
   dif_logvar:"Δ log-varianza", var_ic_inf:"IC inf. Δ var.", var_ic_sup:"IC sup. Δ var.", p_varianza:"p varianzas",
   paso3_media:"Paso 3 (medias)", paso3_var:"Paso 3 (varianzas)", resultado:"Resultado",
@@ -397,7 +398,7 @@ const resultLabels={
 };
 const isP=k=>/^p(_|\b)|p_value|^p$|valor p/i.test(k);
 const resultNumber=new Intl.NumberFormat("es-ES",{minimumFractionDigits:3,maximumFractionDigits:3,useGrouping:false});
-const countColumns=new Set(["K","segmento","n","n_atipicos","source_row","row_index","No.","Missing","missing_count","n_peers","permutations","n_cases_below","nboot","nboot_requested","nboot_converged","nboot_dropped","nboot_minimum","valid_boot",
+const countColumns=new Set(["Q2_no_positivo","perm_solicitadas","perm_validas","perm_descartadas","K","segmento","n","n_atipicos","source_row","row_index","No.","Missing","missing_count","n_peers","permutations","n_cases_below","nboot","nboot_requested","nboot_converged","nboot_dropped","nboot_minimum","valid_boot",
   "casos","n_minimo","n_disponible","casos_evaluados","en_linea_recta","casos_completos","atipicos_p001","indicadores","n_indicadores","ausentes","PLS_mejor_que_LM","n_a","n_b","gl","reps","valid","usable"]);
 const resultLabel=key=>Object.hasOwn(resultLabels,key)?resultLabels[key]:pretty(key);
 function resultCell(value,key) {
@@ -476,7 +477,7 @@ function cellFlag(key,value,row,title){
   if(/^HTMT/.test(title)&&key===(row.construct??row.Termino??row._row))return null;
   const t=textFlag(key,value);
   if(t)return {flag:t,rule:null};
-  if(key==="c_corr"&&num(value))return {flag:row.paso2===false?"bad":"ok",rule:null};
+  if(key==="c_corr"&&num(value))return {flag:row.paso2===false?"bad":row.paso2===null?null:"ok",rule:null};
   if(/^(2\.5|97\.5)\s*%|^ci2\.5$|^ci97\.5$|^lower$|^upper$|^media_ic_|^var_ic_/i.test(key)&&num(value)&&!/HTMT/.test(title)){
     const lo=Object.entries(row).find(([k,v])=>/^(2\.5\s*%|ci2\.5|lower|media_ic_inf|var_ic_inf)/i.test(k)&&num(v)),
       hi=Object.entries(row).find(([k,v])=>/^(97\.5\s*%|ci97\.5|upper|media_ic_sup|var_ic_sup)/i.test(k)&&num(v));
@@ -651,6 +652,8 @@ function ncaFigures(result) {
   return block("Líneas de techo","una figura por condición: condición en el eje X y resultado en el eje Y",all.filter(x=>/^Línea de techo/.test(x.title)))+
     block("Cuellos de botella","nivel mínimo de la condición exigido para cada nivel del resultado; solo condiciones con necesidad respaldada",all.filter(x=>/^Cuellos de botella/.test(x.title)));
 }
+/* Tres estados de los cuellos de botella (NCA 5.1.0): NN, mínimo estimable y NA (nivel sin soporte en los datos). */
+const NCA_NN_NA="NN indica que no se requiere un nivel mínimo para ese objetivo. NA indica que ningún caso observado alcanza ese nivel del resultado: el mínimo no puede estimarse y no equivale a NN; esas filas no tienen recuento de casos.";
 const NCA_MAGNITUDE={small:"pequeño",medium:"medio",large:"grande","very large":"muy grande"};
 /* Criterio cuantitativo de necesidad (Dul, 2016): d ≥ 0,10 y p < 0,05 en la prueba de permutación. El criterio teórico se valora aparte. */
 const ncaSupported=row=>Number.isFinite(row.d)&&row.d>=.1&&Number.isFinite(row.p_value)&&row.p_value<.05;
@@ -695,7 +698,7 @@ function renderNca(result) {
     ncaFigures(result)+output("Tamaño del efecto, prueba de permutación y veredicto",effects,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05 en la prueba de permutación. d mide el tamaño de la zona vacía bajo el techo, no un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.",{open:true})+
     output("Sensibilidad de los umbrales",sens,"¿Cambia el veredicto con umbrales más exigentes? Para la lista completa de comprobaciones (otra línea de techo, alcance teórico, atípicos) use Avanzados › Robustez NCA.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
-      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
+      NCA_NN_NA+" Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
     (omitted.length?'<p class="hint">No se muestran cuellos de botella de '+esc(omitted.join(", "))+': solo se interpretan para condiciones con necesidad respaldada.</p>':"")+
     output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
@@ -1209,6 +1212,7 @@ function groupsReading(result,meta,mga){
   const items=[...plscItems(result,"mga"),{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
     "La invariancia composicional no se cumple: los compuestos no se forman igual en ambos grupos y comparar trayectorias no es legítimo.",plain:"MICOM (Henseler et al., 2016) comprueba antes de comparar que el instrumento mide lo mismo en ambos grupos."},
     {worst:result.full?"ok":"warn",text:result.full?"Además, medias y varianzas no difieren: invariancia total. Podría analizarse la muestra conjunta.":"Medias o varianzas difieren en algún constructo: invariancia parcial; compare trayectorias, no medias.",plain:""}];
+  if(result.mga_blocked)items.push({worst:"bad",text:result.mga_blocked+" Ninguna diferencia entre grupos puede contrastarse con un ajuste observado inadmisible o no estimable, aunque MICOM se cumpla.",plain:"MICOM solo comprueba que los compuestos se forman igual; no hace admisible la estimación de cada grupo."});
   if(mga.length){const d=mga.filter(r=>r.p_holm<.05);items.push({worst:"ok",text:d.length?"Difieren entre grupos (p de Holm < 0,05): "+d.map(r=>r.path).join(", ")+".":"Ninguna trayectoria difiere significativamente entre grupos (p de Holm ≥ 0,05).",plain:"Una diferencia no significativa no prueba que los efectos sean iguales; con grupos pequeños la prueba tiene poca potencia."});}
   if(/^GRUPO$/.test(meta.column)&&/sintético/.test(state.name))items.push({worst:"warn",text:"GRUPO es una agrupación ilustrativa asignada al azar en el ejemplo TAM: sus resultados solo sirven para probar el módulo, no para interpretar. Con grupos aleatorios, cualquier diferencia «significativa» es un falso positivo (error de tipo I, esperable en torno al 5 % de los contrastes).",plain:""});
   return readingBlock(items);
@@ -1247,8 +1251,8 @@ async function runAdvanced(kind, request) {
         output("Pendientes simples",result.slopes.map(r=>({...r,moderator:(r.moderator>0?"+":"")+r.moderator+" DE"})),"Pendiente de "+label(request.meta.predictor)+" sobre "+label(request.meta.outcome)+" con el moderador en −1, 0 y +1 desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.",{open:true})+
         output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".")+'</div></div>';
     } else {
-      const summary=result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
-      const note=result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
+      const summary=result.mga_blocked?"Comparación bloqueada":result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
+      const note=result.mga_blocked?result.mga_blocked+" MICOM se conserva como diagnóstico separado.":result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
         result.compositional?"Remuestras MGA válidas insuficientes.":"La invariancia composicional no se estableció con el criterio de α = 0,05.";
       const mga=(result.mga||[]).map(r=>({...r,path:String(r.path).split("~").map(x=>label(x.trim())).reverse().join(" → ")}));
       el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
@@ -1460,13 +1464,17 @@ function renderExtra(kind,result,request) {
     body=figHead("Figura")+ipmaPlot(result)+output("IPMA por constructo",result.ipma.map(r=>({...r,construct:label(r.construct)})),"Importancia = efecto total no estandarizado sobre el objetivo; desempeño = media 0-100.",{open:true});
     if(result.indicators?.length)body+=figHead("Figura · indicadores")+ipmaPlot(result,true)+output("IPMA por indicador",result.indicators.map(r=>({...r,construct:label(r.construct),indicator:pretty(r.indicator)})),"Importancia = peso externo no estandarizado reescalado (suma 1 en el bloque) × efecto total no estandarizado del constructo; desempeño = media del indicador reescalada a 0-100 (Ringle y Sarstedt, 2016). Las líneas de referencia son las medias de los indicadores mostrados.");
   } else if(kind==="predict") {
-    head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")).join(" / "),"Valoración por constructo endógeno frente al modelo lineal");
+    /* Dos referentes por separado: el modelo lineal (RMSE) en la cifra y la media de entrenamiento (Q²predict) en el texto; un Q² ≤ 0 nunca queda oculto. */
+    const q2mix=result.constructs.filter(c=>(c.Q2_no_positivo??(/Q² ≤ 0/.test(c.valoracion)?1:0))>0);
+    head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")+(c.valoracion.includes(" · ")?" (evidencia mixta)":"")).join(" / "),
+      "Valoración por constructo endógeno frente al modelo lineal"+(q2mix.length?". Evidencia mixta: "+q2mix.map(c=>label(c.construct)+" ("+(c.Q2_no_positivo??"algún")+" de "+c.indicadores+" indicadores no superan a la media, Q²predict ≤ 0)").join("; "):". Todos los indicadores superan a la media (Q²predict > 0)"));
     body=figBlock(figureHtml("plspredict","PLSpredict · RMSE por indicador",svgPredict(result),"PLS frente al modelo lineal; menor es mejor."))+output("Valoración por constructo",result.constructs.map(r=>({...r,construct:label(r.construct)})),"Número de indicadores en que PLS tiene menor RMSE que el modelo lineal.",{open:true})+
       output("Predicción fuera de muestra (indicadores)",result.metrics.map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE (%) de PLS y del modelo lineal (LM); MEAN_RMSE usa la media de entrenamiento.",{open:true})+
       output("Ajuste dentro de muestra (contexto)",result.insample.map(r=>({...r,indicator:pretty(r.indicator)})),"Error dentro de muestra frente al error fuera de muestra: una gran diferencia indica sobreajuste.");
   } else if(kind==="cvpat") {
     const g=result.cvpat.filter(r=>r.construct==="Global"&&!/muestral/.test(r.benchmark));
-    head=g.map(r=>resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"p "+pTxt(r.p_one),r.p_one<.05?"El modelo predice significativamente mejor":"Sin ventaja predictiva demostrada")).join("");
+    head=g.map(r=>r.evaluable===false?resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"No evaluable","Las diferencias de pérdida no varían entre casos: la t no está definida"):
+      resultCard("CVPAT global · "+r.benchmark.replace(/ \(.*/,""),"p "+pTxt(r.p_one),r.p_one<.05?"El modelo predice significativamente mejor":"Sin ventaja predictiva demostrada")).join("");
     body=output("CVPAT",result.cvpat.map(r=>({...r,construct:label(r.construct)})),"Diferencia de pérdida media (PLS − referencia); negativa favorece al modelo.",{open:true});
   } else if(kind==="indirect") {
     const eff=result.effects.map(r=>({...r,from:label(r.from),to:label(r.to),path:r.path.split(" → ").map(label).join(" → ")}));
@@ -1489,7 +1497,7 @@ function renderExtra(kind,result,request) {
     head=resultCard("BIPMA · "+label(result.target),necc.length?necc.length+" necesaria(s)":"Ninguna necesaria",necc.length?"Condiciones con d ≥ 0,10 y p < 0,05: "+necc.join(", "):"Sin necesidad cuantitativa respaldada");
     body=figHead("Figura")+ipmaPlot({...result,ipma:result.bipma})+output("BIPMA por constructo",result.bipma.map(r=>({...r,construct:label(r.construct)})),"Importancia y desempeño (IPMA) junto con la necesidad (NCA, CE-FDH): d, p, nivel mínimo requerido para el nivel objetivo y % de casos por debajo de ese nivel.",{open:true});
   } else if(kind==="ncarob") {
-    const rows=result.robustness,exec=result.executed_local+(result.r_executed?2:0);
+    const rows=result.robustness,exec=result.executed_local+(result.r_executed?(result.r_checks??2):0);
     head=resultCard("Robustez NCA · "+label(result.outcome),exec+" de "+result.required+" comprobaciones",rows.every(r=>r.coherente_con_base)?"La conclusión no cambia en ninguna comprobación ejecutada":"La conclusión cambia en alguna comprobación: es frágil");
     body=output("Comprobaciones de robustez",rows.map(r=>({...r,construct:label(r.construct)})),"Cada columna es una comprobación de SCoRe 36: umbral de d, umbral de p, niveles del resultado, alcance teórico, ceiling alternativo y casos atípicos. «coherente_con_base» indica si el veredicto coincide con el de partida.",{open:true});
   } else if(kind==="power") {
@@ -1497,8 +1505,9 @@ function renderExtra(kind,result,request) {
     head=resultCard("Potencia NCA",best?"n ≥ "+best.n:"Insuficiente",best?"Primera combinación con potencia ≥ 0,80: n = "+best.n+", d = "+pretty(best.d_objetivo):"Ninguna combinación alcanza 0,80");
     body=output("Potencia por tamaño de muestra y efecto",result.power,"Proporción de réplicas simuladas en las que la prueba de permutación detecta la condición necesaria (p < 0,05).",{open:true});
   } else if(kind==="micom") {
-    const total=result.micom.every(r=>r.resultado==="Invariancia total"),part=result.micom.every(r=>r.paso2);
-    head=resultCard("MICOM",total?"Invariancia total":part?"Invariancia parcial":"No establecida",
+    /* paso2 === null: no evaluable (permutaciones válidas insuficientes); nunca se lee como superado. */
+    const unk=result.micom.some(r=>r.paso2===null),total=!unk&&result.micom.every(r=>r.resultado==="Invariancia total"),part=!unk&&result.micom.every(r=>r.paso2===true);
+    head=resultCard("MICOM",unk?"No evaluable":total?"Invariancia total":part?"Invariancia parcial":"No establecida",
       "A: "+request.meta.groupA+" (n = "+result.n_a+") · B: "+request.meta.groupB+" (n = "+result.n_b+")");
     body=smallGroupNote(result)+figBlock(figureHtml("micom","MICOM · paso 2",svgMicom(result),"Correlación composicional observada frente al percentil 5 de la permutación."))+output("MICOM · pasos 2 y 3",result.micom.map(r=>({...r,construct:label(r.construct)})),"Paso 2: correlación composicional frente al percentil 5 de la permutación. Paso 3: diferencias de media y log-varianza frente al IC 95 % de la permutación.",{open:true});
   }
@@ -1537,10 +1546,17 @@ function mergeRobustness(result,rr) {
     const x=by.get(row.construct);if(!x)continue;
     row.c1_ceiling_alternativo=x.c1_ceiling_alternativo;row.d_cr_fdh=x.d_cr_fdh;
     row.c5_sin_atipicos=x.c5_sin_atipicos;row.n_atipicos=x.n_atipicos;row.d_sin_atipicos=x.d_sin_atipicos;
-    row.coherente_con_base=row.coherente_con_base&&x.c1_ceiling_alternativo===row.veredicto_base&&x.c5_sin_atipicos===row.veredicto_base;
+    /* Atípicos con tres estados (sin atípicos, con exclusión, fallo): un fallo de la detección no cuenta como comprobación ejecutada. */
+    row.atipicos_estado=x.atipicos_estado??(x.c5_sin_atipicos==null?"No evaluable (fallo de la detección)":"Ejecutado");
+    if(x.atipicos_error)row.atipicos_error=x.atipicos_error;
+    const c5ok=typeof x.c5_sin_atipicos==="boolean";
+    row.coherente_con_base=row.coherente_con_base&&x.c1_ceiling_alternativo===row.veredicto_base&&(!c5ok||x.c5_sin_atipicos===row.veredicto_base);
   }
-  result.r_executed=true;result.r_version=rr.version;
-  result.lectura=(result.lectura||[]).map(t=>/^Se ejecutaron/.test(t)?"Se ejecutaron "+(result.executed_local+2)+" de las 6 comprobaciones (las 2 de R con NCA "+rr.version+"; faltan "+(result.scale_declared?0:1)+" si no se declaró el alcance teórico).":t);
+  const failed=result.robustness.filter(r=>/^No evaluable/.test(r.atipicos_estado||""));
+  result.r_executed=true;result.r_version=rr.version;result.r_checks=failed.length?1:2;
+  const missing=(result.scale_declared?0:1)+(failed.length?1:0);
+  result.lectura=(result.lectura||[]).map(t=>/^Se ejecutaron/.test(t)?"Se ejecutaron "+(result.executed_local+result.r_checks)+" de las 6 comprobaciones ("+(failed.length?"1 de R con NCA "+rr.version+": el ceiling alternativo":"las 2 de R con NCA "+rr.version)+"; faltan "+missing+").":t);
+  if(failed.length)result.lectura.push("La detección de atípicos falló en "+failed.map(r=>label(r.construct)+(r.atipicos_error?" ("+r.atipicos_error+")":"")).join(", ")+": la comprobación sin atípicos no se ha evaluado y no equivale a «0 atípicos». Repítala en R de escritorio antes de declarar la robustez.");
 }
 window.__mediaplsMergeRobustness=mergeRobustness;
 async function runExtra() {
@@ -1708,11 +1724,11 @@ function svgMicom(res){
   const rh=26,top=52,h=top+m.length*rh+34;
   let inner='<text x="12" y="20" font-weight="800">MICOM · paso 2 (invariancia composicional)</text>'+
     ['Constructo|12','c|170','Percentil 5|240','p|330','Paso 2|390'].map(t=>{const [x,y]=t.split("|");return '<text x="'+y+'" y="40" font-size="10" fill="'+COL.mute+'" font-weight="700">'+x+'</text>';}).join("");
-  m.forEach((x,i)=>{const y=top+i*rh,ok=x.paso2!==false;
+  m.forEach((x,i)=>{const y=top+i*rh,ok=x.paso2!==false,na=x.paso2===null,col=na?COL.mute:ok?COL.ok:COL.bad;
     inner+='<text x="12" y="'+(y+14)+'">'+esc(label(x.construct))+'</text><text x="170" y="'+(y+14)+'">'+x.c_corr.toFixed(4).replace(".",",")+'</text>'+
       '<text x="240" y="'+(y+14)+'">'+(Number.isFinite(x.c_q05)?x.c_q05.toFixed(4).replace(".",","):"—")+'</text>'+
       '<text x="330" y="'+(y+14)+'">'+(Number.isFinite(x.p_composicional)?f3(x.p_composicional):"—")+'</text>'+
-      '<circle cx="396" cy="'+(y+10)+'" r="6" fill="'+(ok?COL.ok:COL.bad)+'"/><text x="408" y="'+(y+14)+'" font-weight="700" fill="'+(ok?COL.ok:COL.bad)+'">'+(ok?"Supera":"No supera")+'</text>';});
+      '<circle cx="396" cy="'+(y+10)+'" r="6" fill="'+col+'"/><text x="408" y="'+(y+14)+'" font-weight="700" fill="'+col+'">'+(na?"No evaluable":ok?"Supera":"No supera")+'</text>';});
   inner+='<text x="12" y="'+(h-10)+'" font-size="10" fill="'+COL.mute+'">Supera si c no es menor que el percentil 5 de la permutación.</text>';
   return svgDoc(500,h,inner,"MICOM, paso 2");
 }
@@ -1823,7 +1839,7 @@ function xMethod(kind,res,o,meta){
     modmed:"Mediación moderada (Hayes, 2015) con interacción en dos etapas (Henseler y Chin, 2010): X = "+L(o.x)+", M = "+L(o.m)+", Y = "+L(o.y)+", moderador = "+L(o.w)+" en la "+(o.stage==="first"?"primera":"segunda")+" etapa; "+o.reps+" remuestras bootstrap solicitadas, "+res.n_boot_valid+" válidas. Las dos ecuaciones conservan los antecedentes del grafo e incluyen el efecto principal del moderador en el tramo moderado. Los efectos condicionales se evalúan en −1, 0 y +1 desviaciones típicas.",
     fimix:"FIMIX-PLS exploratorio (implementación propia sobre las puntuaciones del PLS-PM; cf. Becker et al., 2013): hasta "+o.kmax+" segmentos, "+o.starts+" inicios aleatorios, selección por criterios de información"+(o.k?" (solución fijada en K = "+o.k+")":" (menor BIC)")+". Los segmentos son una hipótesis a confirmar, no una conclusión.",
     micom:"MICOM (Henseler et al., 2016) entre los grupos "+(meta?.groupA||"A")+" (n = "+res.n_a+") y "+(meta?.groupB||"B")+" (n = "+res.n_b+"): paso 1 (configural) confirmado por la persona usuaria, paso 2 (composicional) y paso 3 (medias y varianzas) por permutación con "+o.perms+" permutaciones.",
-    ncarob:"Robustez de NCA (ítem 36 de SCoRe) para el resultado "+L(o.outcome)+": umbral de d alternativo (0,20), umbral de p alternativo (0,01), niveles del resultado al 50, 80 y 90 %"+(o.scale_min!==null&&o.scale_min!==undefined?", alcance teórico "+o.scale_min+"–"+o.scale_max:"")+(res.r_executed?", ceiling alternativo (CR-FDH) y exclusión de atípicos con NCA "+res.r_version+" en R":"")+"; "+o.perms+" permutaciones.",
+    ncarob:"Robustez de NCA (ítem 36 de SCoRe) para el resultado "+L(o.outcome)+": umbral de d alternativo (0,20), umbral de p alternativo (0,01), niveles del resultado al 50, 80 y 90 %"+(o.scale_min!==null&&o.scale_min!==undefined?", alcance teórico "+o.scale_min+"–"+o.scale_max:"")+(res.r_executed?(res.r_checks===1?", ceiling alternativo (CR-FDH) con NCA "+res.r_version+" en R (la detección de atípicos falló y esa comprobación no se evaluó)":", ceiling alternativo (CR-FDH) y exclusión de atípicos con NCA "+res.r_version+" en R"):"")+"; "+o.perms+" permutaciones.",
     power:"Potencia de NCA por simulación (inspirada en NCA::nca_power; esquina 1, X e Y uniformes, línea de techo con pendiente "+o.slope+"): "+o.rep+" réplicas y "+o.test_rep+" permutaciones por prueba, semilla "+o.seed+". No usa los datos de la persona usuaria."
   }[kind]+plscNote;
 }
@@ -1930,7 +1946,7 @@ function buildReport(opts={}){
     }
     if(mga){
       const r=mga.result;
-      out.push("### Análisis multigrupo", "", r.full?"Invariancia total.":r.compositional?"Invariancia parcial.":"Invariancia composicional no establecida.", "");
+      out.push("### Análisis multigrupo", "", (r.full?"Invariancia total.":r.compositional?"Invariancia parcial.":"Invariancia composicional no establecida.")+(r.mga_blocked?" "+r.mga_blocked:""), "");
       T("Invariancia de medida (MICOM)",r.micom,"Composición, medias y varianzas.");
       T("Comparación de trayectorias",r.mga,"Diferencia entre grupos y p ajustada por Holm.");
     }
@@ -1940,7 +1956,7 @@ function buildReport(opts={}){
     for(const figure of ncaFigureEntries(n))F(figure.title,extractSvgs(figure.html)[0]);
     T("Tamaño del efecto, prueba de permutación y veredicto",t.effects,"Necesidad en tipo: d ≥ 0,10 y p < 0,05. d no es un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.");
     T("Sensibilidad de los umbrales",t.sens,"Veredicto con umbrales alternativos fijados antes del análisis.");
-    for(const [id,rows] of Object.entries(n.bottlenecks||{}).filter(([id])=>t.shown.includes(id)))T("Cuellos de botella · "+label(id),rows,"NN indica que no se requiere un nivel mínimo.");
+    for(const [id,rows] of Object.entries(n.bottlenecks||{}).filter(([id])=>t.shown.includes(id)))T("Cuellos de botella · "+label(id),rows,NCA_NN_NA);
     if(t.omitted.length)out.push("No se muestran cuellos de botella de "+t.omitted.join(", ")+": solo se interpretan con necesidad respaldada.","");
     out.push("**Preguntas teóricas de NCA** (por qué la condición habilita, por qué su ausencia impide el resultado y por qué no se compensa).","");
     ["nq1","nq2","nq3"].forEach((id,i)=>out.push((i+1)+". "+($(id)&&$(id).value.trim()?MD($(id).value.trim()):"**[COMPLETAR]**")));out.push("");}

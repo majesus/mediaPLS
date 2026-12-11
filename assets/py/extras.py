@@ -169,9 +169,33 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
 
 # ---------------------------------------------------------------- IPMA
 
+def _check_scale(data, spec, scale):
+    """Declared indicator scale (min, max) must contain every observed value. No clipping: an incompatible scale stops the
+    analysis before any 0-100 transformation (IPMA, BIPMA, theoretical NCA scope, robustness)."""
+    lo, hi = float(scale[0]), float(scale[1])
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo >= hi:
+        raise ValueError("Escala declarada no válida: el mínimo (%g) debe ser menor que el máximo (%g)." % (lo, hi))
+    problems, seen = [], set()
+    for cfg in spec.constructs.values():
+        for ind in cfg["indicators"]:
+            if ind in seen:
+                continue
+            seen.add(ind)
+            v = data[ind].astype(float).to_numpy()
+            bad = np.where((v < lo - 1e-9) | (v > hi + 1e-9))[0]
+            if len(bad):
+                rows = ", ".join(str(int(i) + 1) for i in bad[:8]) + (" …" if len(bad) > 8 else "")
+                problems.append("%s (rango observado %g a %g; %d fila(s) fuera de la escala: %s)" % (ind, np.nanmin(v), np.nanmax(v), len(bad), rows))
+    if problems:
+        raise ValueError("La escala declarada (%g a %g) no es compatible con los datos; no se recortan valores. Corrija la escala o los datos: " % (lo, hi)
+                         + "; ".join(problems) + ". Las filas se cuentan en los datos analizados, tras excluir casos incompletos.")
+
+
 def _scores100(data, spec, fit, scale=None):
     """Construct scores on a 0-100 scale (Ringle & Sarstedt, 2016): unstandardised weights rescaled to sum 1,
     indicators rescaled with the observed range or, if given, the declared scale (min, max)."""
+    if scale is not None:
+        _check_scale(data, spec, scale)
     out, neg = {}, []
     for c, cfg in spec.constructs.items():
         inds = cfg["indicators"]
@@ -196,6 +220,8 @@ def _scores100(data, spec, fit, scale=None):
 def _ipma_indicators(data, spec, fit, rows, scale=None):
     """IPMA at indicator level (Ringle & Sarstedt, 2016, step 5): importance = unstandardised outer weight rescaled to sum 1
     within the block x unstandardised total effect of the construct on the target; performance = mean of the indicator rescaled 0-100."""
+    if scale is not None:
+        _check_scale(data, spec, scale)
     out, skipped = [], []
     for r in rows:
         c = r["construct"]; inds = spec.constructs[c]["indicators"]
@@ -328,16 +354,31 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         verdict = ("Poder predictivo alto" if k == len(sub) else "Poder predictivo medio" if k > len(sub) / 2
                    else "Poder predictivo entre bajo y medio (empate)" if k * 2 == len(sub)
                    else "Poder predictivo bajo" if k > 0 else "Sin poder predictivo frente al modelo lineal")
-        q2neg = any(r["Q2_predict"] <= 0 for r in sub)
-        if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if all(r["Q2_predict"] <= 0 for r in sub) else verdict + " · Q² ≤ 0 en algún indicador"
-        cons.append({"construct": c, "indicadores": len(sub), "PLS_mejor_que_LM": k, "valoracion": verdict})
+        q2neg = sum(r["Q2_predict"] <= 0 for r in sub)
+        if q2neg: verdict = "Sin poder predictivo (Q² ≤ 0 en algún indicador)" if q2neg == len(sub) else verdict + " · Q² ≤ 0 en algún indicador"
+        # Dos referentes por separado (auditoría 2026-12-11, PLS-07): la media de entrenamiento (Q²predict) y el modelo lineal (RMSE).
+        cons.append({"construct": c, "indicadores": len(sub), "PLS_mejor_que_LM": k, "Q2_no_positivo": int(q2neg), "valoracion": verdict})
     lectura = ["Q²predict mayor que 0 indica que el modelo predice mejor que usar simplemente la media. Un RMSE de PLS menor que el del modelo lineal indica buena capacidad predictiva fuera de muestra."]
     for c in cons:
         lectura.append(f"{c['construct']}: PLS supera al modelo lineal en {c['PLS_mejor_que_LM']} de {c['indicadores']} indicadores → {c['valoracion']}.")
+        if 0 < c["Q2_no_positivo"] < c["indicadores"]:
+            lectura.append(f"{c['construct']}: evidencia mixta: {c['Q2_no_positivo']} de {c['indicadores']} indicadores no superan a la media de entrenamiento (Q²predict ≤ 0), aunque se comparen bien con el modelo lineal.")
     lectura.append(f"Configuración: {folds} pliegues, {repetitions} repetición(es), semilla {seed}, esquema de antecedentes directos (DA); la media y el modelo lineal se calculan solo con los datos de entrenamiento.")
     return {"metrics": rows, "insample": ins, "constructs": cons, "folds": folds,
             "repetitions": repetitions, "seed": seed, "esquema": "DA",
             "predictions": pred.round(6).to_dict(orient="records"), "lectura": lectura}
+
+
+def _cvpat_paired_t(d, scale=1.0):
+    """Paired t of the CVPAT loss differences (H0 for p_one: the PLS loss is not smaller). Without variation of the differences
+    (exact tie or constant difference) the t statistic is undefined (audit 2026-12-11, PLS-08): t and both p are NaN and the
+    row is flagged as not evaluable, instead of t = ±inf with a two-sided p of 0."""
+    d = np.asarray(d, dtype=float); n = len(d)
+    sd = float(d.std(ddof=1)) if n > 1 else float("nan")
+    if not (math.isfinite(sd) and sd > 1e-12 * scale):
+        return float("nan"), float("nan"), float("nan"), False
+    t = float(d.mean() / (sd / math.sqrt(n)))
+    return t, float(t_cdf(t, n - 1)), p_two_sided(t, n - 1), True
 
 
 def cvpat(data, spec, folds=10, seed=20260712):
@@ -367,22 +408,25 @@ def cvpat(data, spec, folds=10, seed=20260712):
                  for method in loss}
         for bench, label in (("IA", "Media de indicadores (IA)"), ("LM", "Modelo lineal (LM)")):
             d = total["PLS"] - total[bench]
-            sd = d.std(ddof=1)
-            t = d.mean() / (sd / math.sqrt(n)) if sd > 0 else (-math.inf if d.mean() < 0 else math.inf)
-            p_one = float(t_cdf(t, n - 1)) if math.isfinite(t) else (0.0 if t < 0 else 1.0)
+            t, p_one, p_two, ok = _cvpat_paired_t(d, max(1.0, float(np.abs(total["PLS"]).mean()), float(np.abs(total[bench]).mean())))
             rows.append({"construct": name, "benchmark": label, "loss_PLS": float(total["PLS"].mean()),
                          "loss_benchmark": float(total[bench].mean()), "diferencia": float(d.mean()),
-                         "t": float(t), "p_one": p_one, "p_value": p_two_sided(t, n - 1), "n": n})
+                         "t": t, "p_one": p_one, "p_value": p_two, "n": n, "evaluable": ok})
     lectura = ["CVPAT compara el error de predicción de su modelo con el de un método sencillo. Una diferencia negativa y significativa significa que su modelo predice mejor."]
     for r in rows:
-        if r["p_one"] < .05:
+        if not r["evaluable"]:
+            dif = r["diferencia"]
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: contraste no evaluable: las diferencias de pérdida no varían entre casos, de modo que la t no está definida. "
+                           + ("Las pérdidas son idénticas en todos los casos: no hay diferencia predictiva." if abs(dif) <= 1e-12 * max(1.0, abs(r["loss_PLS"]))
+                              else f"Descriptivamente, la pérdida de PLS es {'menor' if dif < 0 else 'mayor'} en la misma cuantía en todos los casos ({_es(dif)})."))
+        elif r["p_one"] < .05:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p {_ep(r['p_one'])}).")
         elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
         else:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p {_ep(r['p_one'])}).")
-    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["p_one"] < .05]
-    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["p_one"] >= .05]
+    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["evaluable"] and r["p_one"] < .05]
+    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] >= .05]
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
         lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
     return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
@@ -632,42 +676,116 @@ def micom(data, spec, groups, perms, seed, progress=None):
         for c in names:
             pm[c].append(scores[c][a].mean() - scores[c][b].mean())
             pv[c].append(math.log(scores[c][a].var(ddof=1) / scores[c][b].var(ddof=1)))
+    # Paso 2 con tres estados: «no aplicable» (indicador único: la invariancia composicional se cumple por definición),
+    # evaluado, y «no evaluable» cuando las reestimaciones permutadas válidas no llegan al 90 % de las solicitadas (mismo
+    # criterio que el multigrupo con SEMinR, assets/advanced.R). Sin evidencia suficiente no se da el visto bueno.
+    min_valid = math.ceil(.9 * perms)
     for c in names:
         r = {"construct": c}
-        if c in multi and perm_c[c]:
+        if c not in multi:
+            r.update({"c_corr": float("nan"), "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
+                      "paso2": True, "paso2_estado": "No aplicable (indicador único)",
+                      "perm_solicitadas": perms, "perm_validas": None, "perm_descartadas": None})
+        elif perms > 0 and len(perm_c[c]) >= min_valid:
             pcs = np.array(perm_c[c])
             q = float(np.quantile(pcs, .05))
             r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
-                      "paso2": bool(obs[c] >= q)})
+                      "paso2": bool(obs[c] >= q), "paso2_estado": "Evaluado",
+                      "perm_solicitadas": perms, "perm_validas": len(pcs), "perm_descartadas": perms - len(pcs)})
         else:
-            r.update({"c_corr": float("nan"), "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"), "paso2": True})
+            r.update({"c_corr": obs[c], "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
+                      "paso2": None, "paso2_estado": "No evaluable (%d de %d permutaciones válidas; se exige el 90 %%)" % (len(perm_c[c]), perms),
+                      "perm_solicitadas": perms, "perm_validas": len(perm_c[c]), "perm_descartadas": perms - len(perm_c[c])})
         lo, hi = np.quantile(pm[c], [.025, .975]); vlo, vhi = np.quantile(pv[c], [.025, .975])
         r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi),
                   "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
                   "dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi),
                   "p_varianza": float((np.abs(pv[c]) >= abs(var_d[c])).mean()),
                   "paso3_media": bool(lo <= mean_d[c] <= hi), "paso3_var": bool(vlo <= var_d[c] <= vhi)})
-        r["resultado"] = ("Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
+        r["resultado"] = ("No evaluable" if r["paso2"] is None else
+                          "Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
                           "Invariancia parcial" if r["paso2"] else "Sin invariancia composicional")
         rows.append(r)
     lectura = ["MICOM comprueba que el instrumento mide lo mismo en los dos grupos antes de comparar sus resultados."]
     lectura.append("Paso 1 (configural): se cumple por diseño si ambos grupos usan los mismos indicadores, el mismo tratamiento de los datos y el mismo algoritmo.")
-    bad = [r["construct"] for r in rows if not r["paso2"]]
+    bad = [r["construct"] for r in rows if r["paso2"] is False]
+    unk = [r for r in rows if r["paso2"] is None]
+    if unk:
+        lectura.append("Paso 2 no evaluable en: " + ", ".join(f"{r['construct']} ({r['perm_validas']} de {perms} permutaciones válidas)" for r in unk)
+                       + ". Sin permutaciones válidas suficientes no hay evidencia de invariancia composicional: no compare trayectorias entre grupos con estos constructos.")
     if bad:
         lectura.append("Paso 2 no superado en: " + ", ".join(bad) + ". No compare trayectorias entre grupos con estos constructos.")
-    else:
+    elif not unk:
         lectura.append("Paso 2 superado en todos los constructos: se puede comparar trayectorias entre grupos (invariancia parcial).")
     if any(r["paso2"] and not (r["paso3_media"] and r["paso3_var"]) for r in rows):
         lectura.append("Paso 3 no superado en algún constructo: la invariancia es solo parcial. Compare trayectorias, pero no medias ni datos agrupados, y trate las diferencias entre grupos como exploratorias salvo que el contraste formal las confirme.")
     if all(r["resultado"] == "Invariancia total" for r in rows):
         lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
-            "permutations": perms, "lectura": lectura,
+            "permutations": perms, "evaluable": not unk, "lectura": lectura,
             "nota": "Los pasos 2 y 3 se evalúan por permutación; el paso 3 usa las ponderaciones del modelo conjunto."}
 
 
 # ---------------------------------------------------------------- NCA: BIPMA, robustness and power
 import nca_fallback as ncaf
+
+# Corrections to the supplied NCA engine (nca_fallback.py is an original, CC BY 4.0, and is not edited). The two functions
+# below replace ncaf.effect_size_ce_fdh and ncaf.bottleneck_table in the loaded module, so that run_nca, its permutation
+# test, the main NCA (bridge.necessity), BIPMA, the robustness checks and the power simulation share one geometry.
+
+def _ce_fdh_effect(x, y, bounds):
+    """CE-FDH d = C/S as in NCA 5.1.0 (p_ce_ceiling + p_scope_ceiling). Between the lower bound of the condition and the
+    lowest observed X no case exists, so that whole strip is empty (ceiling at the lower bound of the outcome); the original
+    engine extended the first peer leftwards and under-estimated C with a theoretical scope. With the empirical scope the
+    first peer lies on the lower bound and the result is identical to the original."""
+    if np.any(x < bounds.x_min - 1e-9) or np.any(x > bounds.x_max + 1e-9) or np.any(y < bounds.y_min - 1e-9) or np.any(y > bounds.y_max + 1e-9):
+        raise ValueError("Hay puntuaciones fuera del alcance declarado: no se calcula la zona de techo.")
+    peers = ncaf.ce_fdh_peers(x, y)
+    peers = [p for p in peers if bounds.x_min <= p[0] <= bounds.x_max]
+    if not peers:
+        raise ValueError("No peers within the declared scope bounds.")
+    scope_area = (bounds.x_max - bounds.x_min) * (bounds.y_max - bounds.y_min)
+    if scope_area <= 0:
+        raise ValueError("Degenerate scope: zero width or height.")
+    zone = (peers[0][0] - bounds.x_min) * (bounds.y_max - bounds.y_min)
+    for i, (px, py) in enumerate(peers):
+        nx = peers[i + 1][0] if i + 1 < len(peers) else bounds.x_max
+        zone += (nx - px) * (bounds.y_max - py)
+    return float(zone / scope_area), float(zone), float(scope_area), peers
+
+
+NCA_NA = "NA"
+
+
+def _bottleneck_table(peers, x_all, bounds, steps):
+    """Bottleneck table with three states (NCA 5.1.0, p_bottleneck_fdh and p_edge_cases): "NN" when no minimum is required
+    (the required X lies on the lower bound of the condition), a number when the minimum can be estimated, and "NA" when no
+    observed case reaches that outcome level (no peer above it): the minimum cannot be estimated, which is not the same as
+    NN. An NA row carries no count of cases below the minimum."""
+    rows, n = [], len(x_all)
+    for lvl in np.linspace(0, 100, steps + 1):
+        y_threshold = bounds.y_min + (lvl / 100.0) * (bounds.y_max - bounds.y_min)
+        required_x = next((px for px, py in peers if py >= y_threshold - 1e-12), None)
+        base = {"outcome_level_pct": round(float(lvl), 3)}
+        if required_x is None:
+            rows.append({**base, "required_condition_pct": NCA_NA, "required_condition_actual": NCA_NA,
+                         "pct_cases_below": None, "n_cases_below": None})
+        elif required_x <= bounds.x_min + 1e-12:
+            rows.append({**base, "required_condition_pct": "NN", "required_condition_actual": "NN",
+                         "pct_cases_below": 0.0, "n_cases_below": 0})
+        else:
+            x_range = bounds.x_max - bounds.x_min
+            below = int(np.sum(x_all < required_x))
+            rows.append({**base, "required_condition_pct": round(float(0.0 if x_range == 0 else (required_x - bounds.x_min) / x_range * 100.0), 3),
+                         "required_condition_actual": round(float(required_x), 6),
+                         "pct_cases_below": round(100.0 * below / n, 3), "n_cases_below": below})
+    out = pd.DataFrame(rows)
+    out["n_cases_below"] = pd.Series([r["n_cases_below"] for r in rows], dtype=object)  # counts stay integers next to None
+    return out
+
+
+ncaf.effect_size_ce_fdh = _ce_fdh_effect
+ncaf.bottleneck_table = _bottleneck_table
 
 
 def _antecedents(spec, target):

@@ -124,7 +124,7 @@ mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
     s <- vapply(cons, function(c) { w <- f$outer_weights[inds[[c]], c]; v <- sum(w * wp[[c]]); if (is.finite(v) && v != 0) sign(v) else 1 }, numeric(1))
     list(w=lapply(cons, function(c) f$outer_weights[inds[[c]], c] * s[[c]]) |> stats::setNames(cons),
          beta=vapply(edges, function(e) f$path_coef[e[1], e[2]] * s[[e[1]]] * s[[e[2]]], numeric(1)) |> stats::setNames(NULL),
-         bad=plsc && cap$inadmissible)
+         bad=plsc && cap$inadmissible, warnings=cap$warnings)
   }
   micom_stat <- function(ga, gb) vapply(multi, function(c) suppressWarnings(stats::cor(Z[[c]] %*% ga$w[[c]], Z[[c]] %*% gb$w[[c]])), numeric(1))
   ia <- g == 1; ib <- g == 2
@@ -162,10 +162,19 @@ mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
   passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 > .05)
   full <- passed && all(micom$p_mean > .05) && all(micom$p_variance > .05)
   result <- list(version=as.character(utils::packageVersion("seminr")), reps=reps, seed=seed, n_a=sum(ia), n_b=sum(ib),
-    estimator=if (plsc) "plsc" else "pls", configural=TRUE, compositional=passed, full=full, valid=valid2, micom=micom)
+    estimator=if (plsc) "plsc" else "pls", configural=TRUE, compositional=passed, full=full, valid=valid2, micom=micom,
+    observed_admissible=list(a=!isTRUE(obs$a$bad), b=!isTRUE(obs$b$bad)), observed_warnings=unique(c(obs$a$warnings, obs$b$warnings)))
   if (passed) {
     valid <- sum(ok_path); result$mga_valid <- valid
-    if (valid >= ceiling(if (plsc) .8 * reps else .9 * reps)) {
+    # Auditoría 2026-12-11 (PLS-05): los ajustes OBSERVADOS deben ser admisibles y dar coeficientes finitos; si no, no hay
+    # contraste de trayectorias (la invariancia composicional no vuelve admisible el coeficiente observado). MICOM se conserva.
+    bad_obs <- c(if (isTRUE(obs$a$bad)) "A", if (isTRUE(obs$b$bad)) "B")
+    nonfinite <- c(if (!all(is.finite(obs$a$beta))) "A", if (!all(is.finite(obs$b$beta))) "B")
+    if (length(bad_obs) || length(nonfinite)) {
+      result$mga_blocked <- paste0("Comparación de trayectorias bloqueada: ",
+        paste(c(if (length(bad_obs)) paste0("solución PLSc inadmisible en el grupo ", paste(bad_obs, collapse = " y ")),
+                if (length(nonfinite)) paste0("coeficientes no finitos en el grupo ", paste(nonfinite, collapse = " y "))), collapse = "; "), ".")
+    } else if (valid >= ceiling(if (plsc) .8 * reps else .9 * reps)) {
       dobs <- obs$a$beta - obs$b$beta
       pv <- vapply(seq_along(edges), function(k) (sum(abs(d_perm[k, ok_path]) >= abs(dobs[k])) + 1) / (valid + 1), numeric(1))
       result$mga <- data.frame(path=vapply(edges, function(e) paste(e[2], "~", e[1]), ""), beta_a=obs$a$beta, beta_b=obs$b$beta,

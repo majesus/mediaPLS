@@ -50,6 +50,23 @@ okb <- is.finite(bd$py) & is.finite(bd$nat)
 chk("A5", sprintf("NCA alcance teórico: cuellos de botella (valor exacto de X) vs NCA nativo (%d celdas numéricas)", sum(okb)), bd$py[okb], bd$nat[okb], 1e-4)
 chk("A6", "NCA alcance teórico: celdas NN coinciden (misma ausencia de umbral)", as.integer(is.finite(bd$py)), as.integer(is.finite(bd$nat)), 0)
 
+## A7-A9. Contraejemplos de la auditoría independiente (2026-12-11): CE-FDH con alcance teórico c(0,100,0,100) cuando el menor X observado
+## supera el mínimo teórico (la franja izquierda es zona vacía), un único punto de techo e Y observado bajo el máximo teórico.
+## Cuellos de botella: NA (nivel sin soporte) debe coincidir con NA nativo; NN (-1 en el JSON) con un mínimo en el límite inferior.
+au <- P$nca_audit
+for (k in seq_len(nrow(au))) {
+  dk <- data.frame(X = au$x[[k]], Y = au$y[[k]])
+  mk <- nca_analysis(dk, "X", "Y", ceilings = "ce_fdh", scope = c(0, 100, 0, 100), bottleneck.x = "actual", bottleneck.y = "actual", steps = 10)
+  chk(sprintf("A%d", 6 + k), sprintf("Contraejemplo %d de la auditoría: d CE-FDH con alcance teórico vs NCA nativo", k),
+      au$d[k], unlist(mk$summaries$X$params["Effect size", "ce_fdh"]), 1e-9)
+  nat <- as.numeric(attr(mk$bottlenecks$ce_fdh$X, "mpx.actual"))
+  py <- as.numeric(au$required[[k]])
+  same_na <- identical(is.na(py), is.na(nat))
+  num <- !is.na(py) & !is.na(nat) & py >= 0
+  chk(sprintf("A%db", 6 + k), sprintf("Contraejemplo %d: cuellos de botella (NA en las mismas filas; mínimos iguales) vs NCA nativo", k),
+      c(as.numeric(!same_na), py[num]), c(0, nat[num]), 1e-9)
+}
+
 ## B. IPMA de indicadores (Ringle y Sarstedt, 2016, paso 5). No hay función nativa a nivel de indicador en seminr, cSEM ni seminrExtras 1.0.4:
 ## se contrasta con la definición del artículo recalculada de forma independiente en R, y el efecto total del constructo con seminrExtras::assess_ipma.
 ind <- P$ipma$indicators
