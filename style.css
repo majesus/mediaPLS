@@ -3,7 +3,7 @@
 .page{display:flex;flex-direction:column;gap:14px;min-width:0}
 .status{margin:0 0 12px}
 .status:empty{display:none}
-.pls-cases{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pls-cases{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pls-cases article.case{cursor:default}
 .pls-cases .case p{margin:4px 0}
 .page h2{font:400 28px/1 'Bebas Neue','Impact',sans-serif;margin:0}
@@ -271,9 +271,6 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .chart-scroll img{display:block;width:100%;height:auto}
 @media(max-width:560px){.chart-scroll img{min-width:480px}}
 
-.project-controls{border-top:2px solid var(--dark);padding-top:10px;margin:14px 0}
-.project-controls h3{margin:0 0 4px}
-.project-controls .btn{margin:0 6px 6px 0}
 .prelim-legend{margin:6px 0;flex-wrap:wrap}
 
 /* «Guardar proyecto» en el menú superior: acción, no etapa; relleno negro para distinguirla de la etapa activa (roja). */
@@ -318,3 +315,14 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .explain-model ol{padding-left:18px}
 .explain-model h4{margin:0 0 4px;font:800 10px/1.4 'Inter',sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--dark)}
 .magnitude-tag{display:inline-block;box-sizing:border-box;width:7.6em;margin-inline-start:6px;padding:1px 4px;text-align:center;white-space:nowrap;border:1px solid rgba(200,16,46,.4);background:rgba(200,16,46,.14);color:inherit;font-weight:700;font-size:.9em}
+.pls-cases article.case>.case-actions{margin-top:auto;padding-top:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center}
+.pls-cases article.case>.case-actions .btn{margin:0}
+.pls-cases article.case>.case-actions .preview-open{margin-left:auto}
+#preview-dialog .datawrap{max-height:60dvh;overflow:auto}
+@media(max-width:1100px){.pls-cases{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.pls-cases{grid-template-columns:1fr}}
+
+/* Regla de color: el texto visible por defecto es negro (--dark); todo lo contenido en un desplegable (ayuda accesoria) va en gris (--slate). */
+.hint,.explain,.engine-note,.explain-model.tech-keys{color:var(--dark);opacity:1}
+.result-section>.hint{color:var(--dark)}
+.disclosure :is(p,li,small,.hint),.thresholds :is(p,li,small,.hint),.reading :is(p,li,small,.hint){color:var(--slate);opacity:1}
