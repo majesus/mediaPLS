@@ -25,7 +25,6 @@ function tab(id){
   if(id==="estimate")engineNote();
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
-  if($("project-quick"))$("project-quick").hidden=id==="data";
   stages.forEach((button,index)=>{
     const on=index===currentStage;
     button.classList.toggle("on",on);
@@ -2777,7 +2776,8 @@ function validateProject(doc){
 }
 function decodeProject(text){
   let doc;
-  try {doc=JSON.parse(text,(key,value)=>{
+  // Un editor puede añadir la marca BOM al guardar el archivo; no forma parte del JSON.
+  try {doc=JSON.parse(text.replace(/^\uFEFF/,""),(key,value)=>{
     if(["__proto__","prototype","constructor"].includes(key)||typeof value==="number"&&!Number.isFinite(value))throw Error();
     return value;
   });}catch{throw Error("No se pudo leer el proyecto: JSON incompleto o no válido. La sesión actual se conserva.");}
@@ -2871,7 +2871,7 @@ const saveProject=guard(()=>{
   if($("project-status"))$("project-status").textContent=message;
   status(message);
 });
-for(const id of ["save-project","save-project-global"])if($(id))$(id).onclick=saveProject;
+if($("save-project-global"))$("save-project-global").onclick=saveProject;
 if($("open-project"))$("open-project").onchange=guard(async e=>{
   const selected=e.target.files[0];e.target.value="";
   if(!selected)return;

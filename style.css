@@ -284,5 +284,12 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .project-controls .btn{margin:0 6px 6px 0}
 .prelim-legend{margin:6px 0;flex-wrap:wrap}
 
-.project-quick{text-align:right;margin:5px 0}
-.project-quick[hidden]{display:none}
+/* «Guardar proyecto» en el menú superior: acción, no etapa; relleno negro para distinguirla de la etapa activa (roja). */
+.tabs.tabs6{grid-template-columns:repeat(6,minmax(0,1fr)) minmax(112px,.9fr)}
+.tabs .tab-save{background:var(--dark);color:var(--cream);border-right:0}
+.tabs .tab-save em{color:var(--cream)}
+.tabs .tab-save:hover,.tabs .tab-save:focus-visible{background:var(--accent);color:var(--cream)}
+.tabs .tab-save:hover em,.tabs .tab-save:focus-visible em{color:var(--cream)}
+.tabs .tab-save:focus-visible{outline:2px solid var(--dark);outline-offset:-4px}
+.tabs .tab-save:disabled{opacity:.55;cursor:wait}
+@media(max-width:560px){.tabs.tabs6{grid-template-columns:repeat(3,minmax(0,1fr))}.tabs.tabs6 button:nth-child(n+4){border-bottom:1px solid var(--dark)}.tabs.tabs6 .tab-save{grid-column:1/-1;flex-direction:row;gap:8px;min-height:44px;border-bottom:0}.tabs.tabs6 .tab-save em{font-size:20px}}
