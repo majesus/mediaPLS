@@ -6,6 +6,18 @@ const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScrip
 const w=dom.window;
 w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
 (async()=>{
+  const ui=w.document.createElement("div");
+  const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
+  ui.innerHTML=w.api.output("Tamaños del efecto f²",magnitudes,"",{open:true});
+  assert.deepEqual([...ui.querySelectorAll(".magnitude-tag")].map(x=>x.textContent),
+    ["inferior a 0,02","pequeño","mediano","grande","negativo · revisar","No estimable"]);
+  assert.equal(ui.querySelectorAll(".mk").length,0);
+  assert.ok(ui.querySelector(".reading.rd-info"));
+  ui.innerHTML=w.api.output("Cuellos de botella · Facilidad",[{outcome_level_pct:50,required_condition_pct:"NN"}],"",{center:true});
+  assert.ok([...ui.querySelectorAll("th, td")].every(x=>x.classList.contains("result-number")));
+  assert.equal(w.document.getElementById("mod-reps").value,"200");
+  assert.ok(w.document.getElementById("results").nextElementSibling.matches(".session-downloads"));
+  assert.match(w.document.querySelector(".session-downloads .download-scope").textContent,/toda la sesión/);
   const footer=w.document.querySelector(".pipeline-page");
   const previous=footer.querySelector('[data-pipeline="previous"]');
   const next=footer.querySelector('[data-pipeline="next"]');
