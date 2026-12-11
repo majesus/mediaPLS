@@ -632,10 +632,13 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
       locked=true;
       try{return await cb({name:key});}finally{locked=false;}
     }},configurable:true});
+    let pendingDelete=null, deleteCount=0, deferDelete=false;
     Object.defineProperty(w,"indexedDB",{value:{deleteDatabase(path){
       assert.equal(path,cachePath);
       const request={};
-      queueMicrotask(()=>{disk.clear();request.onsuccess();});
+      deleteCount++;
+      if(deferDelete)pendingDelete=request;
+      else queueMicrotask(()=>{disk.clear();request.onsuccess();});
       return request;
     }},configurable:true});
     const makeJob=()=>{
@@ -687,6 +690,37 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     assert.equal(disk.size,0);
     assert.equal(w.api.state.result,priorResult);
     assert.match(control("r-cache-status").textContent,/Paquetes eliminados/);
+    deferDelete=true;
+    const clearing=control("clear-r-cache").onclick();
+    await tick();
+    pendingDelete.onblocked?.();
+    assert.match(control("r-cache-status").textContent,/pendiente/);
+    assert.equal(control("contract").disabled,false);
+    assert.equal(control("demo").disabled,false);
+    assert.equal(control("clear-r-cache").getAttribute("aria-disabled"),"true");
+    await control("clear-r-cache").onclick();
+    assert.equal(deleteCount,2);
+    const duringDelete=makeR();
+    await w.api.prepareRCache(duringDelete,j);
+    await w.api.ensureRPackages(duringDelete,["NCA"],j);
+    assert.deepEqual(duringDelete.calls,["temporary:NCA"]);
+    pendingDelete.onsuccess();
+    await clearing;await tick();
+    assert.equal(w.api.state.result,priorResult);
+    assert.match(control("r-cache-status").textContent,/Paquetes eliminados/);
+    assert.notEqual(control("clear-r-cache").getAttribute("aria-disabled"),"true");
+    const afterDelete=makeR();
+    await w.api.prepareRCache(afterDelete,j);
+    await w.api.ensureRPackages(afterDelete,["NCA"],j);
+    assert.deepEqual(afterDelete.calls,["mkdir","mount","read","extract:NCA","write"]);
+    w.api.closeR(afterDelete);await tick();
+    disk.clear();
+    const failing=control("clear-r-cache").onclick();
+    await tick();
+    pendingDelete.onerror();
+    await failing;await tick();
+    assert.match(control("r-cache-status").textContent,/No se pudo limpiar/);
+    assert.notEqual(control("clear-r-cache").getAttribute("aria-disabled"),"true");
     const unavailable=makeR({badRead:true});
     await w.api.prepareRCache(unavailable,j);
     await w.api.ensureRPackages(unavailable,["NCA"],j);

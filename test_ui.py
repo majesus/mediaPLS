@@ -8,8 +8,9 @@ with sync_playwright() as p:
         executable = "/usr/bin/chromium"
     browser = p.chromium.launch(executable_path=executable, args=["--no-sandbox"])
     for width in (390, 1280):
-        page = browser.new_page(viewport={"width": width, "height": 900}, accept_downloads=True,
-                                is_mobile=width < 560, has_touch=width < 560)
+        context = browser.new_context(viewport={"width": width, "height": 900}, accept_downloads=True,
+                                      is_mobile=width < 560, has_touch=width < 560)
+        page = context.new_page()
         page.set_default_timeout(10000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -90,5 +91,28 @@ with sync_playwright() as p:
             page.wait_for_function("document.querySelector('#run').disabled === false", timeout=240000)
             print("WebR status:", page.locator("#status").inner_text())
             assert page.locator("#results h3").count() == 1
-        page.close()
+        if width == 390:
+            # Una conexión IndexedDB abierta sin Web Lock puede retrasar el
+            # borrado. No debe bloquear la interfaz ni las exportaciones.
+            blocker = page.context.new_page()
+            blocker.goto(page.url)
+            blocker.evaluate("""() => new Promise((resolve, reject) => {
+                const req = indexedDB.open('/mediaPLS-packages-webr-0.5.4-v1');
+                req.onsuccess = () => { window.cacheDb = req.result; resolve(); };
+                req.onerror = () => reject(req.error);
+            })""")
+            page.locator('[data-tab="audit"]').click()
+            page.locator('#clear-r-cache').locator('..').locator('summary').click()
+            page.locator('#clear-r-cache').click()
+            page.wait_for_function('/Borrado pendiente/.test(document.querySelector("#r-cache-status").textContent)')
+            assert page.locator('#contract').is_enabled()
+            with page.expect_download() as dl:
+                page.locator('#contract').click()
+            assert dl.value.suggested_filename.endswith(".json")
+            blocker.close()
+            page.wait_for_function('/Paquetes eliminados/.test(document.querySelector("#r-cache-status").textContent)')
+            assert page.locator('#clear-r-cache').is_enabled()
+            assert not errors, errors
+            print("PASS: bloqueado por IndexedDB real, exportación disponible y borrado completado")
+        context.close()
     browser.close()

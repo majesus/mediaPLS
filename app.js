@@ -424,10 +424,13 @@ async function getR(packages,job) {
  }
  return ensureRPackages(runtime,packages,job);
 }
+let clearingRCache=false;
 async function clearRCache() {
- if(busy)return;
+ if(busy||clearingRCache)return;
  const out=$("r-cache-status");
- setBusy(true);
+ clearingRCache=true;
+ clearRCacheButton.setAttribute("aria-disabled","true");
+ out.textContent="Limpiando la biblioteca local de R…";
  try{
   // Si el motor actual conserva el bloqueo, cerrarlo antes de solicitarlo.
   // Los resultados ya calculados se mantienen en el estado JavaScript.
@@ -439,13 +442,16 @@ async function clearRCache() {
   try{
    await new Promise((ok,fail)=>{
     const req=indexedDB.deleteDatabase(R_CACHE_PATH);
+    // El borrado sigue pendiente: se mantiene el bloqueo de la biblioteca,
+    // no el de la app. Otro análisis puede usar un WebR temporal.
+    req.onblocked=()=>{out.textContent="Borrado pendiente. Cierre las otras pestañas de mediaPLS para completarlo. Puede seguir analizando y exportando."};
     req.onsuccess=()=>ok();
     req.onerror=()=>fail(req.error);
    });
    out.textContent="Paquetes eliminados. Se descargarán cuando vuelvan a ser necesarios.";
   }finally{release();}
  }catch{out.textContent="No se pudo limpiar la biblioteca. Puede eliminarla desde los ajustes de datos del sitio.";}
- finally{setBusy(false);}
+ finally{clearingRCache=false;clearRCacheButton.removeAttribute("aria-disabled");}
 }
 // Una pestaña puede conservar el HTML anterior al despliegue.
 const clearRCacheButton=$("clear-r-cache");
