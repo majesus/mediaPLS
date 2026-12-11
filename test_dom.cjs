@@ -772,7 +772,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   {
     const notebook=new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"),{runScripts:"outside-only",url:"https://majesus.github.io/mediaPLS/"});
     const v=notebook.window;
-    v.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.p={state,projectSnapshot,decodeProject,openProject,loadDemo,tab};");
+    v.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.p={state,projectSnapshot,decodeProject,encodeProject,openProject,loadDemo,tab};");
     await new Promise(resolve=>setImmediate(resolve));
     await v.p.loadDemo();
     const d=v.document;
@@ -781,6 +781,16 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     d.getElementById("mod-reps-custom").value="850";
     v.p.tab("nca");
     const plain=v.p.projectSnapshot();
+    for(const [count,fields,limit] of [[2,1001,"1.000 columnas"],[250001,1,"250.000 filas"],[2501,1000,"2.500.000 celdas"]]){
+      const heads=Array.from({length:fields},(_,i)=>"x"+i);
+      const dataset={...plain.data,headers:heads,rows:new Array(count).fill(new Array(fields).fill("1"))};
+      const tooLarge={...plain,data:dataset};
+      assert.throws(()=>v.p.encodeProject(tooLarge),e=>e.message.includes("No se ha descargado")&&e.message.includes(limit));
+      assert.throws(()=>v.p.decodeProject(JSON.stringify(tooLarge)),e=>e.message.includes(limit));
+    }
+    const normalized=v.p.decodeProject(v.p.encodeProject(plain));
+    assert.equal(JSON.stringify(normalized.data),JSON.stringify(plain.data));
+
     for(const engine of ["python","r"]){
       const p=JSON.parse(JSON.stringify(plain));
       p.analyses.result={engine,contract:{sha256:p.data.hash,n:p.data.rows.length,estimator:"pls"},data:{n:240,excluded:0,sourceRows:Array.from({length:240},(_,i)=>i)},results:{engine:engine==="r"?"SEMinR":"PLS-PM local (Python)",version:"test",paths:[{from:"C1",to:"C2",beta:.61}]}};

@@ -283,3 +283,6 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .project-controls h3{margin:0 0 4px}
 .project-controls .btn{margin:0 6px 6px 0}
 .prelim-legend{margin:6px 0;flex-wrap:wrap}
+
+.project-quick{text-align:right;margin:5px 0}
+.project-quick[hidden]{display:none}

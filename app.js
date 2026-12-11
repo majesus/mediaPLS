@@ -25,6 +25,7 @@ function tab(id){
   if(id==="estimate")engineNote();
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
+  if($("project-quick"))$("project-quick").hidden=id==="data";
   stages.forEach((button,index)=>{
     const on=index===currentStage;
     button.classList.toggle("on",on);
@@ -2714,9 +2715,13 @@ function validateProject(doc){
   const {data,model,settings,extraSettings,analyses}=doc;
   projectCheck([data,model,settings,extraSettings,analyses].every(projectObject),"faltan los datos o la configuración");
   const {headers,rows,name,hash}=data;
-  projectCheck(Array.isArray(headers)&&headers.length>0&&headers.length<=1000&&headers.every(h=>projectString(h)&&h.trim())&&
-    new Set(headers).size===headers.length&&Array.isArray(rows)&&rows.length>0&&rows.length<=250000&&rows.length*headers.length<=2500000&&
-    rows.every(r=>Array.isArray(r)&&r.length===headers.length&&r.every(projectString))&&projectString(name)&&projectString(hash),"la matriz de datos está dañada o excede el límite");
+  projectCheck(Array.isArray(headers)&&Array.isArray(rows),"la matriz de datos está dañada");
+  projectCheck(headers.length<=1000,"el máximo es de 1.000 columnas");
+  projectCheck(rows.length<=250000,"el máximo es de 250.000 filas");
+  projectCheck(rows.length*headers.length<=2500000,"el máximo es de 2.500.000 celdas");
+  projectCheck(headers.length>0&&headers.every(h=>projectString(h)&&h.trim())&&new Set(headers).size===headers.length&&
+    rows.length>0&&rows.every(r=>Array.isArray(r)&&r.length===headers.length&&r.every(projectString))&&
+    projectString(name)&&projectString(hash),"la matriz de datos está dañada");
   const {constructs,paths,serial}=model;
   projectCheck(Array.isArray(constructs)&&constructs.length<=100&&Array.isArray(paths)&&Number.isSafeInteger(serial)&&serial>=0,"el modelo no tiene una estructura válida");
   const ids=new Map();
@@ -2848,14 +2853,25 @@ function openProject(doc){
   if($("project-status"))$("project-status").textContent="Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.";
   status("Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.");
 }
-if($("save-project"))$("save-project").onclick=guard(()=>{
-  if(!state.rows.length)throw Error("Cargue datos antes de guardar un proyecto.");
-  const content=JSON.stringify(projectSnapshot(),(key,value)=>typeof value==="number"&&!Number.isFinite(value)?null:value);
+function encodeProject(doc){
+  const content=JSON.stringify(doc,(key,value)=>typeof value==="number"&&!Number.isFinite(value)?null:value);
   if(new Blob([content]).size>PROJECT_LIMIT)throw Error("El proyecto supera 50 MiB. Exporte los resultados por separado.");
+  // La validación es sobre el archivo que realmente vamos a entregar, no sobre
+  // el estado JS previo a su normalización JSON. Lo que se descarga se puede abrir.
+  try{decodeProject(content);}
+  catch(e){throw Error("No se ha descargado ningún proyecto. "+e.message.replace(" No se ha reemplazado la sesión.",""));}
+  return content;
+}
+const saveProject=guard(()=>{
+  if(!state.rows.length)throw Error("Cargue datos antes de guardar un proyecto.");
+  const content=encodeProject(projectSnapshot());
   const filename=(state.name.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N}._-]+/gu,"-").slice(0,90)||"mediaPLS")+".mediapls.json";
   download(filename,content,"application/json");
-  $("project-status").textContent="Descarga iniciada. El archivo contiene los datos: guárdelo con cuidado.";
+  const message="Descarga iniciada. El archivo contiene los datos: guárdelo con cuidado.";
+  if($("project-status"))$("project-status").textContent=message;
+  status(message);
 });
+for(const id of ["save-project","save-project-global"])if($(id))$(id).onclick=saveProject;
 if($("open-project"))$("open-project").onchange=guard(async e=>{
   const selected=e.target.files[0];e.target.value="";
   if(!selected)return;

@@ -127,9 +127,10 @@ with sync_playwright() as p:
                 page.locator("#confirmed").check()
                 page.locator("#run-nca").click()
                 page.wait_for_function("/NCA completado/.test(document.querySelector('#status').textContent)", timeout=180000)
-            page.locator('[data-tab="data"]').click()
+            section = "nca" if analyzed else "advanced"
+            page.locator(f'[data-tab="{section}"]').click()
             with page.expect_download() as save:
-                page.locator("#save-project").click()
+                page.locator("#save-project-global").click()
             assert save.value.suggested_filename.endswith(".mediapls.json")
             project = Path(save.value.path()).read_bytes()
             baseline = json.loads(project)
@@ -146,8 +147,9 @@ with sync_playwright() as p:
                 "name":"project.mediapls.json","mimeType":"application/json","buffer":project})
             restored.wait_for_function("/Proyecto abierto:/.test(document.querySelector('#project-status').textContent)")
             assert "no se han recalculado" in restored.locator("#project-status").text_content()
+            assert restored.locator("#"+section).is_visible()
             with restored.expect_download() as again:
-                restored.locator("#save-project").click()
+                restored.locator("#save-project-global").click()
             reopened = json.loads(Path(again.value.path()).read_bytes())
             assert reopened["analyses"] == baseline["analyses"]
             assert reopened["data"] == baseline["data"] and reopened["model"] == baseline["model"]
