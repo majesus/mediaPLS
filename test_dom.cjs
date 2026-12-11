@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
 (async()=>{
   const ui=w.document.createElement("div");
   const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
@@ -768,6 +768,46 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     anterior.window.eval(fs.readFileSync(__dirname+"/app.js","utf8"));
     assert.equal(typeof anterior.window.document.getElementById("demo").onclick,"function");
     anterior.window.close();
+  }
+  {
+    const notebook=new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"),{runScripts:"outside-only",url:"https://majesus.github.io/mediaPLS/"});
+    const v=notebook.window;
+    v.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.p={state,projectSnapshot,decodeProject,openProject,loadDemo,tab};");
+    await new Promise(resolve=>setImmediate(resolve));
+    await v.p.loadDemo();
+    const d=v.document;
+    d.getElementById("seed").value="400";
+    d.getElementById("mod-reps").value="custom";
+    d.getElementById("mod-reps-custom").value="850";
+    v.p.tab("nca");
+    const plain=v.p.projectSnapshot();
+    for(const engine of ["python","r"]){
+      const p=JSON.parse(JSON.stringify(plain));
+      p.analyses.result={engine,contract:{sha256:p.data.hash,n:p.data.rows.length,estimator:"pls"},data:{n:240,excluded:0,sourceRows:Array.from({length:240},(_,i)=>i)},results:{engine:engine==="r"?"SEMinR":"PLS-PM local (Python)",version:"test",paths:[{from:"C1",to:"C2",beta:.61}]}};
+      p.analyses.nca={ceiling:"ce_fdh",outcome:"C3",conditions:["C1"],effects:[{condition:"C1",d:.2,p_value:.02}],permutations:199};
+      p.analyses.extras.cvpat={options:{folds:5},result:{cvpat:[{construct:"Global",benchmark:"LM",p_one:.02}],lectura:["Prueba"]}};
+      p.settings["x-kind"]="cvpat";p.extraSettings={};
+      const ready=v.p.decodeProject(JSON.stringify(p));
+      v.p.openProject(ready);
+      assert.equal(v.p.state.result.engine,engine);
+      assert.match(d.getElementById("results").textContent,/Trayectorias/);
+      assert.match(d.getElementById("nca-results").textContent,/Respaldada/);
+      assert.match(d.getElementById("x-results").textContent,/CVPAT/);
+      assert.equal(d.getElementById("nca").hidden,false);
+      assert.equal(d.getElementById("mod-reps-custom").value,"850");
+      assert.equal(d.getElementById("mod-reps-custom").hidden,false);
+      assert.equal(d.getElementById("confirmed").checked,false);
+      assert.equal(d.getElementById("job-panel").hidden,true);
+      assert.deepEqual(JSON.parse(JSON.stringify(v.p.projectSnapshot().analyses.result)),p.analyses.result);
+      assert.throws(()=>v.p.decodeProject(JSON.stringify({...p, version:99})),/versión/);
+      assert.throws(()=>v.p.decodeProject(JSON.stringify({...p, model:{...p.model,paths:[...p.model.paths,["C3","C1"]]}})),/ciclo/);
+      assert.throws(()=>v.p.decodeProject(JSON.stringify({...p, format:"resultado"})),/archivo de proyecto/);
+      assert.equal(v.p.state.result.engine,engine);
+    }
+    const descriptive=d.getElementById("descriptive");
+    assert.ok([...descriptive.querySelectorAll(".prelim-legend")].some(el=>el.textContent.includes("Cumple")&&el.textContent.includes("No cumple")));
+    assert.match(descriptive.textContent,/d preliminar ≥ 0,10; examinar en NCA/);
+    notebook.window.close();
   }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
