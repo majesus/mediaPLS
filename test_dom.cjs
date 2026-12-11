@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
 (async()=>{
   const ui=w.document.createElement("div");
   const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
@@ -852,6 +852,29 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     assert.ok([...descriptive.querySelectorAll(".prelim-legend")].some(el=>el.textContent.includes("Cumple")&&el.textContent.includes("No cumple")));
     assert.match(descriptive.textContent,/d preliminar ≥ 0,10; examinar en NCA/);
     notebook.window.close();
+  }
+  // Mejoras de interfaz: etiquetas de magnitud con relleno rojo tenue, explicaciones por tabla e incidencias en Auditoría
+  {
+    const cs=w.api.state.constructs.map(c=>c.id),[A,B,C]=cs;
+    const res={engine:"SEMinR",version:"2.6.0",R:"R",
+      paths:[{from:A,to:B,beta:.56,t:6.1},{from:A,to:C,beta:.05,t:.6}],r2:[{construct:B,R2:.32},{construct:C,R2:.18}],
+      f2:[{from:A,to:B,f2:.40},{from:A,to:C,f2:.03}],
+      HTMT:[{construct:A,[A]:1,[B]:.91,[C]:.6},{construct:B,[A]:.91,[B]:1,[C]:.5},{construct:C,[A]:.6,[B]:.5,[C]:1}]};
+    w.api.state.result={contract:{source:"x",n:10,missing:"reject",seed:1,bootstrap:0},engine:"r",data:{n:10,initial:10,excluded:0},results:res};
+    w.api.renderResults(res,{n:10,missing:0,initial:10,missingByItem:[]});
+    const html=doc.getElementById("results").innerHTML;
+    assert.match(html,/class="magnitude-tag">pequeño</);assert.match(html,/class="magnitude-tag">débil</);
+    assert.match(html,/class="explain"><b>Qué es\.<\/b>/);
+    assert.match(w.api.explainBlock("HTMT · reflectivos"),/validez discriminante/);
+    const it=w.api.collectIssues();
+    assert.equal(it.length>=4,true);
+    assert.equal(it[0].worst==="bad"||it[0].worst==="warn",true);
+    assert.equal(it.some(x=>x.worst==="mag"),true);
+    assert.equal(it.filter(x=>/HTMT/.test(x.table)).length,1);assert.match(it.find(x=>/HTMT/.test(x.table)).metrics,/^HTMT = /);
+    w.api.tab("audit");
+    assert.match(doc.getElementById("issues-results").innerHTML,/puntos de atención/);
+    assert.equal(doc.querySelector("#audit .issues").nextElementSibling.className,"methods");
+    w.api.tab("estimate");
   }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
