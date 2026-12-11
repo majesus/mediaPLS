@@ -326,3 +326,8 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .hint,.explain,.engine-note,.explain-model.tech-keys{color:var(--dark);opacity:1}
 .result-section>.hint{color:var(--dark)}
 .disclosure :is(p,li,small,.hint),.thresholds :is(p,li,small,.hint),.reading :is(p,li,small,.hint){color:var(--slate);opacity:1}
+
+#grid .matrix-tick{display:inline-flex;align-items:center;justify-content:center;flex-direction:column;min-width:24px;min-height:24px;cursor:pointer}
+#path-grid input{width:24px;height:24px}
+#csv-preview{width:min(640px,94vw);max-height:90dvh;overflow:auto}
+#csv-preview select{display:block;width:100%;margin-bottom:10px}

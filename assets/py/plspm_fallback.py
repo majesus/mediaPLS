@@ -313,6 +313,7 @@ def measurement_quality(
         rows.append({
             "construct": name,
             "alpha": alpha,
+            "alpha_std": cronbach_alpha(zscore_df(data[inds].astype(float)).to_numpy()),
             "rhoC": rho_c,
             "AVE": ave,
             "loading_min": float(np.min(lambdas)),
@@ -410,7 +411,10 @@ def effect_sizes_f2(
         # construct names or any specific dataset) that also applies to
         # models unrelated to any particular published study.
         r2_reduced = reduced_fit["r2"].get(dst, 0.0)
-        f2 = (r2_full - r2_reduced) / max(1e-15, 1-r2_full)
+        if not reduced_fit["engine"]["converged"]:
+            raise ValueError(f"No convergió el modelo reducido para {src} → {dst}.")
+        f2 = ((r2_full - r2_reduced) / (1-r2_full)
+              if 1-r2_full > 32*np.finfo(float).eps else math.nan)
         rows.append({"from": src, "to": dst, "f2": float(f2)})
     return pd.DataFrame(rows)
 
@@ -476,7 +480,7 @@ def bootstrap_paths(
     for k, arr in zip(keys, data_draws.T):
         beta = base["path_coefficients"][k]
         se = lo = hi = p_two = t = math.nan
-        if valid >= minimum:
+        if valid >= minimum and 1-base["r2"][k.split("->")[1]] > 32*np.finfo(float).eps:
             se = float(np.std(arr, ddof=1))
             lo, hi = np.quantile(arr, [0.025, 0.975])
             if se > 0:
@@ -752,6 +756,15 @@ def _make_folds(n: int, k: int, rng: np.random.Generator) -> np.ndarray:
     return fold_id
 
 
+def checked_fold(train, spec, repetition, fold):
+    fit = fit_plspm(train, spec)
+    info = fit["engine"]
+    if not info["converged"]:
+        raise ValueError(f"Predicción no evaluable. Repetición {repetition}, pliegue {fold} sin convergencia "
+                         f"tras {info['iterations']} iteraciones (tolerancia {info['tol']}). Revise los indicadores.")
+    return fit
+
+
 def plspredict(
     data: pd.DataFrame,
     spec: ModelSpec,
@@ -790,8 +803,10 @@ def plspredict(
     mean_sum = pd.DataFrame(0.0, index=data.index, columns=endo_items)
     counts = pd.Series(0, index=data.index, dtype=int)
     fold_records = []
+    errors = []
 
     for rep in range(repetitions):
+        err = {i: {m: [] for m in ("PLS","LM","MEAN")} for i in endo_items}
         fold_ids = _make_folds(n, folds, rng)
         for fold in range(folds):
             test_pos = np.where(fold_ids == fold)[0]
@@ -799,12 +814,14 @@ def plspredict(
             train = data.iloc[train_pos].copy()
             test = data.iloc[test_pos].copy()
 
-            fit = fit_plspm(train, spec)
+            fit = checked_fold(train, spec, rep+1, fold+1)
             pls_pred = predict_endogenous_indicators(test, fit, spec)
             lm_pred = _linear_benchmark_predictions(train, test, spec)
 
             for item in endo_items:
                 mean_pred = float(train[item].astype(float).mean())
+                for method, predicted in (("PLS", pls_pred[item]), ("LM", lm_pred[item]), ("MEAN", mean_pred)):
+                    err[item][method].extend((test[item].astype(float)-predicted).tolist())
                 pls_sum.loc[test.index, item] += pls_pred[item].to_numpy()
                 lm_sum.loc[test.index, item] += lm_pred[item].to_numpy()
                 mean_sum.loc[test.index, item] += mean_pred
@@ -819,7 +836,19 @@ def plspredict(
                 "iterations": int(fit["engine"]["iterations"]),
             })
 
-    if (counts == 0).any():
+        errors.append(err)
+
+    def metrics(item, repetitions_data, rep):
+        record = {"indicator": item, "repetition": rep}
+        for method in ("PLS","LM","MEAN"):
+            residual = np.concatenate([r[item][method] for r in repetitions_data])
+            record[method+"_RMSE"] = float(np.sqrt(np.mean(residual**2)))
+            record[method+"_MAE"] = float(np.mean(np.abs(residual)))
+        ref = record["MEAN_RMSE"]
+        record["Q2_predict"] = 1-(record["PLS_RMSE"]/ref)**2 if ref else math.nan
+        return record
+
+    if (counts != repetitions).any():
         raise RuntimeError("Some observations received no out-of-sample prediction.")
 
     pls_pred = pls_sum.div(counts, axis=0)
@@ -873,6 +902,8 @@ def plspredict(
         "metrics": pd.DataFrame(rows),
         "predictions": prediction_rows,
         "fold_log": pd.DataFrame(fold_records),
+        "pooled": [metrics(i, errors, "Todas") for i in endo_items],
+        "by_rep": [metrics(i, [e], j+1) for j,e in enumerate(errors) for i in endo_items],
     }
 
 def save_outputs(

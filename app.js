@@ -90,7 +90,37 @@ function table(headers,rows){return '<div class="datawrap tablewrap"><table clas
 function notify(title,text){const d=$("alert-dialog");if(!d)return;$("alert-heading").textContent=title;$("alert-body").innerHTML='<p>'+esc(text)+'</p>';if(d.open)return;if(typeof d.showModal==="function")d.showModal();else d.setAttribute("open","");}
 function suspectMissingCodes(){if(missingCode()!==null)return [];const found=new Map();const cand=[-99,-999,-9999,-9];state.headers.forEach((h,i)=>{const vals=state.rows.map(r=>numeric(r[i])).filter(v=>typeof v==="number"&&Number.isFinite(v));if(!vals.length)return;for(const c of cand){const n=vals.filter(v=>v===c).length;const others=vals.filter(v=>v!==c);if(n&&others.length&&Math.min(...others)>=0){found.set(c,(found.get(c)||0)+n);}}});return [...found.entries()];}
 async function load(text,name,sep){Object.assign(state,parseCSV(text,sep),{name,constructs:[],paths:[],serial:0});state.hash=globalThis.crypto?.subtle?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)))).map(x=>x.toString(16).padStart(2,"0")).join(""):"No disponible";invalidate();render();status(name+" · "+state.rows.length+" filas · "+state.headers.length+" columnas");const sus=suspectMissingCodes();if(sus.length)notify("Posible código de valor perdido","Hay valores negativos repetidos ("+sus.map(([c,n])=>c+" × "+n).join(", ")+") en columnas cuyo resto de valores no es negativo. Si "+sus[0][0]+" marca un dato perdido, escríbalo en «Código de valor perdido» antes de definir el modelo; de lo contrario se tratará como un valor real y distorsionará la estimación.");}
-$("file").onchange=guard(async e=>{const f=e.target.files[0];if(f)await load(await f.text(),f.name,$("sep").value);});
+let pendingCSV=null;
+function previewCSV(){
+  if(!pendingCSV)return;
+  const apply=$("preview-apply"),box=$("preview-data");
+  apply.disabled=true;
+  try{
+    const {headers,rows}=parseCSV(pendingCSV.text,$("preview-sep").value);
+    box.innerHTML="<p>"+rows.length+" filas · "+headers.length+" columnas</p>"+table(headers,rows.slice(0,5));
+    if(headers.length<2)box.insertAdjacentHTML("beforeend","<p>Revise el separador. Se necesitan al menos dos columnas para una relación.</p>");
+    else apply.disabled=false;
+  }catch(e){box.textContent=e.message;}
+}
+$("file").onchange=guard(async e=>{
+  const file=e.target.files[0]; if(!file)return;
+  const text=await file.text();
+  pendingCSV={text,name:file.name};
+  let sep=$("sep").value;
+  for(const candidate of new Set([sep,";",",","\t"])){
+    try{if(parseCSV(text,candidate).headers.length>1){sep=candidate;break;}}catch{}
+  }
+  $("preview-sep").value=sep;$("preview-dec").value=$("decimal").value;
+  previewCSV();$("csv-preview").showModal();
+});
+$("preview-sep").onchange=previewCSV;
+$("preview-cancel").onclick=()=>$("csv-preview").close();
+$("csv-preview").onclose=()=>{pendingCSV=null;$("file").value="";$("file-name").textContent=state.name||"Ningún archivo seleccionado";};
+$("preview-apply").onclick=guard(async()=>{
+  $("sep").value=$("preview-sep").value;$("decimal").value=$("preview-dec").value;
+  await load(pendingCSV.text,pendingCSV.name,$("sep").value);
+  $("csv-preview").close();
+});
 $("decimal").onchange=()=>{invalidate();render();};if($("misscode"))$("misscode").onchange=()=>{invalidate();render();};
 function addConstruct(name,type,items=[],why=""){const n=name.trim();if(!n||state.constructs.some(c=>c.name===n))throw Error("Introduzca un nombre único.");state.constructs.push({id:"C"+(++state.serial),name:n,type,items,why});}
 $("add-construct").onclick=guard(()=>{addConstruct($("construct-name").value,"R");$("construct-name").value="";invalidate();render();});
@@ -101,7 +131,7 @@ function demo(){let k=731;const u=()=>((k=(Math.imul(k,1664525)+1013904223)>>>0)
  return csv(["FAC1","FAC2","FAC3","UTI1","UTI2","UTI3","INT1","INT2","INT3","GRUPO"],rows);}
 async function loadDemo(){$("decimal").value=".";$("sep").value=",";await load(demo(),"TAM sintético.csv",",");addConstruct("Facilidad","R",[0,1,2],"Manifestaciones de facilidad percibida.");addConstruct("Utilidad","R",[3,4,5],"Manifestaciones de utilidad percibida.");addConstruct("Intención","R",[6,7,8],"Manifestaciones de intención de uso.");state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];$("missing").value="reject";invalidate();render();status("Ejemplo TAM cargado con su modelo (Davis, 1989; datos simulados por mediaPLS). Revise el descriptivo y continúe a Configuración del modelo, o importe su propio CSV.");}
 $("demo").onclick=guard(async()=>{await loadDemo();$("descriptive")?.scrollIntoView?.({block:"start"});});
-$("file").addEventListener("change",e=>{const f=e.target.files[0];$("file-name").textContent=f?f.name:"Ningún archivo seleccionado";});
+
 function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";{const has=state.headers.length>0;$("preview-body").innerHTML=has?table(state.headers,state.rows.slice(0,10)):"";$("preview-note").textContent=has?state.name+" · primeros "+Math.min(10,state.rows.length)+" de "+state.rows.length+" casos.":"";document.querySelectorAll(".preview-open").forEach(b=>b.disabled=!has);}
  renderMeasureMatrix(c.filter(x=>!isHoc(x)),eligible);renderHoc();renderDescriptive();
  const old=$("outcome").value;$("outcome").innerHTML=c.filter(x=>!hocDimIds().has(x.id)).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old)&&($("outcome").dataset.user||!defaultOutcome()))$("outcome").value=old;else if(defaultOutcome())$("outcome").value=defaultOutcome();
@@ -109,11 +139,23 @@ function render(){const c=state.constructs;const eligible=state.headers.map((h,i
  $("measure-count").textContent=c.filter(x=>!isHoc(x)).length+" constructos · "+c.reduce((n,x)=>n+x.items.length,0)+" indicadores asignados";
  $("structure-count").textContent=state.paths.length+" trayectorias especificadas";
  $("hoc-count").textContent=state.constructs.some(isHoc)?state.constructs.filter(isHoc).length+" constructo(s) de segundo orden":"Opcional: agrupe constructos de primer orden.";}
+function redrawMatrix(input,id,message){
+ const before=$(id).querySelector(".datawrap"),name=input.getAttribute("aria-label");
+ const top=before.scrollTop,left=before.scrollLeft;
+ invalidate();render();
+ const after=$(id).querySelector(".datawrap");
+ after.scrollTop=top;after.scrollLeft=left;
+ [...after.querySelectorAll("input")].find(el=>el.getAttribute("aria-label")===name)?.focus({preventScroll:true});
+ $(id==="grid"?"measure-live":"path-live").textContent=message;
+ status(message);
+}
 function renderMeasureMatrix(c,eligible){
  const grid=$("grid");
  grid.innerHTML=c.length?table(["Indicador",...c.map(x=>x.name)],state.headers.map((h,i)=>[h,...c.map(()=>eligible[i]?"":"—")])):'<p class="hint">Añada un constructo y cargue los datos.</p>';
  if(!c.length)return;
- grid.querySelectorAll("thead th").forEach((th,j)=>{if(!j)return;const x=c[j-1];const btn=document.createElement("button");btn.type="button";btn.className="matrix-delete";btn.textContent="×";btn.title="Eliminar "+x.name;btn.setAttribute("aria-label",btn.title);btn.onclick=()=>{const gone=new Set([x.id,...state.constructs.filter(h=>isHoc(h)&&h.dims.includes(x.id)).map(h=>h.id)]);state.constructs=state.constructs.filter(y=>!gone.has(y.id));state.paths=state.paths.filter(q=>!q.some(i=>gone.has(i)));invalidate();render();};th.appendChild(btn);});
+ grid.querySelectorAll("thead th").forEach((th,j)=>{if(!j)return;const x=c[j-1];th.append(" · "+x.type);const btn=document.createElement("button");btn.type="button";btn.className="matrix-delete";btn.textContent="×";btn.title="Eliminar "+x.name;btn.setAttribute("aria-label",btn.title);btn.onclick=()=>{const gone=new Set([x.id,...state.constructs.filter(h=>isHoc(h)&&h.dims.includes(x.id)).map(h=>h.id)]);const links=state.paths.filter(p=>p.some(id=>gone.has(id))).map(p=>p.map(label).join(" → "));
+ if(!confirm("¿Eliminar "+[...gone].map(label).join(", ")+"? Se retirarán sus indicadores y relaciones "+links.join(", ")+". Los resultados se invalidarán."))return;
+ state.constructs=state.constructs.filter(y=>!gone.has(y.id));state.paths=state.paths.filter(q=>!q.some(i=>gone.has(i)));invalidate();render();};th.appendChild(btn);});
  grid.querySelectorAll("tbody tr").forEach((tr,i)=>c.forEach((x,j)=>{
   if(!eligible[i])return;
   const cell=tr.cells[j+1],wrap=document.createElement("div");wrap.className="matrix-ticks";
@@ -123,10 +165,12 @@ function renderMeasureMatrix(c,eligible){
    const v=document.createElement("span");v.textContent=mode;lab.append(b,v);wrap.append(lab);
    b.onchange=()=>{if(busy)return;const assigned=x.items.includes(i);
     if(!b.checked){if(assigned&&x.type===mode)x.items=x.items.filter(k=>k!==i);}
-    else if(assigned){x.type=mode;}
+    else if(assigned){
+      if(x.items.length>1&&!confirm("Cambiar "+x.name+" a "+(mode==="F"?"formativo (requiere SEMinR)":"reflectivo")+" afecta a "+x.items.map(i=>state.headers[i]).join(", ")+". ¿Aplicar al bloque e invalidar sus resultados?")){b.checked=false;b.focus();return;}
+      x.type=mode;}
     else if(x.items.length&&x.type!==mode){b.checked=false;status("El constructo "+x.name+" ya es "+x.type+". Cambie el modo pulsando el otro tick en una celda asignada.",true);return;}
     else{x.type=mode;x.items.push(i);}
-    invalidate();render();status("Medida actualizada · "+x.name+" ("+x.type+").");
+    redrawMatrix(b,"grid","Medida actualizada · "+x.name+" ("+x.type+").");
    };
   }cell.replaceChildren(wrap);
  }));
@@ -163,13 +207,13 @@ function addHoc(){
 if($("add-hoc"))$("add-hoc").onclick=()=>{if(busy)return;const e=$("hoc-error");try{addHoc();e.hidden=true;e.textContent="";}catch(err){e.textContent=err.message;e.hidden=false;status(err.message,true);}};
 function topo(){const done=[];while(done.length<state.constructs.length){const next=state.constructs.find(c=>!done.includes(c.id)&&state.paths.filter(p=>p[1]===c.id).every(p=>done.includes(p[0])));if(!next)throw Error("El modelo contiene un ciclo.");done.push(next.id);}return done;}
 
-function togglePath(from,to,checked){
+function togglePath(from,to,checked,input){
  const ix=state.paths.findIndex(p=>p[0]===from&&p[1]===to);
  if(checked&&ix===-1){
   if(from===to)throw Error("No se admiten autorrelaciones.");
   state.paths.push([from,to]);try{topo();}catch(e){state.paths.pop();throw e;}
  }else if(!checked&&ix!==-1)state.paths.splice(ix,1);
- invalidate();render();status("Modelo actualizado · "+state.paths.length+" trayectorias.");
+ redrawMatrix(input,"path-grid","Modelo actualizado · "+state.paths.length+" trayectorias.");
 }
 function renderPathMatrix(){
  const c=state.constructs.filter(x=>!hocDimIds().has(x.id));
@@ -177,7 +221,7 @@ function renderPathMatrix(){
  $("path-grid").querySelectorAll("tbody tr").forEach((tr,i)=>c.forEach((y,j)=>{
    const x=c[i], cell=tr.cells[j+1];if(i===j){cell.textContent="—";return;}
    const b=document.createElement("input");b.type="checkbox";b.checked=state.paths.some(p=>p[0]===x.id&&p[1]===y.id);b.setAttribute("aria-label",x.name+" → "+y.name);
-   b.onchange=()=>{if(busy)return;try{togglePath(x.id,y.id,b.checked);}catch(e){b.checked=!b.checked;status(e.message,true);}};cell.replaceChildren(b);
+   b.onchange=()=>{if(busy)return;try{togglePath(x.id,y.id,b.checked,b);}catch(e){b.checked=!b.checked;status(e.message,true);}};cell.replaceChildren(b);
  }));
 }
 function modelSvg(vertical,arrow,annot=null){
@@ -550,10 +594,10 @@ const resultLabels={
   coherente_con_base:"Coherente con la base",
   Q2_no_positivo:"Indicadores con Q² ≤ 0", evaluable:"Evaluable", c_corr:"c (correlación)", c_perm_media:"c media permutación", c_q05:"Percentil 5", p_composicional:"p composicional", paso2:"Paso 2", paso2_estado:"Estado del paso 2",
   perm_solicitadas:"Permutaciones solicitadas", perm_validas:"Permutaciones válidas", perm_descartadas:"Permutaciones descartadas",
-  dif_media:"Δ media", media_ic_inf:"IC inf. Δ media", media_ic_sup:"IC sup. Δ media", p_media:"p medias",
-  dif_logvar:"Δ log-varianza", var_ic_inf:"IC inf. Δ var.", var_ic_sup:"IC sup. Δ var.", p_varianza:"p varianzas",
+  dif_media:"Δ media", media_ic_inf:"Ref. inf. Δ media", media_ic_sup:"Ref. sup. Δ media", p_media:"p medias",
+  dif_logvar:"Δ log-varianza", var_ic_inf:"Ref. inf. Δ var.", var_ic_sup:"Ref. sup. Δ var.", p_varianza:"p varianzas",
   paso3_media:"Paso 3 (medias)", paso3_var:"Paso 3 (varianzas)", resultado:"Resultado",
-  alpha:"α de Cronbach", rhoA:"ρA", rhoC:"ρC (fiabilidad compuesta)", loading_min:"Carga mínima", loading_max:"Carga máxima",
+  alpha:"α bruto (Python) / α de SEMinR (R)", alpha_std:"α estandarizado", mape_n:"Casos MAPE", mape_zeros:"Ceros omitidos", rhoA:"ρA", rhoC:"ρC (fiabilidad compuesta)", loading_min:"Carga mínima", loading_max:"Carga máxima",
   boot_se:"Error típico (bootstrap)", p_two:"Valor p", "ci2.5":"IC 95 % inf.", "ci97.5":"IC 95 % sup.", evidencia:"Evidencia",
   X:"X (origen)", M:"M (mediador)", Y:"Y (resultado)", indirect:"Efecto indirecto", direct:"Efecto directo", total_effect:"Efecto total",
   significativo:"IC sin el cero", indicadores:"Indicadores", PLS_mejor_que_LM:"Indicadores con PLS mejor que LM", valoracion:"Valoración",
@@ -675,7 +719,8 @@ function cellFlag(key,value,row,title){
            diferencia observada cae dentro del intervalo; que el intervalo contenga o no el cero no informa de nada. */
         const pre=key.startsWith("media")?"media":"var",obs=row[pre==="media"?"dif_media":"dif_logvar"],a=row[pre+"_ic_inf"],b=row[pre+"_ic_sup"];
         if(!num(obs)||!num(a)||!num(b))return null;
-        return {flag:obs>=a&&obs<=b?"ok":"warn",rule:{id:"micomci",crit:"diferencia observada dentro del intervalo de permutación",plain:"En el paso 3 de MICOM el intervalo describe las diferencias que cabe esperar por azar si los grupos fueran iguales; si la diferencia observada queda fuera, medias o varianzas difieren entre grupos."}};
+        const pass=row[pre==="media"?"paso3_media":"paso3_var"]??(obs>=a&&obs<=b);
+        return {flag:pass?"ok":"warn",rule:{id:"micomci",crit:"p bilateral de permutación ≥ 0,05",plain:"En el paso 3 de MICOM el intervalo describe las diferencias que cabe esperar por azar si los grupos fueran iguales; la decisión utiliza la proporción de diferencias absolutas al menos tan extremas como la observada."}};
       }
       const excl=lo[1]>0||hi[1]<0;
       return {flag:excl?"ok":"bad",rule:{id:"ci",crit:"IC sin el cero",plain:"Un intervalo de confianza que no contiene el cero indica un efecto distinto de cero; si lo contiene, el efecto no es concluyente."}};
@@ -967,14 +1012,21 @@ function plainSummaryItems(r){
   const items=[],any=(rows,title)=>{let bad=false,warn=false;for(const row of rows||[])for(const k of Object.keys(row)){const f=cellFlag(k,row[k],row,title)?.flag;if(f==="bad")bad=true;else if(f==="warn")warn=true;}return {bad,warn};};
   const parts=[any(r.loadings,"Cargas externas"),any(r.reliability,"Fiabilidad y AVE · reflectivos"),any(r.HTMT,"HTMT · reflectivos"),any(r.boot_htmt,"Bootstrap de HTMT · reflectivos")];
   const bad=parts.some(x=>x.bad),warn=parts.some(x=>x.warn),hasRefl=(r.reliability||[]).length>0;
+  const pairs=(r.HTMT||[]).some(row=>Object.keys(row).some(k=>!["construct","Termino","_row"].includes(k)&&k!==(row.construct??row.Termino??row._row)&&num(row[k])));
+  if(hasRefl&&!pairs)items.push({worst:"info",text:(r.reliability||[]).length<2?"HTMT no aplicable. Se necesitan dos constructos con varios indicadores.":"HTMT no estimable. Revise las correlaciones entre indicadores.",plain:""});
   if(hasRefl)items.push({worst:bad?"bad":warn?"warn":"ok",text:bad?"Calidad de la medida: algunos valores no cumplen los criterios orientativos (cargas, fiabilidad, AVE o HTMT, en rojo). Resuélvalo antes de interpretar las relaciones entre constructos.":
-    warn?"Calidad de la medida: algunos valores conviene revisarlos (en ámbar), aunque ninguno incumple los criterios orientativos.":"Calidad de la medida: los constructos reflectivos cumplen los criterios orientativos de carga, fiabilidad, AVE y HTMT.",
+    warn?"Calidad de la medida: algunos valores conviene revisarlos (en ámbar), aunque ninguno incumple los criterios orientativos.":"Los valores evaluados cumplen los criterios orientativos de medida."+(pairs&&!r.boot_htmt?.length?" HTMT puntual, sin intervalo bootstrap.":""),
     plain:"Si la medida falla, las relaciones entre constructos descansan en puntuaciones poco fiables y su lectura pierde sentido."});
   for(const p of pathRows(r)){
+    if((r.r2||[]).some(x=>x.construct===p.to&&1-x.R2<=32*Number.EPSILON)){
+      items.push({worst:"warn",text:label(p.to)+" · Ajuste perfecto. Revise columnas duplicadas y relaciones deterministas. No se interpreta f² ni la significación de esta ecuación.",plain:""});continue;
+    }
     const sig=pathSig(r,p.from,p.to),sign=p.beta>0?"positiva":p.beta<0?"negativa":"nula";
     items.push({worst:sig===false?"bad":"info",text:label(p.from)+" → "+label(p.to)+": relación "+sign+" (β = "+f2(p.beta)+")"+
       (sig===true?"; el intervalo bootstrap al 95 % no incluye el cero, así que la relación es distinta de cero en este análisis.":
        sig===false?"; el intervalo bootstrap al 95 % incluye el cero: los datos no permiten afirmar que la relación exista.":
+       r.boot_metadata?.nboot<r.boot_metadata?.nboot_minimum?
+       "; remuestras insuficientes ("+r.boot_metadata.nboot+" válidas de "+r.boot_metadata.nboot_requested+", mínimo "+r.boot_metadata.nboot_minimum+"). Revise la variabilidad de los indicadores.":
        "; sin bootstrap no puede valorarse si es distinta de cero."),plain:""});
   }
   if(pathRows(r).length)items.push({worst:"info",text:BETA_PLAIN,plain:""});
@@ -1021,6 +1073,22 @@ function renderResults(r, prep) {
     (r.information_criteria||[]).map(block=>output("Criterios de información"+(typeof block.section==="string"&&block.section?" · "+pretty(block.section):""),
       block.rows,"Criterios calculados por SEMinR.")).join("")+
     output("Correlaciones entre constructos",r.construct_correlations,"Matriz de correlaciones de las puntuaciones de los constructos.");
+    if(!estimationFlagsOff){
+      const links=document.createElement("div");
+      links.className="case-actions";
+      for(const [text,stage] of [["Interpretar y exportar","estimate"],["Evaluar predicción","advanced"],["Explorar condiciones necesarias (opcional)","nca"]]){
+        const btn=document.createElement("button");
+        btn.type="button";btn.className="btn nav";btn.textContent=text;
+        btn.onclick=()=>{
+          if(busy)return;
+          if(stage==="estimate"){$("export").focus();return;}
+          if(stage==="advanced"){$("x-kind").value="predict";$("x-kind").onchange();}
+          openStage(stages.find(b=>b.dataset.tab===stage),true);
+        };
+        links.appendChild(btn);
+      }
+      $("results").appendChild(links);
+    }
   } finally { estimationFlagsOff=false; }
   /* Los descriptivos, las correlaciones entre indicadores y los ausentes por indicador ya figuran en Datos › Descriptivo y
      Diagnóstico previo (calculados igual con cualquier motor); no se repiten aquí. Siguen en el JSON exportado. */
@@ -1658,7 +1726,7 @@ function renderExtraControls() {
       '<label class="chk"><input type="checkbox" id="x-confirm">Confirmo que ambos grupos usan el mismo instrumento y una codificación comparable (paso configural).</label>'
   }[kind];
   c.innerHTML=html;
-  $("x-intro").textContent=XINTRO[kind];
+  $("x-intro").textContent=XINTRO[kind]+(kind!=="power"&&cfgPlsc()?" Este módulo usa compuestos PLS locales sin corrección PLSc.":"");
   if(kind==="ipma"||kind==="bipma"||kind==="ncarob")xOptions("x-target",names,names.at(-1)?.[0]);
   if(["modmed"].includes(kind)){
     for(const [id,i] of [["x-x",0],["x-m",1],["x-y",2],["x-w",3]])xOptions(id,names,names[Math.min(i,names.length-1)]?.[0]);
@@ -1749,7 +1817,8 @@ function renderExtra(kind,result,request) {
     head=resultCard("PLSpredict · "+result.folds+" pliegues",result.constructs.map(c=>c.valoracion.split(" · ")[0].replace("Poder predictivo ","")+(c.valoracion.includes(" · ")?" (evidencia mixta)":"")).join(" / "),
       "Valoración por constructo endógeno frente al modelo lineal"+(q2mix.length?". Evidencia mixta: "+q2mix.map(c=>label(c.construct)+" ("+(c.Q2_no_positivo??"algún")+" de "+c.indicadores+" indicadores no superan a la media, Q²predict ≤ 0)").join("; "):". Todos los indicadores superan a la media (Q²predict > 0)"));
     body=figBlock(figureHtml("plspredict","PLSpredict · RMSE por indicador",svgPredict(result),"PLS frente al modelo lineal; menor es mejor."))+output("Valoración por constructo",result.constructs.map(r=>({...r,construct:label(r.construct)})),"Número de indicadores en que PLS tiene menor RMSE que el modelo lineal.",{open:true})+
-      output("Predicción fuera de muestra (indicadores)",result.metrics.map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE (%) de PLS y del modelo lineal (LM); MEAN_RMSE usa la media de entrenamiento.",{open:true})+
+      output("Predicción fuera de muestra (indicadores)",result.metrics.map(r=>({...r,indicator:pretty(r.indicator)})),"Error de la predicción media por persona. MAPE omite ceros y solo es interpretable en escalas de razón.",{open:true})+
+      (result.pooled?.length?output("Errores agregados",result.pooled,"Todas las predicciones fuera de muestra.")+output("Errores por repetición",result.by_rep,"Métricas separadas por partición."):"")+
       output("Ajuste dentro de muestra (contexto)",result.insample.map(r=>({...r,indicator:pretty(r.indicator)})),"Error dentro de muestra frente al error fuera de muestra: una gran diferencia indica sobreajuste.");
   } else if(kind==="cvpat") {
     const g=result.cvpat.filter(r=>r.construct==="Global"&&!/muestral/.test(r.benchmark));
@@ -2403,13 +2472,16 @@ function extraTables(kind,res){
     bipma:[["BIPMA por constructo",lab(res.bipma||[]),"IPMA junto con la necesidad (NCA, CE-FDH)."]],
     predict:[["Valoración PLSpredict por constructo",lab(res.constructs||[]),"Indicadores en que PLS tiene menor RMSE que el modelo lineal."],
       ["Predicción fuera de muestra (indicadores)",(res.metrics||[]).map(r=>({...r,indicator:pretty(r.indicator)})),"RMSE, MAE y MAPE de PLS y del modelo lineal."],
+      ["Errores agregados",res.pooled||[],"Todas las predicciones fuera de muestra."],
+      ["Errores por repetición",res.by_rep||[],"Métricas por repetición."],
+      ["Pliegues de PLSpredict",res.fold_log||[],"Convergencia por pliegue."],
       ["Ajuste dentro de muestra (contexto)",(res.insample||[]).map(r=>({...r,indicator:pretty(r.indicator)})),"Error dentro de muestra frente al error fuera de muestra."]],
-    cvpat:[["CVPAT",lab(res.cvpat||[]),"Diferencia de pérdida media (PLS − referencia); negativa favorece al modelo."]],
+    cvpat:[["Pliegues de CVPAT",res.fold_log||[],"Convergencia por pliegue."],["CVPAT",lab(res.cvpat||[]),"Diferencia de pérdida media (PLS − referencia); negativa favorece al modelo."]],
     indirect:[["Efectos indirectos específicos",(res.effects||[]).map(({from,to,...r})=>({...r,path:String(r.path).split(" → ").map(label).join(" → ")})),"Percentiles bootstrap al 95 %."]],
     modmed:[["Índice de mediación moderada",res.index||[],"Índice de Hayes (2015)."],["Efectos indirectos condicionales",res.conditional||[],"Moderador en −1, 0 y +1 DE."],["Coeficientes del modelo",res.coefficients||[],"Coeficientes del índice y de los efectos condicionales."],["Ecuaciones estimadas",res.equations||[],"Predictores de cada ecuación."]],
     fimix:[["Criterios de información FIMIX-PLS",res.criteria||[],"Menor es mejor en AIC y BIC; EN ≥ 0,50 indica segmentos separados."],["Segmentos",res.segments||[],"Tamaño de cada segmento."],
       ["Trayectorias por segmento",(res.paths||[]).map(r=>({...r,from:label(r.from),to:label(r.to)})),"Coeficientes por segmento."]],
-    micom:[["MICOM, pasos 2 y 3",lab(res.micom||[]),"Paso 2 frente al percentil 5; paso 3 frente al IC 95 % de la permutación."]],
+    micom:[["MICOM, pasos 2 y 3",lab(res.micom||[]),"Paso 2 frente al percentil 5; paso 3 con p bilateral de permutación."]],
     ncarob:[["Robustez de NCA",lab(res.robustness||[]),"Comprobaciones del ítem 36 de SCoRe."]],
     power:[["Potencia de NCA",res.power||[],"Proporción de réplicas con p < 0,05."]]
   }[kind]||[];

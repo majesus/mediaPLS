@@ -249,6 +249,10 @@ def ipma(data, spec, target, nboot=0, seed=1, scale=None):
     def total(pc, x):
         return sum(_path_value(pc, t) for t in all_paths(spec, x, target))
     scores100, wlog = _scores100(data, spec, fit, scale)
+    affected = [c for c in [target, *_antecedents(spec, target)] if c in wlog or
+                not np.all((scores100[c]>=-1e-9) & (scores100[c]<=100+1e-9))]
+    if affected:
+        raise ValueError("Desempeño no interpretable en "+", ".join(affected)+". Revise pesos negativos, orientación y escala antes de asignar prioridades.")
     perf = {c: float(v.mean()) for c, v in scores100.items()}
     pc = fit["path_coefficients"]
     rows = []
@@ -339,7 +343,7 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         nz = a != 0
         mape = lambda q: float(np.mean(np.abs((a[nz] - q[nz]) / a[nz])) * 100) if nz.any() else float("nan")
         r = m.to_dict()
-        r.update({"MEAN_RMSE": float(np.sqrt(np.mean((a - mn) ** 2))),
+        r.update({"mape_n": int(nz.sum()), "mape_zeros": int((~nz).sum()), "MEAN_RMSE": float(np.sqrt(np.mean((a - mn) ** 2))),
                   "PLS_MAPE": mape(p), "LM_MAPE": mape(l)})
         rows.append(r)
         e = a - insample[it].to_numpy()
@@ -364,7 +368,9 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
         if 0 < c["Q2_no_positivo"] < c["indicadores"]:
             lectura.append(f"{c['construct']}: evidencia mixta: {c['Q2_no_positivo']} de {c['indicadores']} indicadores no superan a la media de entrenamiento (Q²predict ≤ 0), aunque se comparen bien con el modelo lineal.")
     lectura.append(f"Configuración: {folds} pliegues, {repetitions} repetición(es), semilla {seed}, esquema de antecedentes directos (DA); la media y el modelo lineal se calculan solo con los datos de entrenamiento.")
-    return {"metrics": rows, "insample": ins, "constructs": cons, "folds": folds,
+    lectura.append("Las métricas principales evalúan la predicción media por persona. El error agregado incluye cada predicción de cada repetición. MAPE omite ceros y requiere una escala de razón.")
+    return {"metrics": rows, "fold_log": res["fold_log"].to_dict(orient="records"),
+            "pooled": res["pooled"], "by_rep": res["by_rep"], "insample": ins, "constructs": cons, "folds": folds,
             "repetitions": repetitions, "seed": seed, "esquema": "DA",
             "predictions": pred.round(6).to_dict(orient="records"), "lectura": lectura}
 
@@ -384,6 +390,7 @@ def _cvpat_paired_t(d, scale=1.0):
 def cvpat(data, spec, folds=10, seed=20260712):
     rng = np.random.default_rng(seed)
     n = len(data)
+    fold_log = []
     fold = pls._make_folds(n, folds, rng)
     endo = pls._endogenous_constructs(spec)
     items = {c: spec.constructs[c]["indicators"] for c in endo}
@@ -391,7 +398,8 @@ def cvpat(data, spec, folds=10, seed=20260712):
     for k in range(folds):
         te, tr = np.where(fold == k)[0], np.where(fold != k)[0]
         train, test = data.iloc[tr], data.iloc[te]
-        fit = pls.fit_plspm(train, spec)
+        fit = pls.checked_fold(train, spec, 1, k+1)
+        fold_log.append(dict(fold=k+1, repetition=1, **fit["engine"]))
         pp = pls.predict_endogenous_indicators(test, fit, spec)
         lp = _lm_da(train, test, spec)
         for c in endo:
@@ -429,7 +437,7 @@ def cvpat(data, spec, folds=10, seed=20260712):
     lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] >= .05]
     if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
         lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
-    return {"cvpat": rows, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
+    return {"cvpat": rows, "fold_log": fold_log, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
             "nota": "Validación cruzada con 1 repetición. La pérdida global da el mismo peso a cada indicador endógeno. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: media de entrenamiento de cada indicador endógeno (definición de seminrExtras::assess_cvpat; no se ha contrastado con el texto original de Liengaard et al., 2021)."}
 
 # ---------------------------------------------------------------- moderated mediation
@@ -690,7 +698,7 @@ def micom(data, spec, groups, perms, seed, progress=None):
             pcs = np.array(perm_c[c])
             q = float(np.quantile(pcs, .05))
             r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
-                      "paso2": bool(obs[c] >= q), "paso2_estado": "Evaluado",
+                      "paso2": bool((pcs <= obs[c]).mean() >= .05), "paso2_estado": "Evaluado",
                       "perm_solicitadas": perms, "perm_validas": len(pcs), "perm_descartadas": perms - len(pcs)})
         else:
             r.update({"c_corr": obs[c], "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
@@ -701,7 +709,7 @@ def micom(data, spec, groups, perms, seed, progress=None):
                   "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
                   "dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi),
                   "p_varianza": float((np.abs(pv[c]) >= abs(var_d[c])).mean()),
-                  "paso3_media": bool(lo <= mean_d[c] <= hi), "paso3_var": bool(vlo <= var_d[c] <= vhi)})
+                  "paso3_media": bool((np.abs(pm[c]) >= abs(mean_d[c])).mean() >= .05), "paso3_var": bool((np.abs(pv[c]) >= abs(var_d[c])).mean() >= .05)})
         r["resultado"] = ("No evaluable" if r["paso2"] is None else
                           "Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
                           "Invariancia parcial" if r["paso2"] else "Sin invariancia composicional")
@@ -723,7 +731,7 @@ def micom(data, spec, groups, perms, seed, progress=None):
         lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
             "permutations": perms, "evaluable": not unk, "lectura": lectura,
-            "nota": "Los pasos 2 y 3 se evalúan por permutación; el paso 3 usa las ponderaciones del modelo conjunto."}
+            "nota": "Se rechaza con p < 0,05. Se cuentan empates en la cola inferior del paso 2 y en ambas colas absolutas del paso 3. Los intervalos son referencias de permutación. el paso 3 usa las ponderaciones del modelo conjunto."}
 
 
 # ---------------------------------------------------------------- NCA: BIPMA, robustness and power

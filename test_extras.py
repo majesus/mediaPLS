@@ -260,3 +260,17 @@ for c in rp7["constructs"]:
     assert c["Q2_no_positivo"] == q2n and (("Q² ≤ 0" in c["valoracion"]) == (q2n > 0))
 assert extras._es(0.1234) == "0,123" and extras._ep(0.0004) == "< 0,001" and extras._ep(0.05) == "= 0,050"
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")
+
+# Ningún pliegue sin convergencia puede alimentar los indicadores publicados.
+from unittest.mock import patch
+for action in ("predict", "cvpat"):
+    with patch.object(bridge.pls, "fit_plspm", return_value={
+        "engine": dict(converged=False, iterations=1000, tol=1e-7)
+    }):
+        try:
+            call(action, folds=5)
+        except ValueError as exc:
+            assert "pliegue 1 sin convergencia" in str(exc), str(exc)
+        else:
+            raise AssertionError(action + " aceptó un pliegue no convergente")
+print("PASS: bloqueo de predicciones no convergentes")
