@@ -7,7 +7,7 @@ async function initialize(){
   const instance=await loadPyodide({indexURL});
   await instance.loadPackage(["numpy","pandas","pyyaml"]);
   for(const name of ["plspm_fallback.py","nca_fallback.py","extras.py","bridge.py"]){
-    const r=await fetch(new URL("assets/py/"+name+"?v=8",self.location.href));
+    const r=await fetch(new URL("assets/py/"+name+"?v=9",self.location.href));
     if(!r.ok)throw Error("No se pudo cargar "+name);
     instance.FS.writeFile(name,await r.text());
   }
@@ -21,7 +21,9 @@ self.onmessage=async e=>{
     p.globals.set("payload_json",JSON.stringify(e.data.payload));
     p.globals.set("report_progress",phase=>self.postMessage({id:e.data.id,phase}));
     const raw=await p.runPythonAsync("dispatch(payload_json, report_progress)");
-    self.postMessage({id:e.data.id,result:JSON.parse(raw)});
+    const result=JSON.parse(raw);
+    if(result.runtime)result.runtime.pyodide=p.version;
+    self.postMessage({id:e.data.id,result});
   }catch(err){
     self.postMessage({id:e.data.id,error:String(err.message||err)});
   }finally{

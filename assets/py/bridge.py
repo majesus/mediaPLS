@@ -2,6 +2,7 @@
 import io
 import json
 import math
+import platform
 import numpy as np
 import pandas as pd
 import plspm_fallback as pls
@@ -167,4 +168,11 @@ def dispatch(raw, progress=lambda _: None):
     payload=json.loads(raw)
     a=payload["action"]
     result=estimate(payload, progress) if a=="estimate" else necessity(payload, progress) if a=="nca" else extra(payload, progress)
+    # Pyodide is reported by the browser adapter.
+    result["runtime"] = {
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "pandas": pd.__version__,
+        "pls": pls.ENGINE_VERSION if a != "power" else None,
+    }
     return json.dumps(clean(result),allow_nan=False)

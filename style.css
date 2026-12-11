@@ -293,3 +293,12 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .tabs .tab-save:focus-visible{outline:2px solid var(--dark);outline-offset:-4px}
 .tabs .tab-save:disabled{opacity:.55;cursor:wait}
 @media(max-width:560px){.tabs.tabs6{grid-template-columns:repeat(3,minmax(0,1fr))}.tabs.tabs6 button:nth-child(n+4){border-bottom:1px solid var(--dark)}.tabs.tabs6 .tab-save{grid-column:1/-1;flex-direction:row;gap:8px;min-height:44px;border-bottom:0}.tabs.tabs6 .tab-save em{font-size:20px}}
+
+.methods{border-block:2px solid currentColor;padding:1rem 0;margin:1.2rem 0}
+.method-list{margin:0 0 .75rem}
+.method-list>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:.25rem 1rem;border-bottom:1px solid #ddd9d2;padding:.65rem 0}
+.method-list dt{font-weight:800}.method-list dd{margin:0;overflow-wrap:anywhere}
+.method-list .method-cites{display:block;font-size:.81rem;margin-top:.25rem}
+.methods details{margin-bottom:.75rem}
+#methods-refs-list a{overflow-wrap:anywhere}
+@media(max-width:600px){.method-list>div{grid-template-columns:minmax(0,1fr)}}

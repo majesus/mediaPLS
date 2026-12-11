@@ -52,5 +52,5 @@ mediapls_nca_robustness <- function(data, outcome, conditions, perms, seed, prog
     finish()
     out
   })
-  list(version = as.character(utils::packageVersion("NCA")), rows = rows, perms = perms, seed = seed)
+  list(version = as.character(utils::packageVersion("NCA")), R=R.version.string, rows = rows, perms = perms, seed = seed)
 }
