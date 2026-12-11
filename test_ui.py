@@ -77,11 +77,14 @@ with sync_playwright() as p:
             details.get_by_text("Motor local en Python · solo PLS-SEM clásico con reflectivos", exact=True).last.click()
             page.keyboard.press("Escape")
             page.locator("#run").click()
-            page.locator("#results h3").first.wait_for(timeout=300000)
-            text = page.locator("#results").inner_text()
-            assert "PLS-PM local" in text, text[:400]
+            # status() escribe «Estimación completada · <motor>» al terminar; el texto del motor en #results puede estar
+            # dentro de un <details> plegado (inner_text no lo incluye), por eso se usa text_content.
+            page.wait_for_function("/Estimación completada|rror/.test(document.querySelector('#status').textContent)", timeout=300000)
+            final = page.locator("#status").text_content()
+            assert "Estimación completada · PLS-PM local (Python)" in final, final
+            assert "PLS-PM local" in page.locator("#results").text_content()
             assert not errors, errors
-            print("Python engine status:", page.locator("#status").inner_text())
+            print("Python engine status:", final)
         if os.getenv("WEBR_TEST") and width == 1280:
             page.locator("#run").click()
             page.wait_for_function("document.querySelector('#run').disabled === false", timeout=240000)
