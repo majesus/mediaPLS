@@ -534,6 +534,8 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     for(const text of [w.api.buildReport(),w.api.buildReport({quarto:true})]) {
       assert.match(text,/rango teórico declarado de 1 a 7/);
       assert.match(text,/dos referencias: la media de entrenamiento de cada indicador endógeno/);
+      assert.match(text,/contraste unilateral de menor pérdida/);
+      assert.match(text,/valor p bilateral para alertar de mayor pérdida frente a LM/);
       assert.match(text,/Pendientes simples · Utilidad/);
       assert.match(text,/Invariancia de medida \(MICOM\)/);
       assert.match(text,/Comparación de trayectorias/);
@@ -543,6 +545,21 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
      const rep=w.api.buildReport();assert.match(rep,/\*\*Solución PLSc inadmisible\.\*\*/);
      const i0=rep.indexOf("Solución PLSc inadmisible"),est=rep.slice(i0,rep.slice(i0).search(/\n#{2,3} /)+i0);assert.match(est,/Trayectorias/);assert.match(est,/Cargas externas/);
      assert.doesNotMatch(est,/[✓▲✕]/);rr.admissibility=keep;}
+    // El informe principal no confunde el adaptador WebR con bootstrap_model nativo.
+    {
+      const fit=w.api.state.result, cfg=fit.contract, r=fit.results;
+      const keep={engine:fit.engine,reps:cfg.bootstrap,runtime:r.runtime};
+      fit.engine="r";cfg.bootstrap=200;
+      r.runtime={bootstrap:"mediaPLS (adaptador secuencial con reestimación en SEMinR)"};
+      const section=()=>w.api.buildReport().split("### 1.3 Estimación y remuestreo")[1].split("### 1.4")[0];
+      assert.match(section(),/Implementación del remuestreo: mediaPLS \(adaptador secuencial/);
+      assert.doesNotMatch(section(),/seminr::bootstrap_model/);
+      r.runtime={bootstrap:"seminr::bootstrap_model"};
+      assert.match(section(),/Implementación del remuestreo: seminr::bootstrap_model/);
+      delete r.runtime.bootstrap;
+      assert.match(section(),/no registró qué implementación de remuestreo se usó/);
+      fit.engine=keep.engine;cfg.bootstrap=keep.reps;r.runtime=keep.runtime;
+    }
     // Atribuir por resultado: cSEM no es motor de ningún cálculo del navegador.
     w.api.tab("audit");
     const ledger=doc.getElementById("methods-results");

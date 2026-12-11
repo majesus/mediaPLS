@@ -2101,7 +2101,7 @@ const REFS={
   numpy: "Harris, C. R., et al. (2020). Array programming with NumPy. *Nature, 585*, 357–362. https://doi.org/10.1038/s41586-020-2649-2",
   reset: "Ramsey, J. B. (1969). Tests for specification errors in classical linear least-squares regression analysis. *JRSS B, 31*(2), 350–371. https://doi.org/10.1111/j.2517-6161.1969.tb00796.x",
   score: "Dul, J. *SCoRe checklist*, ítem 36. https://jandul.github.io/NCA/score-checklist/",
-  chin: "Chin, W. W., y Dibbern, J. (2010). An introduction to a permutation based procedure for multi-group PLS analysis. En *Handbook of Partial Least Squares* (pp. 171–193). [Springer](https://link.springer.com/book/10.1007/978-3-540-32827-8?page=1).",
+  chin: "Chin, W. W., y Dibbern, J. (2010). An introduction to a permutation based procedure for multi-group PLS analysis. En *Handbook of Partial Least Squares* (pp. 171–193). https://doi.org/10.1007/978-3-540-32827-8_8",
   hair2022:"Hair, J. F., Hult, G. T. M., Ringle, C. M., y Sarstedt, M. (2022). *A primer on partial least squares structural equation modeling (PLS-SEM)* (3.ª ed.). Sage.",
   htmt:"Henseler, J., Ringle, C. M., y Sarstedt, M. (2015). A new criterion for assessing discriminant validity in variance-based structural equation modeling. *Journal of the Academy of Marketing Science, 43*(1), 115–135.",
   fl:"Fornell, C., y Larcker, D. F. (1981). Evaluating structural equation models with unobservable variables and measurement error. *Journal of Marketing Research, 18*(1), 39–50.",
@@ -2120,9 +2120,10 @@ const REFS={
 };
 const XREFS={ipma:["ipma"],bipma:["bipma","nca"],predict:["predict"],cvpat:["cvpat"],indirect:["hair2022"],modmed:["hayes","twostage"],fimix:["fimix"],micom:["micom"],ncarob:["nca","score"],power:["nca"]};
 
+const CVPAT_TESTS="Prueba t emparejada de pérdidas: contraste unilateral de menor pérdida de PLS frente a dos referencias: la media de entrenamiento de cada indicador endógeno (IA) y el modelo lineal de antecedentes directos (LM). Como comprobación adicional de mediaPLS, se usa el valor p bilateral para alertar de mayor pérdida frente a LM cuando la diferencia PLS − LM es positiva.";
 const METHOD_ORIGIN={
   predict:"Validación cruzada de antecedentes directos frente a regresión lineal (PLSpredict)",
-  cvpat:"Validación cruzada; prueba t emparejada unilateral de pérdidas (CVPAT)",
+  cvpat:"Validación cruzada (CVPAT). "+CVPAT_TESTS,
   indirect:"Producto de coeficientes por cadena; intervalos percentil bootstrap",
   modmed:"Índice de Hayes con interacción en dos etapas; bootstrap",
   fimix:"Mezcla finita por EM sobre puntuaciones PLS-PM (exploratorio)",
@@ -2237,7 +2238,7 @@ function xMethod(kind,res,o,meta){
     ipma:"Mapa de importancia y desempeño (IPMA; Ringle y Sarstedt, 2016) para "+L(o.target)+": importancia = efecto total no estandarizado sobre el constructo objetivo; desempeño = media de las puntuaciones reescaladas a 0–100 con el "+scale+".",
     bipma:"BIPMA (Richter et al., 2020) para "+L(o.target)+": importancia y desempeño del IPMA ("+scale+") junto con la necesidad de NCA (CE-FDH sobre puntuaciones 0–100, alcance empírico, prueba de permutación con "+o.perms+" permutaciones, nivel objetivo del resultado = "+o.level+" % de su rango). Se considera respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; falta siempre el argumento teórico.",
     predict:"PLSpredict (Shmueli et al., 2019): validación cruzada con "+o.folds+" pliegues y "+o.repetitions+" repetición(es), esquema de antecedentes directos; el modelo lineal de referencia usa los indicadores de los antecedentes directos; se informan RMSE, MAE, MAPE y Q²predict.",
-    cvpat:"CVPAT (Liengaard et al., 2021): validación cruzada con "+o.folds+" pliegues; pérdida cuadrática media por caso, con el mismo peso para cada indicador endógeno en el cálculo global. La prueba t emparejada unilateral compara PLS con dos referencias: la media de entrenamiento de cada indicador endógeno (IA) y el modelo lineal de antecedentes directos (LM).",
+    cvpat:"CVPAT (Liengaard et al., 2021): validación cruzada con "+o.folds+" pliegues; pérdida cuadrática media por caso, con el mismo peso para cada indicador endógeno en el cálculo global. "+CVPAT_TESTS,
     indirect:"Efectos indirectos específicos con intervalos percentil bootstrap al 95 % ("+o.reps+" remuestras); se informan el efecto indirecto, el directo y el total de cada cadena de mediación.",
     modmed:"Mediación moderada (Hayes, 2015) con interacción en dos etapas (Henseler y Chin, 2010): X = "+L(o.x)+", M = "+L(o.m)+", Y = "+L(o.y)+", moderador = "+L(o.w)+" en la "+(o.stage==="first"?"primera":"segunda")+" etapa; "+o.reps+" remuestras bootstrap solicitadas, "+res.n_boot_valid+" válidas. Las dos ecuaciones conservan los antecedentes del grafo e incluyen el efecto principal del moderador en el tramo moderado. Los efectos condicionales se evalúan en −1, 0 y +1 desviaciones típicas.",
     fimix:"FIMIX-PLS exploratorio (implementación propia sobre las puntuaciones del PLS-PM; cf. Becker et al., 2013): hasta "+o.kmax+" segmentos, "+o.starts+" inicios aleatorios, selección por criterios de información"+(o.k?" (solución fijada en K = "+o.k+")":" (menor BIC)")+". Los segmentos son una hipótesis a confirmar, no una conclusión.",
@@ -2295,7 +2296,9 @@ function buildReport(opts={}){
   for(const d of diagReport())T(d.t,d.rows,d.note,{own:true});
   out.push("### 1.3 Estimación y remuestreo","",
     "La estimación se realizó con "+MD(r.engine||R.engine||"el motor seleccionado")+(r.version?" "+MD(r.version):"")+" ("+MD(r.R||"")+")"+(cfg.estimator==="plsc"?", con PLS consistente (PLSc; Dijkstra y Henseler, 2015): los constructos reflectivos se trataron como factores comunes y sus cargas y trayectorias se corrigieron por la fiabilidad (ρA)"+(formative?"; los formativos se estimaron como compuestos en Modo B":"")+". ":", con puntuaciones de composición "+(formative?"en Modo A y Modo B":"en Modo A")+" (PLS-SEM clásico, sin corrección PLSc). ")+
-    (cfg.bootstrap>0?"Se aplicó bootstrap con "+cfg.bootstrap+" remuestras y semilla "+cfg.seed+" (intervalos percentil bilaterales al 95 %).":"No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
+    (cfg.bootstrap>0?"Se solicitaron "+cfg.bootstrap+" remuestras bootstrap, con semilla "+cfg.seed+". Se informan intervalos percentil bilaterales al 95 % cuando son estimables."+
+      (R.engine==="r"?(r.runtime?.bootstrap?" Implementación del remuestreo: "+MD(r.runtime.bootstrap)+".":" El proyecto no registró qué implementación de remuestreo se usó."):""):
+      " No se ejecutó bootstrap: las tablas no incluyen inferencia (intervalos ni valores p).")+
     (local?" **Esta estimación procede del motor local de mediaPLS (Python), no de SEMinR ni de cSEM; verifíquela con R nativo antes de publicar.** Una validación con un conjunto sintético se documenta en docs/validacion-r-nativo.md y no equivale a validez general.":""),"",
     "### 1.4 Criterios de evaluación","",
     "Cargas ≥ 0,708; fiabilidad compuesta entre 0,70 y 0,95; AVE ≥ 0,50; HTMT < 0,85 (puntual, a confirmar con su intervalo bootstrap, cuyo límite superior debe quedar por debajo de 1; Henseler et al., 2015); "+(r.fornell_larcker?"criterio de Fornell y Larcker (1981), solo informativo porque detecta mal la falta de validez discriminante (Henseler et al., 2015); ":"")+"VIF < 3; R² de 0,25, 0,50 y 0,75 como referencia débil, moderada y sustancial; f² de 0,02, 0,15 y 0,35; significación con intervalos que no contienen el cero o p < 0,05 (Hair et al., 2022). Son umbrales de referencia, no pruebas.","");
