@@ -34,5 +34,20 @@ R["scores100"] = call("scores100", scale_min=1, scale_max=7)
 
 R["ipma"] = call("ipma", target="C3", scale_min=1, scale_max=7)
 
+# A7-A9. Contraejemplos de la auditoría independiente (2026-12-11): alcance teórico 0-100 con el menor X observado por encima
+# del mínimo teórico, un único punto de techo y niveles del resultado que ningún caso alcanza (NA, no NN).
+import numpy as np
+import extras
+import nca_fallback as ncaf
+B100 = ncaf.Bounds(0.0, 100.0, 0.0, 100.0)
+cases = [[(20, 30), (50, 60), (80, 70)], [(8, 80), (10, 98), (90, 98)], [(30, 50), (60, 40), (90, 20)]]
+R["nca_audit"] = []
+for pts in cases:
+    x = np.array([p[0] for p in pts], float); y = np.array([p[1] for p in pts], float)
+    dd, _, _, peers = ncaf.effect_size_ce_fdh(x, y, B100)
+    bt = ncaf.bottleneck_table(peers, x, B100, 10)
+    R["nca_audit"].append({"x": x.tolist(), "y": y.tolist(), "d": dd, "levels": bt["outcome_level_pct"].tolist(),
+                           "required": [None if v == "NA" else (-1 if v == "NN" else v) for v in bt["required_condition_actual"]]})
+
 (here / "python_results_adv.json").write_text(json.dumps(R))
 print("python_results_adv.json written")

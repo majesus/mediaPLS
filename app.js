@@ -651,6 +651,8 @@ function ncaFigures(result) {
   return block("Líneas de techo","una figura por condición: condición en el eje X y resultado en el eje Y",all.filter(x=>/^Línea de techo/.test(x.title)))+
     block("Cuellos de botella","nivel mínimo de la condición exigido para cada nivel del resultado; solo condiciones con necesidad respaldada",all.filter(x=>/^Cuellos de botella/.test(x.title)));
 }
+/* Tres estados de los cuellos de botella (NCA 5.1.0): NN, mínimo estimable y NA (nivel sin soporte en los datos). */
+const NCA_NN_NA="NN indica que no se requiere un nivel mínimo para ese objetivo. NA indica que ningún caso observado alcanza ese nivel del resultado: el mínimo no puede estimarse y no equivale a NN; esas filas no tienen recuento de casos.";
 const NCA_MAGNITUDE={small:"pequeño",medium:"medio",large:"grande","very large":"muy grande"};
 /* Criterio cuantitativo de necesidad (Dul, 2016): d ≥ 0,10 y p < 0,05 en la prueba de permutación. El criterio teórico se valora aparte. */
 const ncaSupported=row=>Number.isFinite(row.d)&&row.d>=.1&&Number.isFinite(row.p_value)&&row.p_value<.05;
@@ -695,7 +697,7 @@ function renderNca(result) {
     ncaFigures(result)+output("Tamaño del efecto, prueba de permutación y veredicto",effects,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05 en la prueba de permutación. d mide el tamaño de la zona vacía bajo el techo, no un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.",{open:true})+
     output("Sensibilidad de los umbrales",sens,"¿Cambia el veredicto con umbrales más exigentes? Para la lista completa de comprobaciones (otra línea de techo, alcance teórico, atípicos) use Avanzados › Robustez NCA.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
-      "NN indica que no se requiere un nivel mínimo para ese objetivo. Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
+      NCA_NN_NA+" Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
     (omitted.length?'<p class="hint">No se muestran cuellos de botella de '+esc(omitted.join(", "))+': solo se interpretan para condiciones con necesidad respaldada.</p>':"")+
     output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
@@ -1940,7 +1942,7 @@ function buildReport(opts={}){
     for(const figure of ncaFigureEntries(n))F(figure.title,extractSvgs(figure.html)[0]);
     T("Tamaño del efecto, prueba de permutación y veredicto",t.effects,"Necesidad en tipo: d ≥ 0,10 y p < 0,05. d no es un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.");
     T("Sensibilidad de los umbrales",t.sens,"Veredicto con umbrales alternativos fijados antes del análisis.");
-    for(const [id,rows] of Object.entries(n.bottlenecks||{}).filter(([id])=>t.shown.includes(id)))T("Cuellos de botella · "+label(id),rows,"NN indica que no se requiere un nivel mínimo.");
+    for(const [id,rows] of Object.entries(n.bottlenecks||{}).filter(([id])=>t.shown.includes(id)))T("Cuellos de botella · "+label(id),rows,NCA_NN_NA);
     if(t.omitted.length)out.push("No se muestran cuellos de botella de "+t.omitted.join(", ")+": solo se interpretan con necesidad respaldada.","");
     out.push("**Preguntas teóricas de NCA** (por qué la condición habilita, por qué su ausencia impide el resultado y por qué no se compensa).","");
     ["nq1","nq2","nq3"].forEach((id,i)=>out.push((i+1)+". "+($(id)&&$(id).value.trim()?MD($(id).value.trim()):"**[COMPLETAR]**")));out.push("");}

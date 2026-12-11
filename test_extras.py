@@ -147,5 +147,63 @@ fit2 = _pls.fit_plspm(d2, spec2)
 sc2, _ = extras._scores100(d2, spec2, fit2)
 for c in sc2:
     assert np.corrcoef(sc2[c], fit2["scores"][c])[0, 1] > 1 - 1e-10, c
+
+# ---------------------------------------------------------------- Regresiones de la auditoría independiente (2026-12-11)
+import nca_fallback as _ncaf
+B100 = _ncaf.Bounds(0.0, 100.0, 0.0, 100.0)
+# PLS-01: CE-FDH con alcance teórico = NCA 5.1.0 (p_ce_ceiling + p_scope_ceiling). Valores de referencia calculados con
+# esas rutinas: 5900/10000 y 1020/10000; un único punto de techo con Y por debajo del máximo teórico: 6500/10000.
+for pts, ref in (([(20, 30), (50, 60), (80, 70)], .59), ([(8, 80), (10, 98), (90, 98)], .102), ([(30, 50), (60, 40), (90, 20)], .65)):
+    xx, yy = np.array([p[0] for p in pts], float), np.array([p[1] for p in pts], float)
+    assert math.isclose(_ncaf.effect_size_ce_fdh(xx, yy, B100)[0], ref, abs_tol=1e-12), (pts, ref)
+    # Con alcance empírico el resultado no cambia respecto del motor original (el primer punto del techo está en el mínimo).
+    eb = _ncaf._empirical_bounds(xx, yy)
+    assert eb.x_min == min(p[0] for p in pts)
+# La prueba de permutación usa la misma geometría que d (misma secuencia aleatoria que permutation_pvalue).
+rng_t = np.random.default_rng(3); xt = rng_t.uniform(20, 90, 25); yt = np.minimum(rng_t.uniform(10, 95, 25), xt + 10)
+dt = pd.DataFrame({"X": xt, "Y": yt}); bfile = {"X": {"min": 0, "max": 100}, "Y": {"min": 0, "max": 100}}
+res_t = _ncaf.run_nca(dt, "Y", ["X"], "theoretical", bfile, 199, 11, 10)["effect_sizes"].iloc[0]
+d_t = extras._ce_fdh_effect(xt, yt, B100)[0]; rr = np.random.default_rng(11)
+cnt = sum(extras._ce_fdh_effect(xt[rr.permutation(25)], yt, B100)[0] >= d_t for _ in range(199))
+assert math.isclose(res_t["d"], d_t) and math.isclose(res_t["p_value"], (cnt + 1) / 200)
+# Puntuaciones fuera del alcance declarado: no se calcula la zona de techo.
+try:
+    extras._ce_fdh_effect(np.array([-5., 50.]), np.array([10., 60.]), B100); raise AssertionError("debió fallar")
+except ValueError:
+    pass
+# PLS-02: tres estados en los cuellos de botella. Y = 80, 90 y 100 no están soportados por ningún caso: NA sin recuento.
+xx, yy = np.array([20., 50., 80.]), np.array([30., 60., 70.])
+bt = _ncaf.bottleneck_table(_ncaf.effect_size_ce_fdh(xx, yy, B100)[3], xx, B100, 10).to_dict(orient="records")
+by = {r["outcome_level_pct"]: r for r in bt}
+assert all(by[l]["required_condition_pct"] == "NA" and by[l]["n_cases_below"] is None for l in (80.0, 90.0, 100.0))
+assert by[70.0]["required_condition_actual"] == 80.0 and by[70.0]["n_cases_below"] == 2
+assert by[0.0]["required_condition_actual"] == 20.0 and by[0.0]["n_cases_below"] == 0
+bt0 = _ncaf.bottleneck_table([(0.0, 40.0), (50.0, 70.0)], np.array([0., 50.]), B100, 10).to_dict(orient="records")
+assert bt0[0]["required_condition_pct"] == "NN" and bt0[4]["required_condition_pct"] == "NN" and bt0[5]["required_condition_pct"] == 50.0
+# Gráfico del NCA principal con alcance teórico: la línea empieza en el mínimo teórico (misma geometría que el área).
+pn = json.loads(bridge.dispatch(json.dumps({"action": "nca", "csv": df.to_csv(index=False), "contract": cfg, "scale": [1, 7],
+                                            "outcome": "C3", "conditions": ["C1"], "ceiling": "ce_fdh", "perms": 20, "seed": 3})))
+assert pn["plots"]["C1"]["ceiling"][0][0] == 0.0
+# PLS-03: una escala declarada incompatible con los datos se rechaza antes de transformar (sin recortar), en todos los módulos.
+for action, extra_opts in (("ipma", {"target": "C3"}), ("bipma", {"target": "C3", "perms": 20}), ("ncarob", {"outcome": "C3", "perms": 20}), ("scores100", {})):
+    try:
+        call(action, scale_min=1, scale_max=5, **extra_opts); raise AssertionError(action)
+    except ValueError as e:
+        assert "no es compatible" in str(e) and "I0 (rango observado 1 a 7" in str(e), (action, str(e))
+try:
+    bridge.dispatch(json.dumps({"action": "nca", "csv": df.to_csv(index=False), "contract": cfg, "scale": [1, 5],
+                                "outcome": "C3", "conditions": ["C1"], "ceiling": "ce_fdh", "perms": 20, "seed": 3})); raise AssertionError("nca")
+except ValueError as e:
+    assert "no es compatible" in str(e)
+d67 = pd.DataFrame({f"I{j}": np.random.default_rng(j).integers(6, 8, 24) for j in range(12)})
+try:
+    extras._check_scale(d67, spec_obj, (1, 5)); raise AssertionError("escala 1-5 con datos 6-7")
+except ValueError as e:
+    assert "rango observado 6 a 7; 24 fila(s)" in str(e)
+for bad_scale in ((5, 5), (7, 1)):
+    try:
+        extras._check_scale(df, spec_obj, bad_scale); raise AssertionError(bad_scale)
+    except ValueError:
+        pass
 assert extras._es(0.1234) == "0,123" and extras._ep(0.0004) == "< 0,001" and extras._ep(0.05) == "= 0,050"
 print("PASS: IPMA, PLSpredict, CVPAT, indirect effects, moderated mediation, FIMIX-PLS, MICOM, BIPMA, NCA robustness and power")

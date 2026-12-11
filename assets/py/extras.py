@@ -169,9 +169,33 @@ def specific_indirect(data, spec, nboot, seed, progress=None):
 
 # ---------------------------------------------------------------- IPMA
 
+def _check_scale(data, spec, scale):
+    """Declared indicator scale (min, max) must contain every observed value. No clipping: an incompatible scale stops the
+    analysis before any 0-100 transformation (IPMA, BIPMA, theoretical NCA scope, robustness)."""
+    lo, hi = float(scale[0]), float(scale[1])
+    if not (math.isfinite(lo) and math.isfinite(hi)) or lo >= hi:
+        raise ValueError("Escala declarada no válida: el mínimo (%g) debe ser menor que el máximo (%g)." % (lo, hi))
+    problems, seen = [], set()
+    for cfg in spec.constructs.values():
+        for ind in cfg["indicators"]:
+            if ind in seen:
+                continue
+            seen.add(ind)
+            v = data[ind].astype(float).to_numpy()
+            bad = np.where((v < lo - 1e-9) | (v > hi + 1e-9))[0]
+            if len(bad):
+                rows = ", ".join(str(int(i) + 1) for i in bad[:8]) + (" …" if len(bad) > 8 else "")
+                problems.append("%s (rango observado %g a %g; %d fila(s) fuera de la escala: %s)" % (ind, np.nanmin(v), np.nanmax(v), len(bad), rows))
+    if problems:
+        raise ValueError("La escala declarada (%g a %g) no es compatible con los datos; no se recortan valores. Corrija la escala o los datos: " % (lo, hi)
+                         + "; ".join(problems) + ". Las filas se cuentan en los datos analizados, tras excluir casos incompletos.")
+
+
 def _scores100(data, spec, fit, scale=None):
     """Construct scores on a 0-100 scale (Ringle & Sarstedt, 2016): unstandardised weights rescaled to sum 1,
     indicators rescaled with the observed range or, if given, the declared scale (min, max)."""
+    if scale is not None:
+        _check_scale(data, spec, scale)
     out, neg = {}, []
     for c, cfg in spec.constructs.items():
         inds = cfg["indicators"]
@@ -196,6 +220,8 @@ def _scores100(data, spec, fit, scale=None):
 def _ipma_indicators(data, spec, fit, rows, scale=None):
     """IPMA at indicator level (Ringle & Sarstedt, 2016, step 5): importance = unstandardised outer weight rescaled to sum 1
     within the block x unstandardised total effect of the construct on the target; performance = mean of the indicator rescaled 0-100."""
+    if scale is not None:
+        _check_scale(data, spec, scale)
     out, skipped = [], []
     for r in rows:
         c = r["construct"]; inds = spec.constructs[c]["indicators"]
@@ -668,6 +694,64 @@ def micom(data, spec, groups, perms, seed, progress=None):
 
 # ---------------------------------------------------------------- NCA: BIPMA, robustness and power
 import nca_fallback as ncaf
+
+# Corrections to the supplied NCA engine (nca_fallback.py is an original, CC BY 4.0, and is not edited). The two functions
+# below replace ncaf.effect_size_ce_fdh and ncaf.bottleneck_table in the loaded module, so that run_nca, its permutation
+# test, the main NCA (bridge.necessity), BIPMA, the robustness checks and the power simulation share one geometry.
+
+def _ce_fdh_effect(x, y, bounds):
+    """CE-FDH d = C/S as in NCA 5.1.0 (p_ce_ceiling + p_scope_ceiling). Between the lower bound of the condition and the
+    lowest observed X no case exists, so that whole strip is empty (ceiling at the lower bound of the outcome); the original
+    engine extended the first peer leftwards and under-estimated C with a theoretical scope. With the empirical scope the
+    first peer lies on the lower bound and the result is identical to the original."""
+    if np.any(x < bounds.x_min - 1e-9) or np.any(x > bounds.x_max + 1e-9) or np.any(y < bounds.y_min - 1e-9) or np.any(y > bounds.y_max + 1e-9):
+        raise ValueError("Hay puntuaciones fuera del alcance declarado: no se calcula la zona de techo.")
+    peers = ncaf.ce_fdh_peers(x, y)
+    peers = [p for p in peers if bounds.x_min <= p[0] <= bounds.x_max]
+    if not peers:
+        raise ValueError("No peers within the declared scope bounds.")
+    scope_area = (bounds.x_max - bounds.x_min) * (bounds.y_max - bounds.y_min)
+    if scope_area <= 0:
+        raise ValueError("Degenerate scope: zero width or height.")
+    zone = (peers[0][0] - bounds.x_min) * (bounds.y_max - bounds.y_min)
+    for i, (px, py) in enumerate(peers):
+        nx = peers[i + 1][0] if i + 1 < len(peers) else bounds.x_max
+        zone += (nx - px) * (bounds.y_max - py)
+    return float(zone / scope_area), float(zone), float(scope_area), peers
+
+
+NCA_NA = "NA"
+
+
+def _bottleneck_table(peers, x_all, bounds, steps):
+    """Bottleneck table with three states (NCA 5.1.0, p_bottleneck_fdh and p_edge_cases): "NN" when no minimum is required
+    (the required X lies on the lower bound of the condition), a number when the minimum can be estimated, and "NA" when no
+    observed case reaches that outcome level (no peer above it): the minimum cannot be estimated, which is not the same as
+    NN. An NA row carries no count of cases below the minimum."""
+    rows, n = [], len(x_all)
+    for lvl in np.linspace(0, 100, steps + 1):
+        y_threshold = bounds.y_min + (lvl / 100.0) * (bounds.y_max - bounds.y_min)
+        required_x = next((px for px, py in peers if py >= y_threshold - 1e-12), None)
+        base = {"outcome_level_pct": round(float(lvl), 3)}
+        if required_x is None:
+            rows.append({**base, "required_condition_pct": NCA_NA, "required_condition_actual": NCA_NA,
+                         "pct_cases_below": None, "n_cases_below": None})
+        elif required_x <= bounds.x_min + 1e-12:
+            rows.append({**base, "required_condition_pct": "NN", "required_condition_actual": "NN",
+                         "pct_cases_below": 0.0, "n_cases_below": 0})
+        else:
+            x_range = bounds.x_max - bounds.x_min
+            below = int(np.sum(x_all < required_x))
+            rows.append({**base, "required_condition_pct": round(float(0.0 if x_range == 0 else (required_x - bounds.x_min) / x_range * 100.0), 3),
+                         "required_condition_actual": round(float(required_x), 6),
+                         "pct_cases_below": round(100.0 * below / n, 3), "n_cases_below": below})
+    out = pd.DataFrame(rows)
+    out["n_cases_below"] = pd.Series([r["n_cases_below"] for r in rows], dtype=object)  # counts stay integers next to None
+    return out
+
+
+ncaf.effect_size_ce_fdh = _ce_fdh_effect
+ncaf.bottleneck_table = _bottleneck_table
 
 
 def _antecedents(spec, target):
