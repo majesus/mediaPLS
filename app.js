@@ -515,14 +515,20 @@ function flagSummary(title,rows,columns){
   const stats=new Map(),mags=new Map();
   for(const row of rows)for(const key of columns){
     const mr=RULES.find(q=>q.mag&&q.match(key,title)),mv=row[key];
-    if(mr&&num(mv)&&!(mr.id==="f2"&&key!=="f2"&&mv===0)){const m=mags.get(mr.id)||{rule:mr,c:new Map()};const lab=mr.mag(mv);m.c.set(lab,(m.c.get(lab)||0)+1);mags.set(mr.id,m);continue;}
+    if(mr&&num(mv)&&!(mr.id==="f2"&&key!=="f2"&&mv===0)){const m=mags.get(mr.id)||{rule:mr,c:new Map()};const lab=mr.mag(mv);m.c.set(lab,(m.c.get(lab)||0)+1);m.max=Math.max(m.max??-Infinity,mv);mags.set(mr.id,m);continue;}
     const r=cellFlag(key,row[key],row,title);
     if(!r||!r.rule||r.rule.id==="bool"||r.rule.id==="bool3")continue;
     if((r.rule.id==="ci"||r.rule.id==="micomci"||r.rule.id==="htmtci")&&/^(97\.5\s*%|ci97\.5|upper|media_ic_sup|var_ic_sup)/i.test(key)&&!/HTMT/.test(title))continue;
     const s=stats.get(r.rule.id)||{rule:r.rule,ok:0,warn:0,bad:0};
     s[r.flag]++;stats.set(r.rule.id,s);
   }
-  const magItems=[...mags.values()].map(m=>({text:(m.rule.id==="r2"?"R²: ":"f²: ")+[...m.c].map(([l,n])=>n+" "+l).join(", ")+".",plain:m.rule.plain,worst:"info"}));
+  const f2Text=c=>{ /* Sustantivo explícito, concordancia en número y orden de mayor a menor magnitud. */
+    const pl=n=>n===1?0:1,parts=[];
+    for(const [lab,sg,pg] of [["grande","efecto grande","efectos grandes"],["mediano","efecto mediano","efectos medianos"],["pequeño","efecto pequeño","efectos pequeños"],["inferior a 0,02","sin efecto relevante (f² < 0,02)","sin efecto relevante (f² < 0,02)"]]){
+      const n=c.get(lab);if(!n)continue;let t=n+" "+(pl(n)?pg:sg);if(parts.length&&lab!=="inferior a 0,02")t=t.replace(/ efectos? /," ");parts.push(t);}
+    return parts.length>1?parts.slice(0,-1).join(", ")+" y "+parts[parts.length-1]:parts[0];};
+  const magItems=[...mags.values()].map(m=>({text:m.rule.id==="r2"?"R²: "+[...m.c].map(([l,n])=>n+" "+l).join(", ")+".":"f²: "+f2Text(m.c)+".",
+    plain:m.rule.plain+(m.rule.id==="f2"&&m.max>1?" Un f² superior a 1 es matemáticamente posible (f² = ΔR²/(1 − R²) no está acotado), pero un valor tan alto puede indicar solapamiento entre constructos: conviene revisar el VIF y el HTMT.":""),worst:"info"}));
   return [...magItems,...[...stats.values()].map(s=>{
     const n=s.ok+s.warn+s.bad,tail=s.bad+s.warn?
       " "+(s.bad?s.bad+" no cumple"+(s.bad>1?"n":"")+(s.warn?" y ":""):"")+(s.warn?s.warn+" requiere"+(s.warn>1?"n":"")+" revisión":"")+".":" Todo en orden.";
