@@ -51,32 +51,32 @@ La interfaz se organiza en seis etapas consecutivas, con navegación al pie de c
 
 ### Estimación PLS-SEM
 
-El selector **Técnica de estimación** ofrece **PLS-SEM clásico**, que trata cada constructo como un compuesto (Modo A para los reflectivos y Modo B para los formativos), y **PLSc** (Dijkstra y Henseler, 2015), que estima los constructos reflectivos como factores comunes y mantiene los formativos como compuestos en Modo B. PLSc se aplica también a la interacción de dos etapas y a la comparación de trayectorias multigrupo. En la configuración del modelo pueden declararse **constructos de segundo orden** (dos etapas disjuntas, pesos de Modo A o B), solo con PLS clásico.
+El selector **Técnica de estimación** ofrece **PLS-SEM clásico**, que trata cada constructo como un compuesto (Modo A para los reflectivos y Modo B para los formativos), y **PLSc** (Dijkstra y Henseler, 2015), que estima los constructos reflectivos como factores comunes y mantiene los formativos como compuestos en Modo B. PLSc se aplica también a la interacción de dos etapas y a la comparación de trayectorias multigrupo. Una solución PLSc inadmisible (ρA fuera de (0, 1] o cargas estandarizadas mayores que 1) se trata de forma distinta en cada flujo: en la estimación principal se muestra un aviso rojo y no se marca ningún criterio como cumplido, pero el ajuste no se bloquea para etapas posteriores, de modo que debe revisarse antes de interpretar o publicar; en la interacción se advierte; en el multigrupo bloquea la comparación de trayectorias. El detalle figura en la sección 12 del [glosario](docs/glosario.md). En la configuración del modelo pueden declararse **constructos de segundo orden** (dos etapas disjuntas, pesos de Modo A o B), solo con PLS clásico.
 
 | Evaluación | Resultados |
 |---|---|
-| Modelo de medida | Cargas, pesos, alfa de Cronbach, ρC, ρA (SEMinR), AVE, HTMT, Fornell–Larcker, cargas cruzadas y VIF de los indicadores formativos. Los criterios de consistencia interna y validez discriminante solo se informan para bloques reflectivos |
+| Modelo de medida | Cargas, pesos, alfa de Cronbach, ρC, ρA, AVE, HTMT, Fornell–Larcker, cargas cruzadas y VIF de los indicadores formativos. Los criterios de consistencia interna y validez discriminante solo se informan para bloques reflectivos |
 | Modelo estructural | Coeficientes de trayectoria, R², f², VIF de los predictores, efectos totales e indirectos y criterios de información AIC y BIC (SEMinR) |
-| Inferencia | Bootstrap con intervalos percentiles bilaterales al 95 % para trayectorias y, con SEMinR, para cargas, pesos, HTMT y efectos totales e indirectos |
+| Inferencia | Bootstrap con intervalos percentiles bilaterales al 95 % para trayectorias y, con SEMinR, para cargas, pesos, HTMT y efectos totales e indirectos. En el HTMT, el criterio inferencial es que el límite superior del intervalo quede por debajo de 1 |
 | Linealidad | Prueba RESET (potencias 2 y 3), término cuadrático y dispersogramas para cada trayectoria |
 
 ### Análisis de condiciones necesarias (NCA)
 
-NCA se aplica a las puntuaciones del modelo estimado tras confirmar la revisión de la medida. Ofrece las líneas de techo **CE-FDH** y **CR-FDH**, el tamaño del efecto *d* con alcance empírico o teórico (puntuaciones reescaladas de 0 a 100 con la escala declarada), la prueba de permutación (199 a 10 000 permutaciones), un veredicto cuantitativo de necesidad (d ≥ 0,10 y p < 0,05), una tabla de sensibilidad a umbrales alternativos, los diagnósticos del paquete NCA y los cuellos de botella, en tabla y en figura, de las condiciones con necesidad respaldada. La interfaz recoge, para cada condición, las tres preguntas teóricas que exige el criterio de necesidad (Dul, 2016).
+NCA se aplica a las puntuaciones del modelo estimado tras confirmar la revisión de la medida. Ofrece las líneas de techo **CE-FDH** y **CR-FDH**, el tamaño del efecto *d* con alcance empírico o teórico (puntuaciones reescaladas de 0 a 100 con la escala declarada), la prueba de permutación (199 a 10 000 permutaciones), un veredicto cuantitativo de necesidad (d ≥ 0,10 y p < 0,05), una tabla de sensibilidad a umbrales alternativos, los diagnósticos del paquete NCA y los cuellos de botella, en tabla y en figura, de las condiciones con necesidad respaldada. Cada nivel del resultado se informa como NN (no exige mínimo dentro del alcance), con el mínimo estimado o como NA (ningún caso alcanza ese nivel: el mínimo no puede estimarse). Con alcance teórico, el motor local rechaza los indicadores con valores fuera de la escala declarada, sin recortarlos. La interfaz recoge, para cada condición, las tres preguntas teóricas que exige el criterio de necesidad (Dul, 2016).
 
 ### Análisis avanzados
 
-La **interacción** se estima con SEMinR en dos etapas, con bootstrap y pendientes simples en −1 DE, la media y +1 DE del moderador. El **análisis multigrupo** compara dos grupos con SEMinR (sin cSEM ni dependencias adicionales en el navegador): aplica MICOM y, si se establece la invariancia composicional, contrasta las trayectorias por permutación con ajuste de Holm. Es una implementación propia contrastada con `cSEM::testMICOM` y `cSEM::testMGD`.
+La **interacción** se estima con SEMinR en dos etapas, con bootstrap y pendientes simples en −1 DE, la media y +1 DE del moderador. El **análisis multigrupo** compara dos grupos con SEMinR (sin cSEM ni dependencias adicionales en el navegador). Solo contrasta las trayectorias por permutación, con ajuste de Holm, si el paso 2 de MICOM se establece en todos los constructos de varios indicadores con al menos el 90 % de permutaciones válidas, si los ajustes observados de ambos grupos son admisibles y finitos y si son válidas al menos el 80 % (PLSc) o el 90 % (PLS clásico) de las permutaciones de trayectorias; estos porcentajes son criterios operativos de la aplicación. La tabla exporta el valor *p* ajustado por Holm, no el *p* de permutación sin ajustar. Es una implementación propia contrastada con `cSEM::testMICOM` y `cSEM::testMGD`.
 
 Los **análisis adicionales** se ejecutan con el motor local sobre modelos con bloques reflectivos:
 
 | Grupo | Análisis |
 |---|---|
-| Predicción | PLSpredict (RMSE, MAE, MAPE, Q²predict y comparación con un modelo lineal) y CVPAT frente a la media de los indicadores y al modelo lineal |
+| Predicción | PLSpredict (RMSE, MAE, MAPE; Q²predict frente a la media de entrenamiento y RMSE frente a un modelo lineal, valorados por separado) y CVPAT frente a la media de los indicadores y al modelo lineal, con contraste «no evaluable» si las diferencias de pérdida no varían entre casos |
 | Mediación y moderación | Efectos indirectos específicos con intervalos bootstrap y mediación moderada con el índice de Hayes (2015) |
-| Heterogeneidad | FIMIX-PLS exploratorio (hasta cinco segmentos) y MICOM |
+| Heterogeneidad | FIMIX-PLS exploratorio (hasta cinco segmentos) y MICOM local (paso 2 «no aplicable» con un indicador y «no evaluable» con menos del 90 % de permutaciones válidas) |
 | Gestión | IPMA por constructo y por indicador, y BIPMA (IPMA combinado con NCA; Richter et al., 2020) |
-| NCA | Robustez (seis comprobaciones: umbral de *d*, umbral de *p*, nivel del resultado, alcance teórico, techo alternativo y casos atípicos) y potencia estadística por simulación |
+| NCA | Robustez (seis comprobaciones: umbral de *d*, umbral de *p*, nivel del resultado, alcance teórico, techo alternativo y casos atípicos; la de atípicos puede resultar «no evaluable») y potencia estadística por simulación (port propio de `NCA::nca_power`, contrastado solo de forma exploratoria) |
 
 ### Lectura de resultados
 
@@ -88,12 +88,12 @@ La técnica elegida determina el programa que realiza las cuentas; el ajuste ava
 
 | Motor | Tecnología | Uso |
 |---|---|---|
-| Motor local | Python (numpy, pandas) en Pyodide 0.27.7 | PLS-SEM clásico con bloques reflectivos, NCA con CE-FDH y análisis adicionales. Arranca de inmediato |
+| Motor local | Python (numpy, pandas) en Pyodide 0.27.7 | PLS-SEM clásico con bloques reflectivos, NCA con CE-FDH y análisis adicionales. Se ejecuta en el navegador; la primera carga descarga el motor |
 | SEMinR | R en WebR 0.5.4 | Modelos con bloques formativos, PLSc, interacción y constructos de segundo orden |
 | cSEM | Solo validación nativa | Referencia de contraste (no se carga en el navegador: WebR carece de `quadprog`, requerido por `lavaan`) |
 | NCA (paquete R) | R en WebR | CR-FDH y dos comprobaciones de robustez |
 
-El motor local reutiliza los motores PLS-PM 1.2.0 y NCA 1.0.0 (CC BY 4.0), con las adaptaciones descritas en [NOTICE.md](NOTICE.md); implementa algoritmos publicados, pero no es una ejecución de SEMinR, cSEM ni del paquete NCA. Cuando ambos motores son aplicables, las estimaciones coinciden dentro de las tolerancias documentadas; los protocolos de remuestreo y la orientación del signo de los compuestos pueden producir diferencias menores. Si WebR no puede cargar un paquete, la aplicación permite descargar las puntuaciones y el script para ejecutar el análisis en R de escritorio.
+El motor local reutiliza los motores PLS-PM 1.2.0 y NCA 1.0.0 (CC BY 4.0), con las adaptaciones descritas en [NOTICE.md](NOTICE.md); implementa algoritmos publicados, pero no es una ejecución de SEMinR, cSEM ni del paquete NCA. Cuando ambos motores son aplicables, en los conjuntos de la validación las estimaciones coincidieron dentro de las tolerancias documentadas, con casos de equivalencia parcial que el informe de validación detalla; los protocolos de remuestreo y la orientación del signo de los compuestos pueden producir diferencias. Si WebR no puede cargar un paquete, la aplicación permite descargar las puntuaciones y el script para ejecutar el análisis en R de escritorio.
 
 ## Privacidad y ejecución en el navegador
 
@@ -103,13 +103,13 @@ Los datos se procesan en el propio navegador y no se envían a ningún servidor 
 
 Cada análisis registra la fuente de datos y su huella SHA-256, el tamaño muestral, el tratamiento de ausentes, la técnica, el motor y su versión, la semilla y el número de remuestras o permutaciones. La aplicación no imputa valores, no elimina indicadores de forma automática y no genera conclusiones causales.
 
-Desde la etapa de estimación se pueden descargar el **script R** equivalente (SEMinR), los **resultados en JSON**, un **registro CSV** con cada resultado trazable y el **informe** en Markdown (`.md`) o Quarto (`.qmd`). El informe incluye la sección de métodos, el diagrama estructural, todas las tablas con sus marcas, las figuras incrustadas, los análisis adicionales y NCA ejecutados, las limitaciones y las referencias de cada método. Los pasajes marcados **[COMPLETAR]** (procedencia de los datos, justificación teórica, justificación del tamaño muestral) debe redactarlos la persona investigadora. Cada figura se descarga además en SVG. Para un manuscrito se recomienda reestimar el modelo definitivo en R nativo con el script exportado.
+Desde la etapa de estimación se pueden descargar el **script R** para reestimar el modelo principal con SEMinR, los **resultados en JSON**, un **registro CSV** con cada resultado trazable y el **informe** en Markdown (`.md`) o Quarto (`.qmd`). El informe incluye la sección de métodos, el diagrama estructural, todas las tablas con sus marcas, las figuras incrustadas, los análisis adicionales y NCA ejecutados, las limitaciones y las referencias de cada método. Los pasajes marcados **[COMPLETAR]** (procedencia de los datos, justificación teórica, justificación del tamaño muestral) debe redactarlos la persona investigadora. Cada figura se descarga además en SVG. El script reestima la especificación principal (con el bootstrap solicitado); no reproduce el motor local ni vuelve a ejecutar NCA ni los análisis avanzados o adicionales. Consulte el [informe de validación](docs/validacion-r-nativo.md) para saber qué resultados se contrastaron y bajo qué tolerancias. Para un manuscrito se recomienda reestimar el modelo definitivo en R nativo con el script exportado.
 
 ## Validación
 
 [docs/validacion-r-nativo.md](docs/validacion-r-nativo.md) recoge la comparación del motor local con R 4.3.3, seminr 2.6.0, cSEM 0.7.1, NCA 5.1.0 y seminrExtras 1.0.4 sobre un conjunto sintético de 300 casos: coeficientes, cargas, efectos indirectos, IPMA, BIPMA, PLSpredict, CVPAT, MICOM, mediación moderada, FIMIX, NCA y robustez, además de los diagnósticos descriptivos y de linealidad. El informe detalla las tolerancias, los casos de equivalencia parcial y los límites: la concordancia en un conjunto de datos no garantiza la equivalencia en cualquier modelo, y faltan pruebas con datos empíricos, constructos formativos, muestras pequeñas y SmartPLS como referencia.
 
-Las pruebas automáticas (`test_dom.cjs`, `test_python.py`, `test_extras.py`, `test_R.R`, `test_advanced.R`) y la validación nativa se ejecutan en GitHub Actions en cada envío (`.github/workflows/validate.yml`).
+Las pruebas automáticas (`test_dom.cjs`, `test_python.py`, `test_extras.py`, `test_R.R`, `test_advanced.R`), la validación nativa y una prueba de interfaz en Chromium (`test_ui.py`), que recorre el flujo real y ejecuta el motor local con Pyodide en el navegador, se ejecutan en GitHub Actions en cada envío (`.github/workflows/validate.yml`). Esa prueba comprueba que el motor funciona en el navegador; no valida por sí sola los métodos.
 
 ## Limitaciones
 
