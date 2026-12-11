@@ -323,32 +323,139 @@ async function readRProgress(r) {
   if(match)activeJob?.stage(match[1],Number(match[2]),Number(match[3]));
  }
 }
-async function getR(packages,job) {
- job.backend="r";
- if(!runtime){
-  job.stage("Cargando R en el navegador");
-  const {WebR,ChannelType}=await job.wait(import("https://webr.r-wasm.org/v0.5.4/webr.mjs"));
-  const r=new WebR({channelType:ChannelType.PostMessage});
-  runtime=r;
-  const initialized=r.init().then(()=>{
-   if(job.signal.aborted && runtime!==r)r.close();
-  });
-  try{await job.wait(initialized);}
-  catch(e){if(runtime===r){runtime=null;r.close();}throw e;}
-  void readRProgress(r);
+const WEBR_VERSION="0.5.4";
+// IDBFS utiliza el punto de montaje como nombre de base de datos. El esquema
+// separa la biblioteca de otras apps, versiones de WebR y datos de análisis.
+const R_CACHE_PATH="/mediaPLS-packages-webr-"+WEBR_VERSION+"-v1";
+const rCaches=new WeakMap();
+function lockRCache(signal) {
+ // Algunos navegadores pueden lanzar SecurityError ya al leer IndexedDB.
+ try{if(!globalThis.indexedDB||!globalThis.navigator?.locks)return Promise.resolve(null);}
+ catch{return Promise.resolve(null);}
+ return new Promise(resolve=>{
+  let release;
+  const hold=new Promise(done=>{release=done;});
+  // No se espera a otra pestaña: se conserva la instalación temporal.
+  const abort=()=>{release();resolve(null);};
+  if(signal?.aborted){abort();return;}
+  signal?.addEventListener("abort",abort,{once:true});
+  Promise.resolve().then(()=>navigator.locks.request(R_CACHE_PATH,{ifAvailable:true},lock=>{
+   signal?.removeEventListener("abort",abort);
+   if(!lock||signal?.aborted){abort();return;}
+   resolve(release);
+   return hold;
+  })).catch(()=>{signal?.removeEventListener("abort",abort);abort();});
+ });
+}
+function closeR(r) {
+ if(!r)return;
+ try{r.close();}
+ finally{rCaches.get(r)?.release();rCaches.delete(r);}
+}
+async function prepareRCache(r,job) {
+ const release=await lockRCache(job.signal);
+ if(!release)return;
+ if(job.signal.aborted){release();return;}
+ const cache={release,enabled:false};
+ rCaches.set(r,cache);
+ try{
+  job.stage("Abriendo la biblioteca local de R");
+  await job.wait(r.FS.mkdir(R_CACHE_PATH));
+  await job.wait(r.FS.mount("IDBFS",{},R_CACHE_PATH));
+  await job.wait(r.FS.syncfs(true));
+  await job.wait(r.evalRVoid('.libPaths(c("'+R_CACHE_PATH+'", .libPaths()))'));
+  cache.enabled=true;
+ }catch(e){
+  if(job.signal.aborted)throw e;
+  // Mantener el R original aunque el almacenamiento esté bloqueado.
+  job.stage("Biblioteca local no disponible · sesión temporal");
  }
- const r=runtime;
+}
+async function ensureRPackages(r,packages,job) {
+ let dirty=false;
  for(const p of packages){
   job.stage("Comprobando paquete "+p);
-  const available=()=>job.wait(r.evalRBoolean('requireNamespace("'+p+'", quietly=TRUE)'));
-  if(!(await available())){
-   job.stage("Instalando paquete "+p);
-   await job.wait(r.installPackages([p]));
-   if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
+  const pkg=JSON.stringify(p);
+  const available=()=>job.wait(r.evalRBoolean("requireNamespace("+pkg+", quietly=TRUE)"));
+  if(await available())continue;
+  const cache=rCaches.get(r);
+  if(cache?.enabled){
+   try{
+    job.stage("Instalando paquete "+p+" en la biblioteca local");
+    // Una imagen WORKERFS montada no se guarda en IDBFS. Extraer el mismo
+    // binario del repositorio de WebR sí conserva los archivos de biblioteca.
+    await job.wait(r.installPackages([p],{mount:false}));
+    if(await available()){
+     dirty=true;
+     continue;
+    }
+   }catch(e){if(job.signal.aborted)throw e;}
+   cache.enabled=false;
+   await job.wait(r.evalRVoid('.libPaths(setdiff(.libPaths(), "'+R_CACHE_PATH+'"))'));
+  }
+  job.stage("Instalando paquete "+p+" para esta sesión");
+  await job.wait(r.installPackages([p]));
+  if(!(await available()))throw Error("Paquete no disponible en WebR: "+p+". Descargue el script para ejecutarlo en R de escritorio.");
+ }
+ if(dirty&&rCaches.get(r)?.enabled){
+  try{
+   job.stage("Guardando la biblioteca local de R");
+   await job.wait(r.FS.syncfs(false));
+  }catch(e){
+   if(job.signal.aborted)throw e;
+   job.stage("Paquetes listos · no se pudieron guardar para otra visita");
   }
  }
  return r;
 }
+async function getR(packages,job) {
+ job.backend="r";
+ if(!runtime){
+  job.stage("Cargando R en el navegador");
+  const {WebR,ChannelType}=await job.wait(import("https://webr.r-wasm.org/v"+WEBR_VERSION+"/webr.mjs"));
+  const r=new WebR({channelType:ChannelType.PostMessage});
+  runtime=r;
+  const initialized=r.init().then(()=>{
+   if(job.signal.aborted && runtime!==r)closeR(r);
+  });
+  try{await job.wait(initialized);await prepareRCache(r,job);}
+  catch(e){if(runtime===r){runtime=null;closeR(r);}throw e;}
+  void readRProgress(r);
+ }
+ return ensureRPackages(runtime,packages,job);
+}
+let clearingRCache=false;
+async function clearRCache() {
+ if(busy||clearingRCache)return;
+ const out=$("r-cache-status");
+ clearingRCache=true;
+ clearRCacheButton.setAttribute("aria-disabled","true");
+ out.textContent="Limpiando la biblioteca local de R…";
+ try{
+  // Si el motor actual conserva el bloqueo, cerrarlo antes de solicitarlo.
+  // Los resultados ya calculados se mantienen en el estado JavaScript.
+  const r=runtime;
+  runtime=fittedRuntime=null;
+  closeR(r);
+  const release=await lockRCache();
+  if(!release){out.textContent="No se pudo limpiar la biblioteca. Si mediaPLS está abierta en otra pestaña, ciérrela y vuelva a intentarlo.";return;}
+  try{
+   await new Promise((ok,fail)=>{
+    const req=indexedDB.deleteDatabase(R_CACHE_PATH);
+    // El borrado sigue pendiente: se mantiene el bloqueo de la biblioteca,
+    // no el de la app. Otro análisis puede usar un WebR temporal.
+    req.onblocked=()=>{out.textContent="Borrado pendiente. Cierre las otras pestañas de mediaPLS para completarlo. Puede seguir analizando y exportando."};
+    req.onsuccess=()=>ok();
+    req.onerror=()=>fail(req.error);
+   });
+   out.textContent="Paquetes eliminados. Se descargarán cuando vuelvan a ser necesarios.";
+  }finally{release();}
+ }catch{out.textContent="No se pudo limpiar la biblioteca. Puede eliminarla desde los ajustes de datos del sitio.";}
+ finally{clearingRCache=false;clearRCacheButton.removeAttribute("aria-disabled");}
+}
+// Una pestaña puede conservar el HTML anterior al despliegue.
+const clearRCacheButton=$("clear-r-cache");
+if(clearRCacheButton)clearRCacheButton.onclick=clearRCache;
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)).replace(".",","):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
 const resultLabels={
   Termino:"Término", construct:"Constructo", indicator:"Indicador", variable:"Variable", source_row:"Fila de datos original",
@@ -839,7 +946,7 @@ $("cancel-job").onclick=()=>{
  if(job.backend==="r"){
   const r=runtime;
   runtime=fittedRuntime=null;
-  r?.close();
+  closeR(r);
  }else if(job.backend==="python"){
   pyWorker?.terminate();
   pyWorker=null;

@@ -99,6 +99,9 @@ El motor local reutiliza los motores PLS-PM 1.2.0 y NCA 1.0.0 (CC BY 4.0), con l
 
 Los datos se procesan en el propio navegador y no se envían a ningún servidor de cálculo. Las peticiones de red se limitan a descargar el entorno de ejecución: Pyodide desde jsDelivr, WebR y sus paquetes desde r-wasm.org, las tipografías desde Google Fonts y los scripts de la propia aplicación. Cerrar la pestaña descarta los datos cargados.
 
+**Biblioteca de WebR entre visitas.** En un navegador compatible, la primera ejecución descarga los paquetes de R según se necesiten y guarda únicamente su biblioteca WebR (IndexedDB, separada por versión del motor). Al volver en el mismo navegador y perfil, se reutilizan los paquetes instalados; R y la sesión de análisis se vuelven a iniciar. No se guardan datos, modelos, puntuaciones ni resultados. No se utiliza la biblioteca de R o RStudio del equipo. Si el almacenamiento no está disponible, falla o está ocupado por otra pestaña de mediaPLS, se mantiene la instalación temporal sin bloquear el cálculo. En **Reproducibilidad → Paquetes de R en este navegador** se puede limpiar esa biblioteca. El navegador también puede eliminarla al borrar datos del sitio o al cerrar un perfil privado.
+
+
 ## Reproducibilidad
 
 Cada análisis registra la fuente de datos y su huella SHA-256, el tamaño muestral, el tratamiento de ausentes, la técnica, el motor y su versión, la semilla y el número de remuestras o permutaciones. La aplicación no imputa valores, no elimina indicadores de forma automática y no genera conclusiones causales.

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
 (async()=>{
   const footer=w.document.querySelector(".pipeline-page");
   const previous=footer.querySelector('[data-pipeline="previous"]');
@@ -619,6 +619,143 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     w.api.renderExtra("cvpat",{cvpat:[],lectura:["x"],plsc_ignored:true,nota:"Aviso: la estimación principal usa PLSc"},{});
     assert.match(doc.getElementById("x-results").textContent,/usa PLSc/);
     doc.getElementById("estimator").value="pls";
+  }
+  // Biblioteca de WebR: sesiones frías y restauradas, cancelación, exclusión
+  // entre pestañas, borrado y rutas temporales sin tocar datos ni resultados.
+  {
+    const disk=new Set();
+    let locked=false;
+    const cachePath=w.api.R_CACHE_PATH;
+    Object.defineProperty(w.navigator,"locks",{value:{async request(key,opt,cb){
+      assert.equal(key,cachePath);assert.equal(opt.ifAvailable,true);
+      if(locked)return cb(null);
+      locked=true;
+      try{return await cb({name:key});}finally{locked=false;}
+    }},configurable:true});
+    let pendingDelete=null, deleteCount=0, deferDelete=false;
+    Object.defineProperty(w,"indexedDB",{value:{deleteDatabase(path){
+      assert.equal(path,cachePath);
+      const request={};
+      deleteCount++;
+      if(deferDelete)pendingDelete=request;
+      else queueMicrotask(()=>{disk.clear();request.onsuccess();});
+      return request;
+    }},configurable:true});
+    const makeJob=()=>{
+      const controller=new w.AbortController();
+      return {signal:controller.signal,controller,stage(){},wait:p=>Promise.resolve(p)};
+    };
+    const makeR=({badRead=false,badWrite=false,badInstall=false}={})=>{
+      const have=new Set(), calls=[],paths=[];
+      let mounted=false;
+      return {calls,paths,have,FS:{
+       mkdir(p){assert.equal(p,cachePath);calls.push("mkdir");},
+       mount(type,options,p){assert.equal(type,"IDBFS");assert.equal(p,cachePath);mounted=true;calls.push("mount");},
+       syncfs(read){
+        assert.ok(mounted);
+        calls.push(read?"read":"write");
+        if(read&&badRead||!read&&badWrite)throw Error("Almacenamiento no disponible");
+        if(read)disk.forEach(p=>have.add(p));
+        else have.forEach(p=>disk.add(p));
+       }
+      },evalRVoid(code){paths.push(code);},
+      evalRBoolean(code){return have.has(JSON.parse(code.match(/requireNamespace\(([^,]+)/)[1]));},
+      installPackages([p],op){
+       calls.push((op?.mount===false?"extract:":"temporary:")+p);
+       if(op?.mount===false&&badInstall)throw Error("binario no extraíble");
+       have.add(p);
+      },close(){calls.push("close");}};
+    };
+    const tick=()=>new Promise(r=>setImmediate(r));
+    const packages=["seminr","jsonlite","NCA"];
+    const first=makeR(), j=makeJob();
+    await w.api.prepareRCache(first,j);
+    await w.api.ensureRPackages(first,packages,j);
+    assert.deepEqual(first.calls,["mkdir","mount","read","extract:seminr","extract:jsonlite","extract:NCA","write"]);
+    assert.equal(first.paths.length,1);
+    const secondTab=makeR();
+    await w.api.prepareRCache(secondTab,j);
+    await w.api.ensureRPackages(secondTab,["NCA"],j);
+    assert.deepEqual(secondTab.calls,["temporary:NCA"]);
+    w.api.closeR(first);await tick();
+    const warm=makeR();
+    await w.api.prepareRCache(warm,j);
+    await w.api.ensureRPackages(warm,packages,j);
+    assert.deepEqual(warm.calls,["mkdir","mount","read"]);
+    assert.deepEqual(Array.from(warm.have),packages);
+    w.api.closeR(warm);await tick();
+    w.api.setRuntime(null);
+    const priorResult=w.api.state.result;
+    await control("clear-r-cache").onclick();
+    assert.equal(disk.size,0);
+    assert.equal(w.api.state.result,priorResult);
+    assert.match(control("r-cache-status").textContent,/Paquetes eliminados/);
+    deferDelete=true;
+    const clearing=control("clear-r-cache").onclick();
+    await tick();
+    pendingDelete.onblocked?.();
+    assert.match(control("r-cache-status").textContent,/pendiente/);
+    assert.equal(control("contract").disabled,false);
+    assert.equal(control("demo").disabled,false);
+    assert.equal(control("clear-r-cache").getAttribute("aria-disabled"),"true");
+    await control("clear-r-cache").onclick();
+    assert.equal(deleteCount,2);
+    const duringDelete=makeR();
+    await w.api.prepareRCache(duringDelete,j);
+    await w.api.ensureRPackages(duringDelete,["NCA"],j);
+    assert.deepEqual(duringDelete.calls,["temporary:NCA"]);
+    pendingDelete.onsuccess();
+    await clearing;await tick();
+    assert.equal(w.api.state.result,priorResult);
+    assert.match(control("r-cache-status").textContent,/Paquetes eliminados/);
+    assert.notEqual(control("clear-r-cache").getAttribute("aria-disabled"),"true");
+    const afterDelete=makeR();
+    await w.api.prepareRCache(afterDelete,j);
+    await w.api.ensureRPackages(afterDelete,["NCA"],j);
+    assert.deepEqual(afterDelete.calls,["mkdir","mount","read","extract:NCA","write"]);
+    w.api.closeR(afterDelete);await tick();
+    disk.clear();
+    const failing=control("clear-r-cache").onclick();
+    await tick();
+    pendingDelete.onerror();
+    await failing;await tick();
+    assert.match(control("r-cache-status").textContent,/No se pudo limpiar/);
+    assert.notEqual(control("clear-r-cache").getAttribute("aria-disabled"),"true");
+    const unavailable=makeR({badRead:true});
+    await w.api.prepareRCache(unavailable,j);
+    await w.api.ensureRPackages(unavailable,["NCA"],j);
+    assert.ok(unavailable.calls.includes("temporary:NCA"));
+    assert.deepEqual(unavailable.paths,[]);
+    w.api.closeR(unavailable);await tick();
+    const fallback=makeR({badInstall:true});
+    await w.api.prepareRCache(fallback,j);
+    await w.api.ensureRPackages(fallback,["NCA"],j);
+    assert.deepEqual(fallback.calls,["mkdir","mount","read","extract:NCA","temporary:NCA"]);
+    assert.match(fallback.paths.at(-1),/setdiff/);
+    w.api.closeR(fallback);await tick();
+    const quota=makeR({badWrite:true});
+    await w.api.prepareRCache(quota,j);
+    await w.api.ensureRPackages(quota,["NCA"],j);
+    assert.ok(quota.have.has("NCA")); assert.equal(disk.size,0);
+    w.api.closeR(quota);await tick();
+    const cancelled=makeJob();
+    cancelled.controller.abort();
+    const unused=makeR();
+    await w.api.prepareRCache(unused,cancelled);
+    assert.deepEqual(unused.calls,[]);
+    Object.defineProperty(w,"indexedDB",{get(){throw Error("SecurityError");},configurable:true});
+    const restricted=makeR();
+    await w.api.prepareRCache(restricted,j);
+    await w.api.ensureRPackages(restricted,["NCA"],j);
+    assert.deepEqual(restricted.calls,["temporary:NCA"]);
+    console.log("PASS: biblioteca WebR (fría/caliente), dos pestañas, borrado y respaldo temporal");
+  }
+  {
+    const anterior=new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",url:"https://majesus.github.io/mediaPLS/"});
+    anterior.window.document.getElementById("clear-r-cache").remove();
+    anterior.window.eval(fs.readFileSync(__dirname+"/app.js","utf8"));
+    assert.equal(typeof anterior.window.document.getElementById("demo").onclick,"function");
+    anterior.window.close();
   }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});
