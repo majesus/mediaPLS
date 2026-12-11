@@ -55,9 +55,9 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   w.api.tab("data");
   await w.document.getElementById("demo").onclick();
   w.api.tab("estimate");
-  assert.match(w.document.getElementById("engine-note").textContent,/PLS-SEM clásico, con todos los constructos reflectivos en Modo A.*motor local \(Python\)/);
+  assert.match(w.document.getElementById("engine-note").textContent,/Programa de cálculo: el motor local \(Python\)/);
   const est=w.document.getElementById("estimator");est.value="plsc";est.dispatchEvent(new w.Event("change"));
-  assert.match(w.document.getElementById("engine-note").textContent,/PLSc \(PLS consistente\).*SEMinR \(R\)/);
+  assert.match(w.document.getElementById("engine-note").textContent,/Programa de cálculo: SEMinR \(R\)/);
   const eng=w.document.getElementById("engine");eng.value="python";eng.dispatchEvent(new w.Event("change"));
   assert.match(w.document.getElementById("engine-note").textContent,/No aplicable/);
   eng.value="auto";eng.dispatchEvent(new w.Event("change"));est.value="pls";est.dispatchEvent(new w.Event("change"));

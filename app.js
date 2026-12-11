@@ -11,6 +11,7 @@ function openEditor(name){const d=$(name+"-dialog");if(d.open)return;if(name!=="
 function closeEditor(name){const d=$(name+"-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");dockEditor(name,false);}
 for(const n of ["measure","structure","hoc"])$(n+"-dialog").addEventListener("close",()=>dockEditor(n,false));
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>closeEditor(b.dataset.close));
+{const pd=$("preview-dialog");if(pd){document.querySelectorAll(".preview-open").forEach(b=>b.onclick=()=>{if(typeof pd.showModal==="function")pd.showModal();else pd.setAttribute("open","");});pd.querySelectorAll("[data-close-preview]").forEach(b=>b.onclick=()=>{if(typeof pd.close==="function")pd.close();else pd.removeAttribute("open");});}}
 {const gd=$("guide-dialog");if(gd){document.querySelectorAll(".guide-open").forEach(b=>b.onclick=()=>{if(typeof gd.showModal==="function")gd.showModal();else gd.setAttribute("open","");});gd.querySelectorAll("[data-close-guide]").forEach(b=>b.onclick=()=>{if(typeof gd.close==="function")gd.close();else gd.removeAttribute("open");});}}
 {const cd=$("credits-dialog"),co=$("credits-open");if(cd&&co){co.onclick=()=>{if(typeof cd.showModal==="function")cd.showModal();else cd.setAttribute("open","");};cd.querySelectorAll("[data-close-credits]").forEach(b=>b.onclick=()=>{if(typeof cd.close==="function")cd.close();else cd.removeAttribute("open");});}}
 $("open-measure").onclick=()=>openEditor("measure");$("open-structure").onclick=()=>openEditor("structure");$("open-hoc").onclick=()=>openEditor("hoc");$("graph-full").onclick=()=>openEditor("graph");
@@ -101,7 +102,7 @@ function demo(){let k=731;const u=()=>((k=(Math.imul(k,1664525)+1013904223)>>>0)
 async function loadDemo(){$("decimal").value=".";$("sep").value=",";await load(demo(),"TAM sintético.csv",",");addConstruct("Facilidad","R",[0,1,2],"Manifestaciones de facilidad percibida.");addConstruct("Utilidad","R",[3,4,5],"Manifestaciones de utilidad percibida.");addConstruct("Intención","R",[6,7,8],"Manifestaciones de intención de uso.");state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];$("missing").value="reject";invalidate();render();status("Ejemplo TAM cargado con su modelo (Davis, 1989; datos simulados por mediaPLS). Revise el descriptivo y continúe a Configuración del modelo, o importe su propio CSV.");}
 $("demo").onclick=guard(async()=>{await loadDemo();$("descriptive")?.scrollIntoView?.({block:"start"});});
 $("file").addEventListener("change",e=>{const f=e.target.files[0];$("file-name").textContent=f?f.name:"Ningún archivo seleccionado";});
-function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";$("preview").innerHTML=state.headers.length?'<details><summary>Vista de los datos (10 casos)</summary>'+table(state.headers,state.rows.slice(0,10))+'</details>':"";
+function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));$("data-summary").innerHTML=state.headers.length?'<div class="dsinfo"><b>'+esc(state.name)+'</b> · '+state.rows.length+' casos · '+state.headers.length+' variables<br><small>Variables numéricas candidatas: '+eligible.filter(Boolean).length+'. La elegibilidad numérica no garantiza validez como indicador.</small></div>':"";{const has=state.headers.length>0;$("preview-body").innerHTML=has?table(state.headers,state.rows.slice(0,10)):"";$("preview-note").textContent=has?state.name+" · primeros "+Math.min(10,state.rows.length)+" de "+state.rows.length+" casos.":"";document.querySelectorAll(".preview-open").forEach(b=>b.disabled=!has);}
  renderMeasureMatrix(c.filter(x=>!isHoc(x)),eligible);renderHoc();renderDescriptive();
  const old=$("outcome").value;$("outcome").innerHTML=c.filter(x=>!hocDimIds().has(x.id)).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");if(c.some(x=>x.id===old)&&($("outcome").dataset.user||!defaultOutcome()))$("outcome").value=old;else if(defaultOutcome())$("outcome").value=defaultOutcome();
  renderPathMatrix();graph();conditions();renderAdvanced();audit();
@@ -231,11 +232,10 @@ $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
 function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc||hasHoc();
-  const tech=plsc?(hasF?"PLSc (PLS consistente) para los reflectivos y compuestos en Modo B para los formativos":"PLSc (PLS consistente), con los constructos reflectivos como factores comunes"):hasF?"PLS-SEM clásico, con constructos reflectivos en Modo A y formativos en Modo B":"PLS-SEM clásico, con todos los constructos reflectivos en Modo A";
   const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
-  if(req==="auto")t="<b>Técnica aplicada:</b> "+tech+". El cálculo se realiza automáticamente con "+prog+".";
-  else if(req==="python")t=needR?"<b>No aplicable:</b> esta técnica ("+tech+") no puede calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con el motor local (Python).";
-  else t="<b>Técnica aplicada:</b> "+tech+". Cálculo forzado con SEMinR (R); la primera carga puede tardar unos segundos.";
+  if(req==="auto")t="Programa de cálculo: "+prog+", elegido automáticamente según la técnica y el modelo.";
+  else if(req==="python")t=needR?"<b>No aplicable:</b> la técnica y el modelo actuales no pueden calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"Programa de cálculo: el motor local (Python), forzado.";
+  else t="Programa de cálculo: SEMinR (R), forzado; la primera carga puede tardar unos segundos.";
   el.innerHTML=t;el.classList.toggle("warn",req==="python"&&needR);}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
 function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
@@ -774,6 +774,22 @@ const EXPLAIN=[
  [/^Cuellos de botella/,"Nivel mínimo de la condición exigido para cada nivel del resultado.","Se lee sobre la línea de techo, en porcentaje del alcance.","Traducir la necesidad en umbrales concretos. Solo se interpretan para condiciones con necesidad respaldada."],
  [/^Potencia por tamaño/,"Probabilidad de detectar una condición necesaria de un tamaño dado.","Simulación de muestras con zona vacía conocida y prueba de permutación en cada una.","Planificar el tamaño muestral antes de recoger datos."]
 ];
+/* Nota bajo el título de cada tabla: dato específico de cómo leerla. El concepto (qué es, cómo se calcula, para qué sirve) va en el bloque EXPLAIN. */
+const SECTION_NOTE=[
+ [/^Trayectorias$/,"Una fila por trayectoria; su significación se valora con el bootstrap."],
+ [/^R²$/,"Una fila por constructo endógeno."],
+ [/^Cargas externas/,"Se valora la carga de cada indicador sobre su propio constructo reflectivo; los ceros fuera de su bloque son estructurales."],
+ [/^Fiabilidad y AVE/,"Una fila por bloque reflectivo de varios indicadores; un constructo de un solo indicador no tiene fiabilidad estimable."],
+ [/^HTMT · reflectivos$|^HTMT \(reflectivos\)$/,"Matriz simétrica: cada celda compara dos constructos y la diagonal vale 1 por definición. Es una estimación puntual: confírmela con su intervalo bootstrap."],
+ [/^Cargas cruzadas/,"Cada indicador debe cargar más en su propio constructo que en los demás."],
+ [/^Pesos externos/,"Un peso por indicador; en bloques formativos, valore su significación con el bootstrap."],
+ [/^VIF formativo/,"Un VIF por indicador de cada bloque formativo."],
+ [/^VIF estructural/,"Una fila por predictor de cada constructo endógeno; un guion indica que el motor no informó un VIF."],
+ [/^Tamaños del efecto f²/,"Una fila por trayectoria; la etiqueta indica la magnitud según las referencias convencionales."],
+ [/^Efectos totales/,"Directo más indirectos, por par de constructos."],
+ [/^Bootstrap de /,"Intervalos percentil bilaterales al 95 %."]
+];
+function sectionNote(title,note){const n=SECTION_NOTE.find(x=>x[0].test(title));return n?n[1]:note;}
 function explainBlock(title){
   const e=EXPLAIN.find(x=>x[0].test(title));if(!e)return "";
   return '<p class="explain"><b>Qué es.</b> '+esc(e[1])+' <b>Cómo se calcula.</b> '+esc(e[2])+' <b>Para qué sirve.</b> '+esc(e[3])+'</p>';
@@ -808,7 +824,7 @@ function output(title,value,note,{open=false,extra=[],readingItems=[],center=fal
   }).join("")+(markCol?'<td class="mk-col">'+mark(worstFlag(flags[i]))+'</td>':'')+'</tr>').join("");
   const reading=readingBlock([...(estimationFlagsOff?[]:flagSummary(title,rows,columns)),...readingItems],extra);
   return '<details class="result-section"'+(open?' open':'')+'><summary>'+esc(title)+'</summary>'+
-    explainBlock(title)+'<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
+    explainBlock(title)+'<p class="hint">'+esc(sectionNote(title,note))+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
     esc(title)+'"><table class="res"><thead><tr>'+heads+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+reading+'</details>';
 }
 function resultCard(kicker, value, caption) {
