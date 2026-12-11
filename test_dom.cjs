@@ -716,5 +716,12 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     assert.deepEqual(restricted.calls,["temporary:NCA"]);
     console.log("PASS: biblioteca WebR (fría/caliente), dos pestañas, borrado y respaldo temporal");
   }
+  {
+    const anterior=new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",url:"https://majesus.github.io/mediaPLS/"});
+    anterior.window.document.getElementById("clear-r-cache").remove();
+    anterior.window.eval(fs.readFileSync(__dirname+"/app.js","utf8"));
+    assert.equal(typeof anterior.window.document.getElementById("demo").onclick,"function");
+    anterior.window.close();
+  }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
 })().catch(e=>{console.error(e);process.exitCode=1;});

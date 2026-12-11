@@ -447,7 +447,9 @@ async function clearRCache() {
  }catch{out.textContent="No se pudo limpiar la biblioteca. Puede eliminarla desde los ajustes de datos del sitio.";}
  finally{setBusy(false);}
 }
-$("clear-r-cache").onclick=clearRCache;
+// Una pestaña puede conservar el HTML anterior al despliegue.
+const clearRCacheButton=$("clear-r-cache");
+if(clearRCacheButton)clearRCacheButton.onclick=clearRCache;
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)).replace(".",","):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
 const resultLabels={
   Termino:"Término", construct:"Constructo", indicator:"Indicador", variable:"Variable", source_row:"Fila de datos original",
