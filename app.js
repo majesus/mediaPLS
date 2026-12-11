@@ -55,9 +55,9 @@ pipelineButtons.forEach(button=>button.onclick=()=>{
 });
 function invalidate(){engineNote();clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};reportState();$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
 function reportState(){
-  const on=!!state.result,ex=Object.keys(state.extras||{}).length;
+  const on=!!state.result,ex=Object.keys(state.extras||{}).length,ad=Object.keys(state.advanced||{}).length;
   document.querySelectorAll(".rep-md,.rep-qmd").forEach(b=>{b.disabled=!on;});
-  const txt=on?"El informe incluirá: estimación · NCA "+(state.nca?"(ejecutado)":"(aún no ejecutado)")+" · análisis adicionales "+(ex?"("+ex+" ejecutados)":"(ninguno ejecutado)")+". Descárguelo al terminar todos los análisis.":
+  const txt=on?"El informe incluirá: estimación · NCA "+(state.nca?"(ejecutado)":"(aún no ejecutado)")+" · análisis adicionales "+(ex?"("+ex+" ejecutados)":"(ninguno ejecutado)")+" · avanzados "+(ad?"("+ad+" ejecutados)":"(ninguno ejecutado)")+". Descárguelo al terminar todos los análisis.":
     "Estime el modelo para habilitar el informe; incluirá además el NCA y los análisis adicionales que ejecute.";
   document.querySelectorAll(".rep-scope").forEach(p=>{p.textContent=txt;});
 }
@@ -211,7 +211,10 @@ function graph(vertical=window.matchMedia?.("(max-width: 560px)").matches||false
  const c=state.constructs, targets=["graph","graph-zoom"];
  $("graph-count").textContent=state.paths.length+" relaciones";
  if(!c.length){targets.forEach(id=>$(id).innerHTML='<p class="hint">Añada constructos para visualizar el modelo.</p>');return;}
- for(const target of targets)$(target).innerHTML=modelSvg(vertical,"arrow-"+target);
+ for(const target of targets){
+   const svg=modelSvg(vertical,"arrow-"+target);
+   $(target).innerHTML=target==="graph"?chartPreview(svg,"Modelo estructural",false) : svg;
+ }
 }
 window.matchMedia?.("(max-width: 560px)").addEventListener?.("change",()=>graph());
 function conditions(){const old=[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value);$("conditions").innerHTML=state.constructs.filter(c=>c.id!==$("outcome").value&&!hocDimIds().has(c.id)).map(c=>'<label class="chk"><input type="checkbox" value="'+c.id+'" '+(old.includes(c.id)?"checked":"")+'> '+esc(c.name)+'</label>').join("");}
@@ -328,6 +331,62 @@ const WEBR_VERSION="0.5.4";
 // separa la biblioteca de otras apps, versiones de WebR y datos de análisis.
 const R_CACHE_PATH="/mediaPLS-packages-webr-"+WEBR_VERSION+"-v1";
 const rCaches=new WeakMap();
+// Inventario de los archivos persistidos por IDBFS en WebR 0.5.4. No
+// abre el motor R ni considera instalados los paquetes de la sesión temporal.
+function storedRPackages() {
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(R_CACHE_PATH);
+  let settled=false,absent=false;
+  const done=(value,error)=>{if(settled)return;settled=true;error?reject(error):resolve(value);};
+  req.onupgradeneeded=()=>{absent=true;req.transaction.abort();};
+  req.onblocked=()=>done(null,Error("La biblioteca está ocupada"));
+  req.onerror=()=>absent?done([]):done(null,req.error);
+  req.onsuccess=()=>{
+   const db=req.result;
+   if(settled){db.close();return;}
+   if(!db.objectStoreNames.contains("FILE_DATA")){db.close();done(null,Error("Biblioteca incompatible"));return;}
+   db.onversionchange=()=>{db.close();done(null,Error("Biblioteca en actualización"));};
+   let tx;
+   try{tx=db.transaction("FILE_DATA","readonly");}
+   catch(e){db.close();done(null,e);return;}
+   const records=tx.objectStore("FILE_DATA"), pkgs=[];
+   const prefix=R_CACHE_PATH+"/";
+   const cursor=records.openKeyCursor(IDBKeyRange.bound(prefix,prefix+"\uffff"));
+   tx.oncomplete=()=>{db.close();done(pkgs.sort((a,b)=>a.name.localeCompare(b.name)));};
+   tx.onabort=tx.onerror=()=>{db.close();done(null,tx.error||Error("Lectura incompleta"));};
+   cursor.onsuccess=()=>{
+    const row=cursor.result;
+    if(!row)return;
+    const match=/^([A-Za-z][A-Za-z0-9.]*)\/DESCRIPTION$/.exec(String(row.key).slice(prefix.length));
+    if(match){
+     const read=records.get(row.key);
+     read.onsuccess=()=>{
+      if(!read.result?.contents)return;
+      const desc=new TextDecoder().decode(read.result.contents);
+      if(/^Package:[ \t]*(.+)$/m.exec(desc)?.[1]?.trim()!==match[1])return;
+      pkgs.push({name:match[1],version:/^Version:[ \t]*(.+)$/m.exec(desc)?.[1]?.trim()||""});
+     };
+    }
+    row.continue();
+   };
+  };
+ });
+}
+let rInventoryRequest=0;
+async function refreshRInventory(){
+ const inventory=$("r-cache-inventory");
+ if(!inventory||clearingRCache)return;
+ const request=++rInventoryRequest;
+ inventory.textContent="Comprobando los paquetes guardados…";
+ try {
+  const values=await storedRPackages();
+  if(request!==rInventoryRequest)return;
+  if(!values.length){inventory.textContent="No hay paquetes guardados en este perfil.";return;}
+  inventory.textContent="Guardados ("+values.length+", incluidas las dependencias): "+values.map(x=>x.name+(x.version?" "+x.version:"")).join(", ")+".";
+ }catch{
+  if(request===rInventoryRequest)inventory.textContent="No se ha podido leer la biblioteca guardada en este navegador.";
+ }
+}
 function lockRCache(signal) {
  // Algunos navegadores pueden lanzar SecurityError ya al leer IndexedDB.
  try{if(!globalThis.indexedDB||!globalThis.navigator?.locks)return Promise.resolve(null);}
@@ -401,6 +460,7 @@ async function ensureRPackages(r,packages,job) {
   try{
    job.stage("Guardando la biblioteca local de R");
    await job.wait(r.FS.syncfs(false));
+   if($("r-cache-inventory")?.closest("details")?.open)void refreshRInventory();
   }catch(e){
    if(job.signal.aborted)throw e;
    job.stage("Paquetes listos · no se pudieron guardar para otra visita");
@@ -430,6 +490,8 @@ async function clearRCache() {
  const out=$("r-cache-status");
  clearingRCache=true;
  clearRCacheButton.setAttribute("aria-disabled","true");
+ rInventoryRequest++;
+ if($("r-cache-inventory"))$("r-cache-inventory").textContent="Actualizando el inventario…";
  out.textContent="Limpiando la biblioteca local de R…";
  try{
   // Si el motor actual conserva el bloqueo, cerrarlo antes de solicitarlo.
@@ -451,11 +513,13 @@ async function clearRCache() {
    out.textContent="Paquetes eliminados. Se descargarán cuando vuelvan a ser necesarios.";
   }finally{release();}
  }catch{out.textContent="No se pudo limpiar la biblioteca. Puede eliminarla desde los ajustes de datos del sitio.";}
- finally{clearingRCache=false;clearRCacheButton.removeAttribute("aria-disabled");}
+ finally{clearingRCache=false;clearRCacheButton.removeAttribute("aria-disabled");void refreshRInventory();}
 }
 // Una pestaña puede conservar el HTML anterior al despliegue.
 const clearRCacheButton=$("clear-r-cache");
 if(clearRCacheButton)clearRCacheButton.onclick=clearRCache;
+const rInventoryDetails=$("r-cache-inventory")?.closest("details");
+rInventoryDetails?.addEventListener("toggle",()=>{if(rInventoryDetails.open)void refreshRInventory();});
 function pretty(v){if(v===null||v===undefined)return "—";if(typeof v==="number")return Number.isFinite(v)?(Math.abs(v)<.001&&v!==0?v.toExponential(2):v.toFixed(3)).replace(".",","):"—";return String(v).replace(/\bC\d+\b/g,label).replace(/\bI(\d+)\b/g,(_,i)=>state.headers[+i]||"I"+i);}
 const resultLabels={
   Termino:"Término", construct:"Constructo", indicator:"Indicador", variable:"Variable", source_row:"Fila de datos original",
@@ -512,6 +576,7 @@ const countColumns=new Set(["Q2_no_positivo","perm_solicitadas","perm_validas","
 const resultLabel=key=>Object.hasOwn(resultLabels,key)?resultLabels[key]:pretty(key);
 function resultCell(value,key) {
   if(typeof value==="boolean")return value?"Sí":"No";
+  if(key==="f2"&&Number.isFinite(value)&&[.02,.15,.35].some(limit=>value<limit&&limit-value<.0005))return String(value).replace(".",",");
   if(key==="d"&&Number.isFinite(value)){
     if([.1,.2].some(limit=>value!==limit&&Math.abs(value-limit)<.005))return String(value).replace(".",",");
     return value.toFixed(2).replace(".",",");
@@ -546,8 +611,8 @@ const RULES=[
    plain:"Un VIF alto indica que los predictores se solapan demasiado (colinealidad); por encima de 5 las estimaciones son inestables."},
   {id:"r2",match:k=>k==="R2",crit:"magnitud: débil ≥ 0,25, moderado ≥ 0,50, sustancial ≥ 0,75",fn:()=>null,mag:v=>v>=.75?"sustancial":v>=.5?"moderado":v>=.25?"débil":"inferior a 0,25",
    plain:"R² es la parte de la variación del constructo que explica el modelo. Las referencias 0,25, 0,50 y 0,75 son convenciones que dependen del campo, no criterios de aceptación: se informan como magnitud, sin marca de cumple o no cumple."},
-  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"magnitud: pequeño ≥ 0,02, mediano ≥ 0,15, grande ≥ 0,35",fn:()=>null,mag:v=>v>=.35?"grande":v>=.15?"mediano":v>=.02?"pequeño":"inferior a 0,02",
-   plain:"f² mide cuánto aporta cada predictor al R². Las referencias 0,02, 0,15 y 0,35 son convenciones generales de efecto pequeño, mediano y grande, no criterios de aceptación: se informan como magnitud, sin marca."},
+  {id:"f2",match:(k,t)=>k==="f2"||(/^Tamaños del efecto/.test(t)&&k!=="_row"&&k!=="from"&&k!=="to"),crit:"magnitud: pequeño ≥ 0,02, mediano ≥ 0,15, grande ≥ 0,35",fn:()=>null,mag:v=>v<0?"negativo · revisar":v>=.35?"grande":v>=.15?"mediano":v>=.02?"pequeño":"inferior a 0,02",
+   plain:"f² mide cuánto aporta cada predictor al R². Las referencias 0,02, 0,15 y 0,35 son convenciones generales de efecto pequeño, mediano y grande, no criterios de aceptación ni pruebas de significación. Un valor negativo no es una magnitud pequeña: revise el cálculo y el modelo."},
   {id:"htmt",match:(k,t)=>/^HTMT/.test(t)&&!/^Bootstrap/.test(t)&&!["_row","construct"].includes(k),crit:"HTMT puntual < 0,85 (0,85–0,90 revisar)",fn:v=>v<.85?"ok":v<.9?"warn":"bad",
    plain:"HTMT compara constructos entre sí. Entre 0,85 y 0,90 es una señal limítrofe, aceptable si los constructos son conceptualmente muy próximos; desde 0,90 no se cumple ninguno de los dos criterios de Henseler et al. (2015). Confirme con el intervalo bootstrap: su límite superior debe quedar por debajo de 1."},
   {id:"t",match:k=>/^t$|^t[ _]stat|^t statistic/i.test(k),crit:"|t| ≥ 1,96",fn:v=>Math.abs(v)>=1.96?"ok":"bad",
@@ -633,11 +698,17 @@ function cellFlag(key,value,row,title){
   const flag=rule.fn(value);
   return flag?{flag,rule}:null;
 }
+function f2Applicable(row,key){
+  if(key==="f2")return true;
+  if(typeof row.Termino==="string"&&/^C\d+$/.test(row.Termino)&&/^C\d+$/.test(key))
+    return state.paths.some(([from,to])=>from===row.Termino&&to===key);
+  return row[key]!==0;
+}
 function flagSummary(title,rows,columns){
   const stats=new Map(),mags=new Map();
   for(const row of rows)for(const key of columns){
     const mr=RULES.find(q=>q.mag&&q.match(key,title)),mv=row[key];
-    if(mr&&num(mv)&&!(mr.id==="f2"&&key!=="f2"&&mv===0)){const m=mags.get(mr.id)||{rule:mr,c:new Map()};const lab=mr.mag(mv);m.c.set(lab,(m.c.get(lab)||0)+1);m.max=Math.max(m.max??-Infinity,mv);mags.set(mr.id,m);continue;}
+    if(mr&&num(mv)&&(mr.id!=="f2"||f2Applicable(row,key))){const m=mags.get(mr.id)||{rule:mr,c:new Map()};const lab=mr.mag(mv);m.c.set(lab,(m.c.get(lab)||0)+1);m.max=Math.max(m.max??-Infinity,mv);mags.set(mr.id,m);continue;}
     const r=cellFlag(key,row[key],row,title);
     if(!r||!r.rule||r.rule.id==="bool"||r.rule.id==="bool3")continue;
     if((r.rule.id==="ci"||r.rule.id==="micomci"||r.rule.id==="htmtci")&&/^(97\.5\s*%|ci97\.5|upper|media_ic_sup|var_ic_sup)/i.test(key)&&!/HTMT/.test(title))continue;
@@ -646,7 +717,7 @@ function flagSummary(title,rows,columns){
   }
   const f2Text=c=>{ /* Sustantivo explícito, concordancia en número y orden de mayor a menor magnitud. */
     const pl=n=>n===1?0:1,parts=[];
-    for(const [lab,sg,pg] of [["grande","efecto grande","efectos grandes"],["mediano","efecto mediano","efectos medianos"],["pequeño","efecto pequeño","efectos pequeños"],["inferior a 0,02","sin efecto relevante (f² < 0,02)","sin efecto relevante (f² < 0,02)"]]){
+    for(const [lab,sg,pg] of [["grande","efecto grande","efectos grandes"],["mediano","efecto mediano","efectos medianos"],["pequeño","efecto pequeño","efectos pequeños"],["inferior a 0,02","por debajo de 0,02","por debajo de 0,02"],["negativo · revisar","negativo (revise)","negativos (revise)"]]){
       const n=c.get(lab);if(!n)continue;let t=n+" "+(pl(n)?pg:sg);if(parts.length&&lab!=="inferior a 0,02")t=t.replace(/ efectos? /," ");parts.push(t);}
     return parts.length>1?parts.slice(0,-1).join(", ")+" y "+parts[parts.length-1]:parts[0];};
   const magItems=[...mags.values()].map(m=>({text:m.rule.id==="r2"?"R²: "+[...m.c].map(([l,n])=>n+" "+l).join(", ")+".":"f²: "+f2Text(m.c)+".",
@@ -660,7 +731,7 @@ function flagSummary(title,rows,columns){
 function readingBlock(summary,extra=[],heading="En palabras sencillas"){
   const items=[...summary.map(s=>'<li'+(FLAG_TEXT[s.worst]?' class="rd-'+s.worst+'"':'')+'>'+esc(s.text)+(s.plain?' <small>'+esc(s.plain)+'</small>':'')+'</li>'),
     ...extra.map(t=>'<li>'+esc(t)+'</li>')];
-  const worst=summary.some(s=>s.worst==="bad")?"bad":summary.some(s=>s.worst==="warn")?"warn":"ok";
+  const worst=summary.some(s=>s.worst==="bad")?"bad":summary.some(s=>s.worst==="warn")?"warn":summary.some(s=>s.worst==="ok")?"ok":"info";
   return items.length?'<details class="reading rd-'+worst+'"><summary>'+esc(heading)+'</summary><ul>'+items.join("")+'</ul></details>':"";
 }
 /* Marca C / R / NC: cuadrado relleno del mismo color que el relleno tenue de la celda, del tamaño del texto de la tabla. */
@@ -669,24 +740,29 @@ const mark=flag=>flag?'<i class="mk mk-'+flag+'" title="'+FLAG_TEXT[flag]+'">'+M
 const worstFlag=flags=>flags.includes("bad")?"bad":flags.includes("warn")?"warn":flags.includes("ok")?"ok":null;
 const MARK_HEAD='<th scope="col" class="mk-col" title="Peor marca de la fila">Criterio</th>';
 const FLAG_LEGEND='<div class="modhead"><div class="legend-line"><b>Cómo leer las tablas</b><span class="lg">'+mark("ok")+' cumple</span><span class="lg">'+mark("warn")+' revisar</span><span class="lg">'+mark("bad")+' no cumple</span></div>'+
-  '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>El relleno tenue de cada celda usa el mismo color que la marca; la columna «Criterio» resume la fila con su peor marca y, en las matrices, la marca acompaña a cada valor. Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (0,85–0,90 revisar; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro plegable «En palabras sencillas» de cada tabla lleva un marcador del color del peor resultado que resume.</p></details></div>';
-function output(title,value,note,{open=false,extra=[]}={}) {
+  '<details class="thresholds"><summary>Umbrales y marcadores</summary><p>El relleno tenue de cada celda usa el mismo color que la marca; la columna «Criterio» resume la fila con su peor marca y, en las matrices, la marca acompaña a cada valor. Criterios orientativos, no veredictos. Carga ≥ 0,708 · fiabilidad 0,70–0,95 · AVE ≥ 0,50 · HTMT &lt; 0,85 (0,85–0,90 revisar; confirme con su IC) · VIF &lt; 3 · p &lt; 0,05 · IC sin el cero. El cuadro «En palabras sencillas» usa verde si se cumplen los criterios resumidos, ámbar si requieren revisión, rojo si alguno no se cumple y gris si solo explica o describe. Una magnitud no equivale a cumplir un criterio.</p></details></div>';
+function output(title,value,note,{open=false,extra=[],readingItems=[],center=false}={}) {
   const rows=Array.isArray(value)?value.filter(row=>row&&typeof row==="object"&&!Array.isArray(row)):
     value&&typeof value==="object"?Object.entries(value)
       .filter(([,v])=>v===null||typeof v!=="object").map(([metric,v])=>({metric:resultLabel(metric),value:v,_key:metric})):[];
   if(!rows.length)return "";
   const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))]
     .filter(key=>key!=="_row"&&key!=="_key"&&(key!=="estado"||rows.some(row=>row[key])));
+  const magRule=title==="Tamaños del efecto f²"&&RULES.find(r=>r.id==="f2");
   const numeric=key=>rows.some(row=>typeof row[key]==="number")&&rows.every(row=>row[key]==null||typeof row[key]==="number");
-  const heads=columns.map(key=>'<th scope="col"'+(numeric(key)?' class="result-number"':'')+'>'+esc(resultLabel(key))+'</th>').join("");
+  const heads=columns.map(key=>'<th scope="col"'+(center||numeric(key)?' class="result-number"':'')+'>'+esc(resultLabel(key))+'</th>').join("");
   const matrix=/^HTMT/.test(title);
   const flags=rows.map(row=>columns.map(key=>cellFlag(key,row[key],row,title)?.flag||null));
   const markCol=!matrix&&flags.some(r=>r.some(Boolean));
   const body=rows.map((row,i)=>'<tr>'+columns.map((key,j)=>{
-    const f=flags[i][j],cls=(typeof row[key]==="number"?"result-number":"")+(f?" fl fl-"+f:"");
-    return '<td'+(cls?' class="'+cls.trim()+'"':'')+(f?' title="'+FLAG_TEXT[f]+'"':'')+'>'+esc(resultCell(row[key],key==="value"&&row._key?row._key:key))+(matrix&&f?' '+mark(f):'')+'</td>';
+    const f=flags[i][j],cls=(center||numeric(key)?"result-number":"")+(f?" fl fl-"+f:"");
+    const isF2=magRule&&magRule.match(key,title);
+    const magnitude=!estimationFlagsOff&&isF2&&f2Applicable(row,key)?
+      (num(row[key])?magRule.mag(row[key]):"No estimable"):null;
+    const displayKey=isF2?"f2":key==="value"&&row._key?row._key:key;
+    return '<td'+(cls?' class="'+cls.trim()+'"':'')+(f?' title="'+FLAG_TEXT[f]+'"':'')+'>'+esc(resultCell(row[key],displayKey))+(matrix&&f?' '+mark(f):'')+(magnitude?' <span class="magnitude-tag">'+esc(magnitude)+'</span>':'')+'</td>';
   }).join("")+(markCol?'<td class="mk-col">'+mark(worstFlag(flags[i]))+'</td>':'')+'</tr>').join("");
-  const reading=readingBlock(flagSummary(title,rows,columns),extra);
+  const reading=readingBlock([...(estimationFlagsOff?[]:flagSummary(title,rows,columns)),...readingItems],extra);
   return '<details class="result-section"'+(open?' open':'')+'><summary>'+esc(title)+'</summary>'+
     '<p class="hint">'+esc(note)+'</p><div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+
     esc(title)+'"><table class="res"><thead><tr>'+heads+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+reading+'</details>';
@@ -732,7 +808,7 @@ function ncaFigure(title, xLabel, yLabel, xDomain, yDomain, draw, note, percent 
     '</svg>';
   const key="fig"+(++figSerial)+"-"+String(title).normalize("NFD").replace(/[^\w]+/g,"-").replace(/^-|-$/g,"").toLowerCase().slice(0,48);
   state.figs[key]=svg;
-  return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption>'+svg+'<p class="hint">'+esc(note)+'</p>'+
+  return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption>'+chartPreview(svg,title)+'<p class="hint">'+esc(note)+'</p>'+
     '<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';
 }
 function ncaFigureEntries(result) {
@@ -806,7 +882,7 @@ function renderNca(result) {
     label(row.condition)+" → "+label(result.outcome), "d = "+resultCell(row.d,"d"),
     (Number.isFinite(row.p_value) ? "p de permutación = "+resultCell(row.p_value,"p_value")+" · " : "")+technique+" · "+(ncaSupported(row)?"necesidad cuantitativa respaldada":"necesidad cuantitativa no respaldada")));
   $("nca-results").innerHTML='<div class="result-headlines">'+cards.join("")+'</div>'+
-    '<details class="reading reading-main rd-ok"><summary>En palabras sencillas</summary><ul>'+
+    '<details class="reading reading-main rd-'+(shown.length&&["nq1","nq2","nq3"].every(id=>$(id)?.value.trim())?"info":"warn")+'"><summary>En palabras sencillas</summary><ul>'+
     '<li>NCA no pregunta cuánto aumenta el resultado, sino si un nivel bajo de la condición lo impide: una condición necesaria es un requisito, no una garantía.</li>'+
     '<li>Para hablar de necesidad hacen falta dos cosas: un tamaño del efecto d de al menos 0,10 y una prueba de permutación con p &lt; 0,05. '+
     (shown.length?'Cumplen ambas: '+shown.map(id=>esc(label(id))).join(", ")+'.':'Ninguna condición cumple ambas.')+
@@ -819,7 +895,7 @@ function renderNca(result) {
     ncaFigures(result)+output("Tamaño del efecto, prueba de permutación y veredicto",effects,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05 en la prueba de permutación. d mide el tamaño de la zona vacía bajo el techo, no un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.",{open:true})+
     output("Sensibilidad de los umbrales",sens,"¿Cambia el veredicto con umbrales más exigentes? Para la lista completa de comprobaciones (otra línea de techo, alcance teórico, atípicos) use Avanzados › Robustez NCA.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
-      NCA_NN_NA+" Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".")).join("")+
+      NCA_NN_NA+" Los porcentajes se refieren al "+(result.scale?"rango teórico (0–100)":"rango observado")+".",{center:true})).join("")+
     (omitted.length?'<p class="hint">No se muestran cuellos de botella de '+esc(omitted.join(", "))+': solo se interpretan para condiciones con necesidad respaldada.</p>':"")+
     output("Diagnósticos de NCA",result.diagnostics,"Estadísticos adicionales del paquete NCA por condición.");
 }
@@ -868,7 +944,7 @@ function renderResults(r, prep) {
     output("HTMT · reflectivos",r.HTMT,"Estimaciones puntuales.")+
     output("Fornell–Larcker · reflectivos",r.fornell_larcker,"Diagonal: raíz cuadrada del AVE. Fuera de la diagonal: correlaciones entre constructos. Solo informativo: este criterio detecta mal la falta de validez discriminante; el criterio recomendado es HTMT (Henseler et al., 2015).")+
     output("Cargas cruzadas",r.cross_loadings,"Cargas de los indicadores respecto a los constructos del modelo.")+
-    output("Pesos externos",r.weights,"Pesos de los indicadores estimados por el motor seleccionado.")+
+    output("Pesos externos",r.weights,"Aportación relativa de cada indicador a su compuesto.",{extra:["El peso no tiene un umbral general de importancia. Su signo expresa la dirección de la aportación; su magnitud se interpreta dentro del mismo bloque. En bloques formativos, valore conjuntamente el intervalo bootstrap de los pesos, las cargas, el VIF y la teoría."]})+
     output("VIF formativo",r.formative_VIF,"Revise la colinealidad de los indicadores formativos.")+
     output("VIF estructural",r.inner_VIF,"Colinealidad entre predictores. Un guion indica que el motor no informó un VIF.")+
     output("Tamaños del efecto f²",r.f2,"Interprete la magnitud en contexto y consulte el motor utilizado.")+
@@ -877,7 +953,7 @@ function renderResults(r, prep) {
     output("Efectos indirectos (estimación puntual)",r.indirect,"Cadenas X → M → Y de dos trayectorias, sin intervalos. Para valorar la mediación con intervalos bootstrap use Avanzados › Efectos indirectos específicos.")+
     output("Bootstrap de trayectorias",r.boot_paths,"Intervalos bilaterales al 95 %.")+
     output("Bootstrap de cargas",r.boot_loadings,"Estabilidad de las cargas.")+
-    output("Bootstrap de pesos",r.boot_weights,"Estabilidad de los pesos.")+
+    output("Bootstrap de pesos",r.boot_weights,"El intervalo informa si el peso se distingue de cero; no mide su importancia.",{extra:["Que el intervalo incluya cero no justifica eliminar un indicador, especialmente si es formativo y cubre una dimensión necesaria."]})+
     output("Bootstrap de HTMT · reflectivos",r.boot_htmt,"Intervalos para pares de constructos reflectivos.")+
     output("Bootstrap de efectos totales",r.boot_total,"Intervalos para efectos totales.")+
     output("Bootstrap de efectos indirectos totales",r.boot_indirect,"Intervalos para efectos indirectos totales.")+
@@ -1334,12 +1410,20 @@ function moderationReading(result,meta){
     plain:"Si las tres líneas de la figura son casi paralelas, la moderación es irrelevante en la práctica aunque sea significativa."});
   return readingBlock(items);
 }
+function trajectoryReading(mga){
+  const valid=mga.filter(r=>num(r.p_holm));
+  const significant=valid.filter(r=>r.p_holm<.05);
+  return [{worst:"info",text:!valid.length?"No hay contrastes estimables para concluir si las trayectorias difieren.":
+    significant.length?significant.length+" de "+valid.length+" trayectorias contrastadas difieren entre grupos tras ajustar por Holm: "+significant.map(r=>r.path).join(", ")+"."
+    :"No se detectaron diferencias tras ajustar por Holm en las "+valid.length+" trayectorias contrastadas.",
+    plain:"Una diferencia no significativa no demuestra igualdad. Compare los coeficientes de ambos grupos para entender la dirección y magnitud de la diferencia."}];
+}
 function groupsReading(result,meta,mga){
   const items=[...plscItems(result,"mga"),{worst:result.compositional?"ok":"bad",text:result.compositional?"La invariancia composicional (paso 2 de MICOM) se cumple: los compuestos se forman igual en "+meta.groupA+" y "+meta.groupB+", así que comparar trayectorias es legítimo.":
     "La invariancia composicional no se cumple: los compuestos no se forman igual en ambos grupos y comparar trayectorias no es legítimo.",plain:"MICOM (Henseler et al., 2016) comprueba antes de comparar que el instrumento mide lo mismo en ambos grupos."},
-    {worst:result.full?"ok":"warn",text:result.full?"Además, medias y varianzas no difieren: invariancia total. Podría analizarse la muestra conjunta.":"Medias o varianzas difieren en algún constructo: invariancia parcial; compare trayectorias, no medias.",plain:""}];
+    {worst:result.full?"ok":"warn",text:result.full?"No se detectaron diferencias de medias ni varianzas: se establece invariancia total.":result.compositional?"Se establece invariancia parcial, no total. Las trayectorias pueden compararse si los ajustes son válidos; no agrupe las muestras sin justificación.":"Sin invariancia composicional no puede establecerse invariancia parcial ni total.",plain:""}];
   if(result.mga_blocked)items.push({worst:"bad",text:result.mga_blocked+" Ninguna diferencia entre grupos puede contrastarse con un ajuste observado inadmisible o no estimable, aunque MICOM se cumpla.",plain:"MICOM solo comprueba que los compuestos se forman igual; no hace admisible la estimación de cada grupo."});
-  if(mga.length){const d=mga.filter(r=>r.p_holm<.05);items.push({worst:"ok",text:d.length?"Difieren entre grupos (p de Holm < 0,05): "+d.map(r=>r.path).join(", ")+".":"Ninguna trayectoria difiere significativamente entre grupos (p de Holm ≥ 0,05).",plain:"Una diferencia no significativa no prueba que los efectos sean iguales; con grupos pequeños la prueba tiene poca potencia."});}
+  if(mga.length)items.push(...trajectoryReading(mga));
   if(/^GRUPO$/.test(meta.column)&&/sintético/.test(state.name))items.push({worst:"warn",text:"GRUPO es una agrupación ilustrativa asignada al azar en el ejemplo TAM: sus resultados solo sirven para probar el módulo, no para interpretar. Con grupos aleatorios, cualquier diferencia «significativa» es un falso positivo (error de tipo I, esperable en torno al 5 % de los contrastes).",plain:""});
   return readingBlock(items);
 }
@@ -1387,11 +1471,11 @@ async function runAdvanced(kind, request) {
         request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+smallGroupNote(result)+
         '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
         output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
-        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true})+'</div></div>';
+        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true,readingItems:trajectoryReading(mga)})+'</div></div>';
     }
     const actions=document.createElement("div");
-    actions.className="dl-row";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");
-    actions.innerHTML='<span class="dl-label">Descargas</span>';
+    actions.className="dl-row analysis-downloads";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");
+    actions.innerHTML='<p class="download-scope">Del análisis completo mostrado en este bloque. Script y datos se descargan por separado.</p><span class="dl-label">Descargas</span>';
     for(const [caption, filename, content] of [
       ["Resultados JSON",kind+"-resultados.json",JSON.stringify(execution,null,2)],
       ["Script R",kind+"-mediaPLS.R",code+'\nprint(result)\n'],
@@ -1403,7 +1487,7 @@ async function runAdvanced(kind, request) {
       actions.append(button);
     }
     el.append(actions);
-    state.advanced[kind]=execution;
+    state.advanced[kind]=execution;reportState();
     status("Análisis completado · "+packageName+".");
   } finally {endCalculation(job);}
 }
@@ -1495,7 +1579,7 @@ function renderExtraControls() {
       xSel("x-perms","Permutaciones",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[10000,"10 000"]])),
     ncarob:xSel("x-target","Resultado")+xSel("x-perms","Permutaciones",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[10000,"10 000"]]))+
       xSel("x-scale","Escala declarada de los indicadores",xOpts([["","No declarada (alcance empírico)",1],["1,5","1 a 5"],["1,7","1 a 7"],["1,10","1 a 10"],["0,100","0 a 100"]]))+
-      '<label class="chk"><input type="checkbox" id="x-rcomplete" checked>Completar con R en el navegador (NCA) las comprobaciones que lo requieren: ceiling alternativo y casos atípicos. Descarga paquetes y puede tardar.</label>',
+      '<label class="chk"><input type="checkbox" id="x-rcomplete" checked>Completar con el paquete NCA de R el techo alternativo y la revisión de casos atípicos. El NCA local (Python) no instala ese paquete; R solo lo descarga si no puede reutilizarlo. Las permutaciones se calculan de nuevo.</label>',
     power:xSel("x-sizes","Tamaños de muestra",xOpts([["30,50,100","30 · 50 · 100"],["50,100,200,300","50 · 100 · 200 · 300",1],["100,200,500","100 · 200 · 500"]]))+
       xSel("x-effects","Tamaño del efecto objetivo (d)",xOpts([["0.1,0.2,0.3","0,10 · 0,20 · 0,30"],["0.2,0.3,0.5","0,20 · 0,30 · 0,50",1],["0.3","0,30"]]))+
       xSel("x-prep","Réplicas de simulación",xOpts([[100,"100 · Prueba"],[200,"200",1],[500,"500"]])),
@@ -1580,7 +1664,7 @@ function ipmaPlot(result, indicators=false) {
 }
 function renderExtra(kind,result,request) {
   const lect=result.lectura||[];
-  const reading='<details class="reading reading-main rd-ok"><summary>En palabras sencillas</summary><ul>'+lect.map(t=>'<li>'+esc(pretty(t))+'</li>').join("")+'</ul></details>';
+  const reading=readingBlock([],lect.map(pretty));
   const note=result.nota?'<p class="hint">'+esc(result.nota)+'</p>':"";
   let head="",body="";
   const L=t=>t;
@@ -1639,7 +1723,7 @@ function renderExtra(kind,result,request) {
   }
   const engine='<p class="hint">Motor local de mediaPLS (Python): no es una ejecución de SEMinR ni de cSEM. Verifique con R antes de publicar.</p>';
   $("x-results").innerHTML='<div class="result-headlines">'+head+'</div>'+reading+note+engine+body.replace(/(<details class="result-section")/,FLAG_LEGEND+"$1")+
-    '<div class="dl-row" role="group" aria-label="Descargas"><span class="dl-label">Descargas</span><button type="button" class="btn sm" id="x-download">Resultados JSON</button><button type="button" class="btn sm" id="x-registry">Registro CSV</button></div>';
+    '<div class="dl-row analysis-downloads" role="group" aria-label="Descargas de este análisis"><p class="download-scope">Incluye los resultados de todas las tablas de este análisis, no solo la última.</p><span class="dl-label">Descargas</span><button type="button" class="btn sm" id="x-download">Resultados JSON</button><button type="button" class="btn sm" id="x-registry">Registro CSV</button></div>';
   const file="mediaPLS-"+kind+".json";
   $("x-download").onclick=()=>download(file,JSON.stringify({model:result.plsc_ignored?{...contract(),estimator:"pls",estimator_label:"PLS composites Mode A (local engine; PLSc selected in the estimation step was not applied)"}:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
   $("x-registry").onclick=()=>download("result_registry_"+kind+".csv",registryCsv({[kind]:result},file),"text/csv");
@@ -1650,14 +1734,16 @@ async function completeRobustnessWithR(result,request,job) {
   result.r_executed=false;
   if(!request.rComplete||!result.scores_csv)return;
   try {
-    const response=await job.wait(fetch(new URL("assets/robustness.R?v=1",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/robustness.R?v=2",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar assets/robustness.R");
     const module=await job.wait(response.text());
     const r=await getR(["NCA","jsonlite"],job);
-    job.stage("Ejecutando robustez con NCA en R");
+    job.stage("Preparando las puntuaciones para robustez en R");
     await job.wait(r.FS.writeFile("rob_scores.csv",new TextEncoder().encode(result.scores_csv)));
     const conds=result.robustness.map(x=>x.construct);
-    await job.wait(r.evalRVoid("local({\n"+module+"\nd <- read.csv('rob_scores.csv')\nres <- mediapls_nca_robustness(d, "+JSON.stringify(result.outcome)+", c("+conds.map(c=>JSON.stringify(c)).join(",")+"), "+result.permutations+", "+result.seed+")\nwriteLines(jsonlite::toJSON(res,auto_unbox=TRUE,digits=12,na='null'),'rob.json')\n})",{captureStreams:false}));
+    const progressR='progress <- function(stage, done, total) { cat(paste0("@@mediaPLS:",stage,"|",done,"|",total,"\\n")); flush.console() }';
+    await job.wait(r.evalRVoid("local({\n"+module+"\n"+progressR+"\nd <- read.csv('rob_scores.csv')\nres <- mediapls_nca_robustness(d, "+JSON.stringify(result.outcome)+", c("+conds.map(c=>JSON.stringify(c)).join(",")+"), "+result.permutations+", "+result.seed+", progress=progress)\nwriteLines(jsonlite::toJSON(res,auto_unbox=TRUE,digits=12,na='null'),'rob.json')\n})",{captureStreams:false}));
+    job.stage("Preparando tablas de robustez");
     const rr=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("rob.json"))));
     mergeRobustness(result,rr);
   } catch(e) {
@@ -1870,7 +1956,7 @@ function extractSvgs(html){return String(html||"").match(/<svg[\s\S]*?<\/svg>/g)
 function figureHtml(key,title,svg,note){
   if(!svg)return "";
   state.figs[key]=svg;
-  return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption>'+svg.replace(/^<svg /,'<svg class="rfig" ')+
+  return '<figure class="nca-figure"><figcaption>'+esc(title)+'</figcaption>'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),title)+
     '<p class="hint">'+esc(note)+'</p><div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';
 }
 function resultFigures(r){
@@ -1878,6 +1964,53 @@ function resultFigures(r){
     figureHtml("cargas","Cargas externas",svgLoadings(r),"Un color por constructo. Línea discontinua en 0,708; las cargas por debajo se atenúan y se rotulan en rojo."),
     figureHtml("htmt","HTMT",svgHtmt(r),"Estimación puntual; el criterio se confirma con el intervalo bootstrap.")].join("");
   return parts?figHead("Figuras","modelo estimado, cargas externas y HTMT")+'<div class="nca-figures">'+parts+'</div>':"";
+}
+// Usar un botón nativo para permitir también Enter y Espacio. No se toca el SVG de descarga.
+function chartPreview(svg,title,withHint=true){
+  if(!$("chart-dialog"))return svg; // caché con HTML anterior
+  return '<button type="button" class="btn chart-preview" aria-haspopup="dialog" aria-label="'+
+    esc("Ampliar gráfico: "+title)+'" data-chart-title="'+esc(title)+'">'+svg+
+    (withHint?'<span class="chart-preview-hint" aria-hidden="true">Ampliar ↗</span>':"")+'</button>';
+}
+{
+  const dialog=$("chart-dialog");
+  if(dialog){
+    const close=$("chart-close"),image=$("chart-image");
+    let source=null;
+    const dismiss=()=>{
+      if(typeof dialog.close==="function")dialog.close();
+      else{dialog.removeAttribute("open");reset();}
+    };
+    const reset=()=>{
+      image.removeAttribute("src");
+      if(source?.isConnected)source.focus({preventScroll:true});
+      source=null;
+    };
+    close.addEventListener("click",dismiss);
+    dialog.addEventListener("close",reset);
+    dialog.addEventListener("click",e=>{
+      const r=dialog.getBoundingClientRect();
+      if(e.target===dialog&&(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom))dismiss();
+    });
+    dialog.addEventListener("keydown",e=>{
+      if(e.key==="Escape"&&typeof dialog.showModal!=="function"){e.preventDefault();dismiss();}
+    });
+    document.addEventListener("click",e=>{
+      const b=e.target?.closest?.(".chart-preview");
+      const svg=b?.querySelector("svg");
+      if(!svg||dialog.open)return;
+      source=b;
+      const title=b.dataset.chartTitle;
+      $("chart-heading").textContent=title;
+      image.alt=svg.getAttribute("aria-label")||title;
+      // Documento SVG aislado: mantiene los marcadores y evita IDs duplicados.
+      image.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(standalone(svg.outerHTML));
+      if(typeof dialog.showModal==="function")dialog.showModal();
+      else dialog.setAttribute("open","");
+      $("chart-scroll").scrollTo?.(0,0);
+      close.focus({preventScroll:true});
+    });
+  }
 }
 document.addEventListener("click",e=>{
   const b=e.target?.closest?.(".fig-dl");
@@ -2218,7 +2351,7 @@ function renderDescriptive(){
   if(!rows.length){el.innerHTML="";return;}
   const figs=t.groups.map(g=>{const rs=rows.filter(r=>r.group.id===g.id);if(!rs.length)return "";
     const key="desc-"+String(g.id).replace(/\W/g,"");const svg=histSvg(g,rs);descFigs[key]=svg;
-    return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+
+    return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"Distribución de los indicadores de "+g.name)+
       '<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("");
   const corr=descCorr(rows).map(r=>({...r,flag:Math.abs(r.r)>=.9?"warn":"ok"}));
   const corrTable=corr.length?'<details class="result-section"><summary>Correlaciones entre indicadores del mismo constructo</summary><p class="hint">Correlación de Pearson con los casos que tienen ambos valores. Un valor ≥ 0,90 sugiere indicadores casi redundantes (criterio orientativo).</p>'+
@@ -2422,7 +2555,7 @@ function diagnosticsHtml(){
   if(nc.length){const rows=nc.map(q=>({condicion:q.A.name,resultado:q.B.name,n:q.n,d_preliminar:dnum(q.c.d,3),_f:{d_preliminar:q.c.d>=.1?"warn":"ok"}}));
     parts.push(diagSection("NCA preliminar: espacio vacío por relación","Para cada trayectoria del modelo, media de los indicadores de cada constructo y techo CE-FDH. Son puntuaciones preliminares, no las del modelo estimado: el análisis NCA definitivo usa estas últimas. Un espacio vacío con d ≥ 0,10 (relleno ámbar) merece examinarse en NCA; no demuestra necesidad.",
       fillTable([["condicion","Condición"],["resultado","Resultado"],["n","Casos",1],["d_preliminar","d preliminar",1]],rows,"NCA preliminar")+
-      '<div class="nca-figures">'+nc.map((q,k)=>{const key="desc-nca"+k,svg=ncaPairSvg(q);descFigs[key]=svg;return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("")+'</div>',
+      '<div class="nca-figures">'+nc.map((q,k)=>{const key="desc-nca"+k,svg=ncaPairSvg(q);descFigs[key]=svg;return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"NCA preliminar · "+q.A.name+" → "+q.B.name)+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("")+'</div>',
       [{text:rows.filter(r=>r._f.d_preliminar!=="ok").length+" de "+rows.length+" relaciones muestran un espacio vacío con d ≥ 0,10.",plain:"El techo se calcula con medias de indicadores, sin ponderar. Es una pista, no un resultado NCA.",worst:"ok"}]));}
   return '<div class="modhead"><div class="legend-line"><b>Diagnóstico previo</b><span class="legend-tail">calculado con los datos cargados; umbrales orientativos declarados en cada bloque</span></div></div>'+parts.join("");
 }
@@ -2534,7 +2667,7 @@ function linearityHtml(r){
   if(!data.length)return "";
   const rows=linearityRows(data),bad=rows.filter(x=>x._f.p!=="ok").length;
   const figs=data.flatMap(d=>d.from.map((f,j)=>{const svg=linearitySvg(d,j);if(!svg)return "";const key="lin-"+d.to+"-"+f;state.figs[key]=svg;
-    return '<figure class="nca-figure">'+svg.replace(/^<svg /,'<svg class="rfig" ')+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';})).join("");
+    return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"Linealidad · "+label(f)+" → "+label(d.to))+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';})).join("");
   return '<details class="result-section"><summary>Linealidad de las trayectorias</summary><p class="hint">Puntuaciones de los constructos del modelo estimado y mínimos cuadrados (enfoque en dos etapas, como en Henseler y Chin, 2010). RESET de Ramsey (1969): añade las potencias 2 y 3 del valor ajustado. Término cuadrático: se añade X² (X centrada) al modelo de cada resultado. Marcado con p &lt; 0,05, criterio orientativo: se realizan varias pruebas sin corrección. La no linealidad es una señal para examinar el dispersograma, no una prueba de que el modelo lineal sea inválido; NCA no asume linealidad.'+(state.result?.contract?.estimator==="plsc"||r.estimator?' '+PLSC_SCORES_NOTE:'')+'</p>'+
     fillTable([["resultado","Resultado"],["prueba","Prueba"],["estadistico","Estadístico",1],["gl","gl",1],["p","p",1],["delta_R2","Δ R²",1]],rows,"Linealidad")+
     '<div class="nca-figures">'+figs+'</div>'+

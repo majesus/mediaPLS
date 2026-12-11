@@ -52,7 +52,18 @@ if (requireNamespace("NCA", quietly = TRUE)) {
   source("assets/robustness.R")
   set.seed(9); xr <- runif(60, 0, 100); yr <- pmin(runif(60, 0, 100), xr + 20)
   dr <- data.frame(C1 = xr, C3 = yr)
-  ok <- mediapls_nca_robustness(dr, "C3", "C1", 20, 1)$rows[[1]]
+  reference <- mediapls_nca_robustness(dr, "C3", "C1", 20, 1)
+  stages <- list()
+  progress <- function(stage, done, total) {
+    stages[[length(stages) + 1L]] <<- list(stage = stage, done = done, total = total)
+  }
+  tracked <- mediapls_nca_robustness(dr, "C3", "C1", 20, 1, progress = progress)
+  stopifnot(identical(reference, tracked),
+            grepl("CE-FDH y CR-FDH", stages[[1]]$stage, fixed = TRUE),
+            stages[[1]]$done == 0L,
+            all(vapply(stages, function(e) e$total == 1L, logical(1))),
+            tail(stages, 1L)[[1]]$done == 1L)
+  ok <- tracked$rows[[1]]
   stopifnot(ok$atipicos_estado %in% c("Ejecutado sin atípicos", "Ejecutado con exclusión"), is.logical(ok$c5_sin_atipicos), !is.na(ok$c5_sin_atipicos))
   orig_out <- NCA::nca_outliers
   assignInNamespace("nca_outliers", function(...) stop("fallo inyectado"), "NCA")

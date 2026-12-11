@@ -18,6 +18,30 @@ with sync_playwright() as p:
         page.locator("#demo").click()
         # Flujo real: el ejemplo se queda en 01 · Datos (descriptivos); la matriz se abre desde 02 · Configuración del modelo.
         page.locator("#descriptive table").first.wait_for()
+        preview = page.locator("#descriptive .chart-preview").first
+        modal = page.get_by_role("dialog", name="Distribución de los indicadores", exact=False)
+        preview.locator("svg").click()
+        modal.wait_for()
+        page.wait_for_function('document.querySelector("#chart-image").naturalWidth > 0')
+        dialog_box = modal.bounding_box()
+        assert 0 < dialog_box["x"] < width and dialog_box["x"] + dialog_box["width"] <= width
+        assert modal.locator("#chart-close").evaluate("(el) => el === document.activeElement")
+        # No se cierra al pulsar dentro del gráfico.
+        modal.locator("img").click()
+        assert modal.is_visible()
+        page.mouse.click(2, 2)
+        modal.wait_for(state="hidden")
+        assert preview.evaluate("(el) => el === document.activeElement")
+        preview.press("Enter")
+        modal.wait_for()
+        page.keyboard.press("Escape")
+        modal.wait_for(state="hidden")
+        assert preview.evaluate("(el) => el === document.activeElement")
+        with page.expect_download() as fig_dl:
+            preview.locator("..").get_by_role("button", name="Descargar SVG").click()
+        assert fig_dl.value.suggested_filename.startswith("mediaPLS-desc-")
+        assert fig_dl.value.suggested_filename.endswith(".svg")
+        assert not modal.is_visible()
         page.locator('[data-tab="model"]').click()
         page.locator("#open-measure").click()
         page.locator("#grid tbody tr").first.wait_for()
@@ -97,12 +121,24 @@ with sync_playwright() as p:
             blocker = page.context.new_page()
             blocker.goto(page.url)
             blocker.evaluate("""() => new Promise((resolve, reject) => {
-                const req = indexedDB.open('/mediaPLS-packages-webr-0.5.4-v1');
+                const path = '/mediaPLS-packages-webr-0.5.4-v1';
+                const req = indexedDB.open(path, 21);
+                req.onupgradeneeded = () => {
+                    const files = req.result.createObjectStore('FILE_DATA');
+                    const encode = new TextEncoder();
+                    files.put({ contents: encode.encode('Package: NCA\\nVersion: 5.0.0\\n') }, path + '/NCA/DESCRIPTION');
+                    files.put({ contents: encode.encode('Package: jsonlite\\nVersion: 2.0.0\\n') }, path + '/jsonlite/DESCRIPTION');
+                    files.put({ contents: encode.encode('Package: NCA\\nVersion: 0.1\\n') }, path + '/corrupt/DESCRIPTION');
+                };
                 req.onsuccess = () => { window.cacheDb = req.result; resolve(); };
                 req.onerror = () => reject(req.error);
             })""")
             page.locator('[data-tab="audit"]').click()
             page.locator('#clear-r-cache').locator('..').locator('summary').click()
+            inventory = page.locator('#r-cache-inventory')
+            page.wait_for_function('/NCA 5.0.0/.test(document.querySelector("#r-cache-inventory").textContent)')
+            assert 'jsonlite 2.0.0' in inventory.text_content()
+            assert 'corrupt' not in inventory.text_content()
             page.locator('#clear-r-cache').click()
             page.wait_for_function('/Borrado pendiente/.test(document.querySelector("#r-cache-status").textContent)')
             assert page.locator('#contract').is_enabled()
@@ -111,6 +147,7 @@ with sync_playwright() as p:
             assert dl.value.suggested_filename.endswith(".json")
             blocker.close()
             page.wait_for_function('/Paquetes eliminados/.test(document.querySelector("#r-cache-status").textContent)')
+            page.wait_for_function('/No hay paquetes guardados/.test(document.querySelector("#r-cache-inventory").textContent)')
             assert page.locator('#clear-r-cache').is_enabled()
             assert not errors, errors
             print("PASS: bloqueado por IndexedDB real, exportación disponible y borrado completado")
