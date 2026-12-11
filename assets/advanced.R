@@ -92,7 +92,7 @@ mediapls_fit_moderation <- function(data, mm, sm, x, w, y, reps, seed,
       estimates <- data.frame(path=paste(ids,"->",y),beta=unname(beta),lower=bounds[1,],upper=bounds[2,])
     }
   }
-  list(version=as.character(utils::packageVersion("seminr")), term=term,
+  list(version=as.character(utils::packageVersion("seminr")), R=R.version.string, term=term,
     n=nrow(data), reps=reps, usable=usable, seed=seed, beta=unname(beta[term]),
     ci=interaction_ci, slopes=slopes, lines=lines,
     estimator=if(plsc) "plsc" else "pls", admissible=!(plsc && cap$inadmissible), warnings=cap$warnings,
@@ -161,7 +161,7 @@ mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
   valid2 <- sum(ok_micom)
   passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 > .05)
   full <- passed && all(micom$p_mean > .05) && all(micom$p_variance > .05)
-  result <- list(version=as.character(utils::packageVersion("seminr")), reps=reps, seed=seed, n_a=sum(ia), n_b=sum(ib),
+  result <- list(version=as.character(utils::packageVersion("seminr")), R=R.version.string, reps=reps, seed=seed, n_a=sum(ia), n_b=sum(ib),
     estimator=if (plsc) "plsc" else "pls", configural=TRUE, compositional=passed, full=full, valid=valid2, micom=micom,
     observed_admissible=list(a=!isTRUE(obs$a$bad), b=!isTRUE(obs$b$bad)), observed_warnings=unique(c(obs$a$warnings, obs$b$warnings)))
   if (passed) {

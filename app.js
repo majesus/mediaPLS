@@ -23,6 +23,7 @@ function adjacentStage(direction){
 }
 function tab(id){
   if(id==="estimate")engineNote();
+  if(id==="audit")renderMethodTrace();
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
   stages.forEach((button,index)=>{
@@ -55,6 +56,7 @@ pipelineButtons.forEach(button=>button.onclick=()=>{
 });
 function invalidate(){engineNote();clearAdvanced();state.result=null;state.nca=null;state.extras={};state.advanced={};state.figs={};reportState();$("results").innerHTML="";$("nca-results").innerHTML="";$("export").disabled=true;$("registry").disabled=true;$("confirmed").checked=false;audit();}
 function reportState(){
+  if(!$("audit").hidden)renderMethodTrace();
   const on=!!state.result,ex=Object.keys(state.extras||{}).length,ad=Object.keys(state.advanced||{}).length;
   document.querySelectorAll(".rep-md,.rep-qmd").forEach(b=>{b.disabled=!on;});
   const txt=on?"El informe incluirá: estimación · NCA "+(state.nca?"(ejecutado)":"(aún no ejecutado)")+" · análisis adicionales "+(ex?"("+ex+" ejecutados)":"(ninguno ejecutado)")+" · avanzados "+(ad?"("+ad+" ejecutados)":"(ninguno ejecutado)")+". Descárguelo al terminar todos los análisis.":
@@ -1032,7 +1034,7 @@ let pyWorker,pyRequest=0;
 function pythonCall(payload,job){
  job.backend="python";
  job.stage(pyWorker?"Enviando datos al motor local":"Cargando motor local PLS-PM");
- if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=8",document.baseURI));
+ if(!pyWorker)pyWorker=new Worker(new URL("python-worker.js?v=9",document.baseURI));
  const w=pyWorker,id=++pyRequest;
  return new Promise((resolve,reject)=>{
   const finish=()=>{clearTimeout(timer);w.removeEventListener("message",onMessage);w.removeEventListener("error",onError);job.signal.removeEventListener("abort",onAbort);};
@@ -1054,7 +1056,7 @@ $("run").onclick=guard(async()=>{
  if(engine==="python"&&cfg.estimator==="plsc")throw Error("PLSc requiere SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
  const job=beginCalculation("Estimación PLS-SEM",$("run"));
  try{
-  let result;
+  let result, serialBootstrap=false;
   if(engine==="python"){
    result=await pythonCall({action:"estimate",csv:prep.data,contract:cfg},job);
   }else{
@@ -1069,6 +1071,7 @@ $("run").onclick=guard(async()=>{
     job.stage("Bootstrap · "+cfg.bootstrap+" remuestras");
     const needsSerial=await job.wait(r.evalRBoolean('utils::packageVersion("seminr") < "2.6.0"'));
     if(needsSerial){
+     serialBootstrap=true;
      const response=await job.wait(fetch(new URL("assets/bootstrap.R?v=2",document.baseURI),{signal:job.signal}));
      if(!response.ok)throw Error("No se pudo cargar el módulo de bootstrap para WebR.");
      const adapter=await job.wait(response.text());
@@ -1081,7 +1084,7 @@ $("run").onclick=guard(async()=>{
    job.stage("Preparando las tablas");
    await job.wait(r.evalRVoid(script.reportCode));
    result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("results.json"))));
-   result.engine="SEMinR";if(cfg.estimator==="plsc")result.estimator="PLSc (Dijkstra y Henseler, 2015)";
+   result.engine="SEMinR";result.runtime={webr:WEBR_VERSION,R:result.R,bootstrap:cfg.bootstrap?(serialBootstrap?"mediaPLS (adaptador secuencial con reestimación en SEMinR)":"seminr::bootstrap_model"):null};if(cfg.estimator==="plsc")result.estimator="PLSc (Dijkstra y Henseler, 2015)";
    fittedRuntime=r;
   }
   $("confirmed").checked=false;
@@ -1100,7 +1103,7 @@ const RESULTS_FILE="mediaPLS-resultados.json";
 $("registry").onclick=()=>download("result_registry.csv",registryCsv({pls:state.result?.results,nca:state.nca,
   ...Object.fromEntries(Object.entries({...state.extras,...state.advanced}).map(([kind,run])=>[kind,run.result]))}),"text/csv");
 $("export").onclick=()=>download(RESULTS_FILE,JSON.stringify({...state.result,nca:state.nca,
-  extras:state.extras,advanced:state.advanced},null,2),"application/json");
+  extras:state.extras,advanced:state.advanced,provenance:methodTrace()},null,2),"application/json");
 $("contract").onclick=()=>download("mediaPLS-modelo.json",JSON.stringify(contract(),null,2),"application/json");
 function audit(){$("audit-result").innerHTML=table(["Elemento","Estado"],[["Archivo",state.name||"No cargado"],["SHA-256",state.hash||"—"],["N inicial",state.rows.length],["Constructos",state.constructs.length],["Trayectorias",state.paths.length],["Especificación de medida",state.constructs.length&&state.constructs.every(c=>c.items.length||isHoc(c))?"Indicadores asignados":"Pendiente"],["Estimación",state.result?"Disponible":"Pendiente"],["NCA",state.nca?"Disponible":"Pendiente"],["Validación de publicación","Revisión independiente requerida"]]);}
 const NCA_SCORES_FILE="mediaPLS-NCA-puntuaciones.csv";
@@ -1179,7 +1182,8 @@ plots <- setNames(lapply(conditions,function(condition) {
   } else ceiling_line <- matrix(numeric(),ncol=2)
   list(points=cbind(as.numeric(p$x),as.numeric(p$y)),ceiling=ceiling_line,scope=p$scope.theo)
 }),conditions)
-writeLines(toJSON(list(version=as.character(packageVersion("NCA")), raw=raw, effects=effects, diagnostics=diagnostics,
+writeLines(toJSON(list(version=as.character(packageVersion("NCA")), R=R.version.string,
+  seminr_version=${fromCsv?"NULL":'as.character(utils::packageVersion("seminr"))'}, raw=raw, effects=effects, diagnostics=diagnostics,
   bottlenecks=bottlenecks, plots=plots, native_fields=names(res_nca)),
   dataframe="rows", matrix="rowmajor", auto_unbox=TRUE, digits=12, na="null", null="null"),"nca.json")
 `;
@@ -1211,7 +1215,7 @@ $("run-nca").onclick=guard(async()=>{
   const usePython=local&&ceiling==="ce_fdh";
   const prep0=scale&&local?prepared():null;
   const script=usePython?null:makeNcaR(conditions,outcome,ceiling,perms,seed,local,scale);
-  let scoresCsv=null;
+  let scoresCsv=null, scoresRuntime=null;
   const job=beginCalculation("Análisis de condiciones necesarias",$("run-nca"));
   try {
     if(local&&!usePython){
@@ -1219,6 +1223,7 @@ $("run-nca").onclick=guard(async()=>{
         job.stage("Reescalando las puntuaciones de 0 a 100");
         const sc=await pythonCall({action:"scores100",csv:prep0.data,contract:contract(),options:{scale_min:scale[0],scale_max:scale[1]}},job);
         if(sc.negative_weights?.some(id=>id===outcome||conditions.includes(id)))throw Error("Alcance teórico no aplicable: algún constructo tiene pesos negativos y su puntuación 0-100 no es interpretable.");
+        scoresRuntime=sc.runtime??null;
         scoresCsv=ncaScoresCsv(sc.scores,[...conditions,outcome]);
       } else scoresCsv=ncaScoresCsv(state.result.results.scores,[...conditions,outcome]);
     }
@@ -1240,7 +1245,8 @@ $("run-nca").onclick=guard(async()=>{
       job.stage("Calculando NCA en R");
       await job.wait(r.evalRVoid('Sys.setenv("max.cores"="1")\n'+script));
       const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("nca.json"))));
-      state.nca={...result,...common,engine:"Paquete NCA (R)",script};
+      state.nca={...result,...common,engine:"Paquete NCA (R)",script,
+        runtime:{webr:WEBR_VERSION,R:result.R,seminr:result.seminr_version,scoreRuntime:scoresRuntime}};
     }
     renderNca(state.nca);reportState();
     if(state.nca.raw) {
@@ -1461,14 +1467,14 @@ function renderAdvancedExecution(kind,execution,artifacts){
     actions.className="dl-row analysis-downloads";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");
     actions.innerHTML='<p class="download-scope">Del análisis completo mostrado en este bloque. El proyecto conserva los resultados. El script y los datos del cálculo se descargan por separado cuando se ejecuta.</p><span class="dl-label">Descargas</span>';
     for(const [caption, filename, content] of [
-      ["Resultados JSON",kind+"-resultados.json",JSON.stringify(execution,null,2)],
+      ["Resultados JSON",kind+"-resultados.json",()=>JSON.stringify({...execution,provenance:methodTrace().find(row=>row.id===kind)},null,2)],
       ["Script R",kind+"-mediaPLS.R",artifacts?.code],
       ["Datos del análisis","advanced_data.csv",artifacts?.data]
     ]) {
       if(content===undefined)continue;
       const button=document.createElement("button");
       button.type="button";button.className="btn sm";button.textContent=caption;
-      button.onclick=()=>download(filename,content);
+      button.onclick=()=>download(filename,typeof content==="function"?content():content);
       actions.append(button);
     }
     el.append(actions);
@@ -1477,7 +1483,7 @@ async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName="seminr";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=8",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=9",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1490,6 +1496,7 @@ async function runAdvanced(kind, request) {
       {captureStreams:false}));
     job.stage("Preparando gráficos y tablas");
     const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("advanced.json"))));
+    result.runtime={webr:WEBR_VERSION,R:result.R};
     const execution={model:contract(),configuration:request.meta,sourceRows:request.prep.sourceRows,result};
     renderAdvancedExecution(kind,execution,{code:code+'\nprint(result)\n',data:request.prep.data});
     state.advanced[kind]=execution;reportState();
@@ -1730,7 +1737,7 @@ function renderExtra(kind,result,request) {
   $("x-results").innerHTML='<div class="result-headlines">'+head+'</div>'+reading+note+engine+body.replace(/(<details class="result-section")/,FLAG_LEGEND+"$1")+
     '<div class="dl-row analysis-downloads" role="group" aria-label="Descargas de este análisis"><p class="download-scope">Incluye los resultados de todas las tablas de este análisis, no solo la última.</p><span class="dl-label">Descargas</span><button type="button" class="btn sm" id="x-download">Resultados JSON</button><button type="button" class="btn sm" id="x-registry">Registro CSV</button></div>';
   const file="mediaPLS-"+kind+".json";
-  $("x-download").onclick=()=>download(file,JSON.stringify({model:result.plsc_ignored?{...contract(),estimator:"pls",estimator_label:"PLS composites Mode A (local engine; PLSc selected in the estimation step was not applied)"}:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
+  $("x-download").onclick=()=>download(file,JSON.stringify({provenance:methodTrace().find(row=>row.id===kind),model:result.plsc_ignored?{...contract(),estimator:"pls",estimator_label:"PLS composites Mode A (local engine; PLSc selected in the estimation step was not applied)"}:contract(),analysis:kind,options:request.options,result},null,2),"application/json");
   $("x-registry").onclick=()=>download("result_registry_"+kind+".csv",registryCsv({[kind]:result},file),"text/csv");
 }
 /* Comprobaciones 1 (ceiling alternativo) y 5 (sin atípicos) del ítem 36 de SCoRe: requieren el paquete NCA de R.
@@ -1739,7 +1746,7 @@ async function completeRobustnessWithR(result,request,job) {
   result.r_executed=false;
   if(!request.rComplete||!result.scores_csv)return;
   try {
-    const response=await job.wait(fetch(new URL("assets/robustness.R?v=2",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/robustness.R?v=3",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar assets/robustness.R");
     const module=await job.wait(response.text());
     const r=await getR(["NCA","jsonlite"],job);
@@ -1751,6 +1758,7 @@ async function completeRobustnessWithR(result,request,job) {
     job.stage("Preparando tablas de robustez");
     const rr=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("rob.json"))));
     mergeRobustness(result,rr);
+    result.r_runtime={webr:WEBR_VERSION,R:rr.R};
   } catch(e) {
     if(job.signal?.aborted)throw e;
     result.r_error=String(e.message||e);
@@ -1782,6 +1790,7 @@ async function runExtra() {
   try {
     const payload=request.prep?{action:kind,csv:request.prep.data,contract:contract(),options:request.options}:{action:kind,options:request.options};
     const result=await pythonCall(payload,job);
+    result.executionSeed=request.prep?payload.contract.seed:request.options.seed;
     if(cfgPlsc()&&kind!=="power"){
       /* El motor local solo estima compuestos (Modo A): se declara en el resultado, en el contrato exportado y en el informe. */
       result.plsc_ignored=true;
@@ -1790,9 +1799,9 @@ async function runExtra() {
     if(kind==="ncarob")await completeRobustnessWithR(result,request,job);
     if(kind==="predict")for(const row of result.predictions)row.source_row=request.prep.sourceRows[row.row_index];
     renderExtra(kind,result,request);
+    state.extras[kind]={result,options:request.options,meta:request.meta};
     status("Análisis completado · "+XKINDS[kind].split(" · ")[0]+" (motor local PLS-PM).");
     window.__lastExtra={kind,result};
-    state.extras[kind]={result,options:request.options,meta:request.meta};
     reportState();
   } finally {endCalculation(job);}
 }
@@ -2086,6 +2095,13 @@ const PLS_SECTIONS=[
   ["Correlaciones entre constructos","construct_correlations","Matriz de correlaciones de las puntuaciones de los constructos."]
 ];
 const REFS={
+  software: "Sánchez Franco, M. J. *mediaPLS: laboratorio web de PLS-SEM y NCA* [software]. Consulte la ficha [CITATION.cff](https://github.com/majesus/mediaPLS/blob/main/CITATION.cff).",
+  seminrPkg: "Paquete de R *seminr*. [Cita oficial en CRAN](https://cran.r-project.org/web/packages/seminr/citation.html). https://doi.org/10.32614/CRAN.package.seminr",
+  ncaPkg: "Paquete de R *NCA*. [Cita oficial en CRAN](https://cran.r-project.org/web/packages/NCA/citation.html). https://doi.org/10.32614/CRAN.package.NCA",
+  numpy: "Harris, C. R., et al. (2020). Array programming with NumPy. *Nature, 585*, 357–362. https://doi.org/10.1038/s41586-020-2649-2",
+  reset: "Ramsey, J. B. (1969). Tests for specification errors in classical linear least-squares regression analysis. *JRSS B, 31*(2), 350–371. https://doi.org/10.1111/j.2517-6161.1969.tb00796.x",
+  score: "Dul, J. *SCoRe checklist*, ítem 36. https://jandul.github.io/NCA/score-checklist/",
+  chin: "Chin, W. W., y Dibbern, J. (2010). An introduction to a permutation based procedure for multi-group PLS analysis. En *Handbook of Partial Least Squares* (pp. 171–193). [Springer](https://link.springer.com/book/10.1007/978-3-540-32827-8?page=1).",
   hair2022:"Hair, J. F., Hult, G. T. M., Ringle, C. M., y Sarstedt, M. (2022). *A primer on partial least squares structural equation modeling (PLS-SEM)* (3.ª ed.). Sage.",
   htmt:"Henseler, J., Ringle, C. M., y Sarstedt, M. (2015). A new criterion for assessing discriminant validity in variance-based structural equation modeling. *Journal of the Academy of Marketing Science, 43*(1), 115–135.",
   fl:"Fornell, C., y Larcker, D. F. (1981). Evaluating structural equation models with unobservable variables and measurement error. *Journal of Marketing Research, 18*(1), 39–50.",
@@ -2102,7 +2118,117 @@ const REFS={
   davis:"Davis, F. D. (1989). Perceived usefulness, perceived ease of use, and user acceptance of information technology. *MIS Quarterly, 13*(3), 319–340. https://doi.org/10.2307/249008",
   fimix:"Becker, J.-M., Rai, A., Ringle, C. M., y Völckner, F. (2013). Discovering unobserved heterogeneity in structural equation models to avert validity threats. *MIS Quarterly, 37*(3), 665–694."
 };
-const XREFS={ipma:["ipma"],bipma:["bipma","nca"],predict:["predict"],cvpat:["cvpat"],indirect:["hair2022"],modmed:["hayes","twostage"],fimix:["fimix"],micom:["micom"],ncarob:["nca"],power:["nca"]};
+const XREFS={ipma:["ipma"],bipma:["bipma","nca"],predict:["predict"],cvpat:["cvpat"],indirect:["hair2022"],modmed:["hayes","twostage"],fimix:["fimix"],micom:["micom"],ncarob:["nca","score"],power:["nca"]};
+
+const METHOD_ORIGIN={
+  predict:"Validación cruzada de antecedentes directos frente a regresión lineal (PLSpredict)",
+  cvpat:"Validación cruzada; prueba t emparejada unilateral de pérdidas (CVPAT)",
+  indirect:"Producto de coeficientes por cadena; intervalos percentil bootstrap",
+  modmed:"Índice de Hayes con interacción en dos etapas; bootstrap",
+  fimix:"Mezcla finita por EM sobre puntuaciones PLS-PM (exploratorio)",
+  ipma:"Efectos totales y desempeño 0–100 (IPMA)",
+  bipma:"IPMA y NCA–CE-FDH sobre puntuaciones reescaladas (BIPMA)",
+  micom:"MICOM: permutaciones de composición, medias y varianzas; no compara trayectorias",
+  ncarob:"Sensibilidad de NCA–CE-FDH (SCoRe, ítem 36)",
+  power:"Simulación NCA–CE-FDH; no utiliza los datos del proyecto"
+};
+const rEnv=m=>m&&(m.R||m.webr)?" ("+[m.R,m.webr&&"WebR "+m.webr].filter(Boolean).join("; ")+")":"";
+const ver=v=>v?" "+v:" (versión no registrada)";
+const lang=m=>m?.python?" ("+["Python "+m.python,m.pyodide&&"Pyodide "+m.pyodide,m.numpy&&"NumPy "+m.numpy,m.pandas&&"pandas "+m.pandas].filter(Boolean).join("; ")+")":" (entorno no registrado)";
+const pkg=(name,version,m)=>name+ver(version)+rEnv(m);
+const own=(name,m,version)=>"mediaPLS · "+name+(version?ver(version):"")+lang(m);
+const amount=(n,name)=>Number.isFinite(n)&&n>0?n+" "+name:"";
+const LINEARITY_TRACE=new WeakMap();
+function methodTrace(){
+  const rows=[];
+  const add=(id,name,method,software,refs=[])=>rows.push({id,name,method:method.filter(Boolean).join(" · "),software,references:[...new Set(["software",...refs])]});
+  const run=state.result, n=state.nca;
+  if(state.rows.length){
+    const prelim=!!$("descriptive").querySelector('[aria-label="NCA preliminar"]');
+    add("data","Datos: descriptivos y diagnóstico inicial",["Estadísticos descriptivos de los indicadores y reglas de cribado",prelim?"NCA preliminar CE-FDH sobre medias de indicadores (sin inferencia)":""],"mediaPLS · JavaScript",prelim?["nca"]:[]);
+  }
+  if(run){
+    const r=run.results,c=run.contract,py=run.engine==="python",m=r.runtime;
+    add("pls","Estimación PLS-SEM",[
+      c.estimator==="plsc"?"PLSc: corrección por atenuación":py?"PLS-PM con ponderación interna por trayectorias, Modo A":"PLS-PM: compuestos de Modo A y, si están especificados, Modo B",
+      amount(run.data?.n,"casos"),c.bootstrap?amount(c.bootstrap,"remuestras solicitadas"):"Sin bootstrap",
+      c.bootstrap?amount(r.boot_metadata?.nboot,"remuestras válidas"):"",Number.isFinite(c.seed)?"semilla "+c.seed:"",
+      m?.bootstrap?"remuestreo: "+m.bootstrap:""
+    ],py?own("motor PLS-PM",m,r.version):pkg("Paquete seminr (R)",r.version,m??{R:r.R}),
+      [py?"numpy":"seminrPkg","hair2022","htmt",...(c.estimator==="plsc"?["plsc"]:[]),...(r.fornell_larcker?["fl"]:[])]);
+    if(!LINEARITY_TRACE.has(r))LINEARITY_TRACE.set(r,!!linearityReport(r)?.rows?.length);
+    if(LINEARITY_TRACE.get(r))add("linearity","Linealidad de trayectorias",["Mínimos cuadrados sobre puntuaciones del PLS-SEM; RESET de Ramsey y término cuadrático"],"mediaPLS · JavaScript (sobre las puntuaciones de la estimación anterior)",["reset"]);
+  }
+  if(n){
+    const nr=n.engine==="Paquete NCA (R)", m=n.runtime, fromR=nr&&m?.seminr;
+    const scores=fromR?pkg("seminr (puntuaciones)",m.seminr):
+      nr&&m?.scoreRuntime?own("reescalado de puntuaciones PLS-PM",m.scoreRuntime,m.scoreRuntime.pls):
+      n.scale&&!nr?"puntuaciones PLS-PM reescaladas en el motor local":
+      run?"puntuaciones del modelo PLS-SEM":"origen de puntuaciones no registrado";
+    add("nca","Condiciones necesarias (NCA)",[String(n.ceiling||"").toUpperCase().replace("_","-"),n.scope,amount(n.permutations,"permutaciones solicitadas"),Number.isFinite(n.seed)?"semilla "+n.seed:""],
+      (nr?pkg("Paquete NCA (R)",n.version,m??{R:n.R}):own("implementación NCA",m,n.version))+"; "+scores,
+      ["nca",...(nr?["ncaPkg"]:["numpy"]),...(fromR?["seminrPkg"]:[]),...(m?.scoreRuntime?["numpy"]:[])]);
+  }
+  for(const kind of ["mod","mga"]){
+    const a=state.advanced[kind];if(!a)continue;const r=a.result;
+    const compare=kind==="mga"&&Array.isArray(r.mga)&&r.mga.length>0;
+    add(kind,kind==="mod"?"Interacción":"Multigrupo",[
+      kind==="mod"?"Interacción en dos etapas":compare?"MICOM y permutación de diferencias de trayectorias (Chin–Dibbern); Holm":"MICOM; sin comparación interpretable de trayectorias",
+      r.estimator==="plsc"?(kind==="mod"?"PLSc, término de interacción como compuesto":"PLSc para trayectorias; MICOM sobre compuestos"):"PLS",
+      amount(r.reps,kind==="mod"?"remuestras solicitadas":"permutaciones solicitadas"),Number.isFinite(r.seed)?"semilla "+r.seed:"",
+      kind==="mod"?r.bootstrap_method:""
+    ],pkg("Paquete seminr (R)",r.version,r.runtime)+(kind==="mga"?"; permutación y ajuste orquestados por mediaPLS":""),[
+      "seminrPkg",...(kind==="mod"?["twostage"]:["micom"]),...(compare?["chin"]:[]),
+      ...(r.estimator==="plsc"?["plsc",...(kind==="mod"?["becker18"]:[])]:[])
+    ]);
+  }
+  for(const [kind,x] of Object.entries(state.extras)){
+    if(!Object.hasOwn(METHOD_ORIGIN,kind))continue;
+    const r=x.result,o=x.options,m=r.runtime;
+    const extended=kind==="ncarob"&&r.r_executed===true;
+    const setup=kind==="power"?[amount(o.rep,"réplicas"),amount(o.test_rep,"permutaciones por réplica")]:
+      [amount(o.folds,"pliegues"),amount(o.repetitions,"repeticiones"),amount(o.reps,"remuestras solicitadas"),amount(o.perms,"permutaciones solicitadas")];
+    add(kind,XKINDS[kind].split(" · ")[0],[METHOD_ORIGIN[kind],...setup,
+      Number.isFinite(r.executionSeed)?"semilla "+r.executionSeed:"",
+      r.plsc_ignored?"Se reestimó en Modo A, sin PLSc":"",
+      kind==="ncarob"?(extended?(r.r_checks===2?"R: techo CR-FDH y análisis sin atípicos":"R: techo CR-FDH; comprobación de atípicos parcial/no evaluable"):"Solo comprobaciones locales de NCA"):""
+    ],own(kind==="power"?"simulación de NCA (extras.py)":"implementación Python propia (extras.py)",m)+(kind!=="power"&&m?.pls?"; PLS-PM "+m.pls:"")+
+      (extended?"; "+pkg("paquete NCA (R)",r.r_version,r.r_runtime):""),
+      ["numpy",...(XREFS[kind]||[]),...(extended?["ncaPkg"]:[])]);
+  }
+  return rows;
+}
+const METHOD_NOTICE="Resultados conservados, no un historial. No se atribuye el cálculo a paquetes usados solo como referencia de validación. Los proyectos antiguos pueden no registrar todas las versiones.";
+const METHOD_SHORT={software:"mediaPLS",seminrPkg:"cita de seminr",ncaPkg:"cita de NCA",numpy:"Harris et al. (2020)",reset:"Ramsey (1969)",score:"Dul · SCoRe",chin:"Chin y Dibbern (2010)",hair2022:"Hair et al. (2022)",htmt:"Henseler et al. (2015)",fl:"Fornell y Larcker (1981)",predict:"Shmueli et al. (2019)",cvpat:"Liengaard et al. (2021)",micom:"Henseler et al. (2016)",hayes:"Hayes (2015)",twostage:"Henseler y Chin (2010)",ipma:"Ringle y Sarstedt (2016)",bipma:"Richter et al. (2020)",nca:"Dul (2016)",becker18:"Becker et al. (2018)",plsc:"Dijkstra y Henseler (2015)",fimix:"Becker et al. (2013)"};
+function methodRefKeys(rows){return [...new Set(rows.flatMap(r=>r.references))];}
+function methodValues(r){return [r.name,r.method,r.software,r.references.map(k=>METHOD_SHORT[k]).join("; ")];}
+const safeMethodMd=x=>MD(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/[\[\]`]/g,"\\$&");
+function traceMarkdown(rows,compact=false){
+  if(!rows.length)return ["Todavía no hay resultados para documentar."];
+  const heads=compact?["Resultado","Software que lo calculó","Citas"]:["Resultado","Algoritmo y configuración","Software que lo calculó","Citas"];
+  return ["| "+heads.join(" | ")+" |","| "+heads.map(()=>"---").join(" | ")+" |",
+    ...rows.map(r=>"| "+methodValues(r).filter((_,i)=>!compact||i!==1).map(safeMethodMd).join(" | ")+" |"),"",METHOD_NOTICE];
+}
+function methodsDocument(rows){
+  return ["# mediaPLS · Trazabilidad y citas","","## Métodos: software y algoritmos","",...traceMarkdown(rows),"",
+    "## Referencias","","Cite el método, el software realmente empleado y las versiones registradas arriba.","",
+    ...methodRefKeys(rows).map(k=>"- "+REFS[k]),""].join("\n");
+}
+function renderMethodTrace(){
+  const dest=$("methods-results"); if(!dest)return;
+  const rows=methodTrace();
+  dest.innerHTML=rows.length?'<dl class="method-list">'+rows.map(r=>"<div><dt>"+esc(r.name)+"</dt><dd><strong>"+esc(r.software)+"</strong><br>"+esc(r.method)+' <span class="method-cites">'+r.references.map(k=>'<a href="#method-ref-'+k+'">'+esc(METHOD_SHORT[k])+'</a>').join(" · ")+"</span></dd></div>").join("")+"</dl>":
+    '<p class="hint">Aún no hay resultados. El registro se completará a medida que ejecute los análisis.</p>';
+  $("methods-download").disabled=!rows.length;
+  $("methods-refs").hidden=!rows.length;
+  $("methods-refs-list").innerHTML=methodRefKeys(rows).map(k=>'<li id="method-ref-'+k+'">'+esc(REFS[k]).replaceAll("*","").replace(/\[([^\]]+)\]\((https:\/\/[^ )]+)\)|(https:\/\/[^ <]+)/g,(_,label,url,bare)=>'<a href="'+(url||bare)+'" target="_blank" rel="noopener noreferrer">'+(label||bare)+'</a>')+"</li>").join("");
+}
+$("methods-results").addEventListener("click",event=>{
+  if(event.target.closest("a"))$("methods-refs").open=true;
+});
+$("methods-download").onclick=()=>download("mediaPLS-metodos.md",methodsDocument(methodTrace()),"text/markdown");
+
+
 function xMethod(kind,res,o,meta){
   const L=id=>label(id);
   const plscNote=res&&res.plsc_ignored?" Con PLSc seleccionado en la estimación, este análisis se calculó con compuestos PLS (Modo A) del motor local, sin la corrección de PLSc.":"";
@@ -2194,6 +2320,9 @@ function buildReport(opts={}){
   }
   if(state.nca){const n=state.nca;out.push("### "+(hasAdvanced?"1.6":"1.5")+" Análisis de condiciones necesarias (NCA)","",
     "Se aplicó NCA ("+MD(n.engine)+" "+MD(n.version)+")"+(cfg.estimator==="plsc"?" sobre las puntuaciones compuestas del modelo (PLSc no produce puntuaciones de factor)":"")+" con la línea de techo "+MD(String(n.ceiling).toUpperCase().replace("_","-"))+", "+ncaScopeText(n)+" y prueba de permutación con "+n.permutations+" permutaciones; resultado: "+label(n.outcome)+". Se consideró respaldada la necesidad cuantitativa con d ≥ 0,10 y p < 0,05; los umbrales se fijaron antes del análisis. La necesidad exige además un argumento teórico, que ninguna cifra sustituye (Dul, 2016).","");refs.add("nca");}
+  const trace=methodTrace();
+  methodRefKeys(trace).forEach(k=>refs.add(k));
+  out.push("### Trazabilidad de los resultados","",...traceMarkdown(trace,true),"");
   out.push("### Reproducibilidad","","Semilla "+cfg.seed+"; el contrato del modelo y el registro de resultados (CSV) pueden descargarse desde la aplicación y permiten rastrear cada cifra hasta su fila.","",
     "## 2. Diagrama estructural","");
   F("Modelo estructural estimado. β estandarizados sobre las flechas (* con intervalo bootstrap sin el cero) y R² en los constructos endógenos",structuralSvg(r));

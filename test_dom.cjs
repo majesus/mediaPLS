@@ -543,6 +543,23 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
      const rep=w.api.buildReport();assert.match(rep,/\*\*Solución PLSc inadmisible\.\*\*/);
      const i0=rep.indexOf("Solución PLSc inadmisible"),est=rep.slice(i0,rep.slice(i0).search(/\n#{2,3} /)+i0);assert.match(est,/Trayectorias/);assert.match(est,/Cargas externas/);
      assert.doesNotMatch(est,/[✓▲✕]/);rr.admissibility=keep;}
+    // Atribuir por resultado: cSEM no es motor de ningún cálculo del navegador.
+    w.api.tab("audit");
+    const ledger=doc.getElementById("methods-results");
+    assert.match(ledger.textContent,/Paquete seminr \(R\)/);
+    assert.doesNotMatch(ledger.textContent,/cSEM/);
+    const keepExtras=w.api.state.extras;
+    w.api.state.extras={ncarob:{options:{perms:199},result:{r_executed:false,r_version:"no debe figurar"}}};
+    w.api.tab("audit");
+    assert.match(ledger.textContent,/Solo comprobaciones locales de NCA/);
+    assert.ok(!doc.getElementById("method-ref-ncaPkg"));
+    w.api.state.extras.ncarob.result={r_executed:true,r_checks:1,r_version:"5.1.0",r_runtime:{webr:"0.5.4",R:"R 4.5.1"}};
+    w.api.tab("audit");
+    assert.match(ledger.textContent,/paquete NCA \(R\) 5\.1\.0/);
+    assert.match(ledger.textContent,/comprobación de atípicos parcial/);
+    assert.equal(doc.querySelectorAll("#method-ref-ncaPkg").length,1);
+    w.api.state.extras=keepExtras;
+    w.api.tab("estimate");
     w.api.state.result=null;w.api.state.extras={};w.api.state.advanced={};
   }
   assert.equal(w.api.resultCell(0.2174,"d"),"0,22");assert.equal(w.api.resultCell(0.3,"d"),"0,30");assert.equal(w.api.resultCell(0,"p_value"),"< 0,001");

@@ -168,6 +168,21 @@ with sync_playwright() as p:
                 assert "PLS-PM local" in restored.locator("#results").text_content()
                 restored.locator('[data-tab="nca"]').click()
                 assert "Efecto" in restored.locator("#nca-results").text_content() or "Tamaño del efecto" in restored.locator("#nca-results").text_content()
+            restored.locator('[data-tab="audit"]').click()
+            assert restored.locator("#methods-heading").is_visible()
+            assert restored.locator("#methods-download").is_enabled()
+            if analyzed:
+                ledger = restored.locator("#methods-results").text_content()
+                assert "motor PLS-PM" in ledger and "implementación NCA" in ledger
+                assert "Pyodide 0.27.7" in ledger and "NumPy" in ledger
+                assert "Paquete seminr (R)" not in ledger
+                assert "Paquete NCA (R)" not in ledger
+            with restored.expect_download() as methods:
+                restored.locator("#methods-download").click()
+            method_text = Path(methods.value.path()).read_text()
+            assert methods.value.suggested_filename == "mediaPLS-metodos.md"
+            assert "Métodos: software y algoritmos" in method_text
+            assert ("Pyodide 0.27.7" in method_text) == analyzed
             restored.locator('[data-tab="data"]').click()
             restored.locator("#open-project").set_input_files({"name":"resultados.json","mimeType":"application/json","buffer":b'{"results":[]}'})
             restored.locator("#alert-dialog").wait_for(state="visible")

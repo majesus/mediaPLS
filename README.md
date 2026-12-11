@@ -133,6 +133,22 @@ mediaPLS se distribuye bajo **licencia MIT** (© 2026 Manuel Jesús Sánchez Fra
 
 ## Cómo citar
 
+Abra **06 · Auditoría → Métodos y citas**. La ficha relaciona el último resultado
+conservado de cada análisis con su algoritmo, su configuración de cálculo y el
+software que realmente lo produjo. Las versiones proceden de la ejecución, no
+del selector, de la lista de paquetes instalados ni de los paquetes usados
+para contrastar la aplicación. Por ejemplo, una NCA–CE-FDH local y las
+comprobaciones de robustez que sí ejecuta el paquete NCA de R se atribuyen por
+separado. cSEM y seminrExtras no se citan como autores del cálculo por el hecho
+de haber servido de referencia de validación.
+
+**Descargar Métodos y citas (.md)** genera la ficha con las referencias
+deduplicadas. El informe general incorpora la misma atribución y el JSON de
+resultados la incluye en `provenance`. Al reabrir un proyecto no se recalculan
+los resultados ni se sustituyen las versiones guardadas por las actuales. Los
+proyectos anteriores pueden no contener todos los datos de versión. Complete
+el diseño, el muestreo y las decisiones metodológicas antes de publicar.
+
 Si usa mediaPLS en una publicación, cite el software ([CITATION.cff](CITATION.cff)) y, además, los paquetes y los métodos empleados. El informe descargable incluye las referencias de los análisis ejecutados.
 
 > Sánchez Franco, M. J. (2026). *mediaPLS: laboratorio web de PLS-SEM y NCA* [Software]. https://github.com/majesus/mediaPLS

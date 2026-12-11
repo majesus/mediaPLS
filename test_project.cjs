@@ -12,7 +12,7 @@ const PY = `import sys
 sys.path.insert(0, ${JSON.stringify(path.join(__dirname, "assets", "py"))})
 from bridge import dispatch
 sys.stdout.write(dispatch(sys.stdin.read()))`;
-const EXPOSE = "\nwindow.p={state,projectSnapshot,decodeProject,encodeProject,openProject,loadDemo,tab,buildReport,registryCsv,renderAdvancedExecution,reportState};";
+const EXPOSE = "\nwindow.p={state,projectSnapshot,decodeProject,encodeProject,openProject,loadDemo,tab,buildReport,registryCsv,methodTrace,methodsDocument,renderAdvancedExecution,reportState};";
 
 function session() {
   const dom = new JSDOM(fs.readFileSync(__dirname + "/index.html", "utf8"),
@@ -57,6 +57,7 @@ function visible(s) {
     set_kind(s, kind);
     out["x:" + kind] = text($("x-results")).replace(/^Último resultado disponible de este análisis\. Las opciones del formulario no recalculan ese resultado\. ?/, "");
   }
+  out.methods = w.p.methodsDocument(w.p.methodTrace());
   out.report = w.p.state.result ? w.p.buildReport() : "";
   out.quarto = w.p.state.result ? w.p.buildReport({ quarto: true }) : "";
   out.registry = w.p.registryCsv({ pls: w.p.state.result?.results, nca: w.p.state.nca, extras: w.p.state.extras, advanced: w.p.state.advanced });
@@ -89,12 +90,19 @@ const strip = doc => { const { savedAt, ...rest } = JSON.parse(doc); return rest
   await $("run").onclick();
   assert.equal(a.failed(), "", "estimación");
   assert.equal(w.p.state.result.engine, "python");
+  const originalEngine = w.p.methodTrace().find(row=>row.id==="pls");
+  assert.match(originalEngine.software,/motor PLS-PM.*Python \d+.*NumPy \d+/);
+  set("engine", "r"); // Cambiar el selector no reescribe lo que realmente se ejecutó.
+  assert.deepEqual(w.p.methodTrace().find(row=>row.id==="pls"), originalEngine);
+  set("engine", "python");
   w.p.tab("nca");
   $("conditions").querySelectorAll("input").forEach(e => { e.checked = true; });
   set("ceiling", "ce_fdh"); set("perms", "199"); $("confirmed").checked = true;
   await $("run-nca").onclick();
   assert.equal(a.failed(), "", "NCA");
   assert.ok(w.p.state.nca?.effects?.length >= 2);
+  assert.match(w.p.methodTrace().find(row=>row.id==="nca").software,/mediaPLS.*implementación NCA/);
+  assert.ok(!w.p.methodTrace().find(row=>row.id==="nca").references.includes("ncaPkg"));
   w.p.tab("advanced");
   const fast = {
     ipma: {}, predict: { "x-folds": 5, "x-rep": 1 }, cvpat: { "x-folds": 5 }, indirect: { "x-reps": 200 },
