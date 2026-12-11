@@ -1,5 +1,7 @@
 """Smoke test for the static UI; optional real WebR execution."""
 import os
+import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as p:
@@ -115,6 +117,54 @@ with sync_playwright() as p:
             page.wait_for_function("document.querySelector('#run').disabled === false", timeout=240000)
             print("WebR status:", page.locator("#status").inner_text())
             assert page.locator("#results h3").count() == 1
+        if width == 390 or (width == 1280 and os.getenv("ENGINE_TEST") == "python"):
+            analyzed = width == 1280
+            if analyzed:
+                page.locator('[data-tab="nca"]').click()
+                for key, value in [("ceiling","ce_fdh"),("perms","199")]:
+                    page.locator("#"+key).evaluate("(el,v)=>{el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));}",value)
+                page.locator("#conditions input").first.check()
+                page.locator("#confirmed").check()
+                page.locator("#run-nca").click()
+                page.wait_for_function("/NCA completado/.test(document.querySelector('#status').textContent)", timeout=180000)
+            section = "nca" if analyzed else "advanced"
+            page.locator(f'[data-tab="{section}"]').click()
+            with page.expect_download() as save:
+                page.locator("#save-project-global").click()
+            assert save.value.suggested_filename.endswith(".mediapls.json")
+            project = Path(save.value.path()).read_bytes()
+            baseline = json.loads(project)
+            assert bool(baseline["analyses"]["result"]) == analyzed
+            assert bool(baseline["analyses"]["nca"]) == analyzed
+            fresh = browser.new_context(accept_downloads=True)
+            restored = fresh.new_page()
+            fresh.route("**/python-worker.js**", lambda route: route.abort())
+            fresh.route("https://webr.r-wasm.org/**", lambda route: route.abort())
+            restored.goto(page.url)
+            restored.locator("#descriptive table").first.wait_for()
+            restored.on("dialog", lambda dialog: dialog.accept())
+            restored.locator("#open-project").set_input_files({
+                "name":"project.mediapls.json","mimeType":"application/json","buffer":project})
+            restored.wait_for_function("/Proyecto abierto:/.test(document.querySelector('#project-status').textContent)")
+            assert "no se han recalculado" in restored.locator("#project-status").text_content()
+            assert restored.locator("#"+section).is_visible()
+            with restored.expect_download() as again:
+                restored.locator("#save-project-global").click()
+            reopened = json.loads(Path(again.value.path()).read_bytes())
+            assert reopened["analyses"] == baseline["analyses"]
+            assert reopened["data"] == baseline["data"] and reopened["model"] == baseline["model"]
+            assert reopened["settings"] == baseline["settings"]
+            if analyzed:
+                restored.locator('[data-tab="estimate"]').click()
+                assert "PLS-PM local" in restored.locator("#results").text_content()
+                restored.locator('[data-tab="nca"]').click()
+                assert "Efecto" in restored.locator("#nca-results").text_content() or "Tamaño del efecto" in restored.locator("#nca-results").text_content()
+            restored.locator('[data-tab="data"]').click()
+            restored.locator("#open-project").set_input_files({"name":"resultados.json","mimeType":"application/json","buffer":b'{"results":[]}'})
+            restored.locator("#alert-dialog").wait_for(state="visible")
+            assert "archivo de proyecto" in restored.locator("#alert-body").text_content()
+            fresh.close()
+            print(f"PASS project roundtrip in fresh profile; saved analyses: {analyzed}")
         if width == 390:
             # Una conexión IndexedDB abierta sin Web Lock puede retrasar el
             # borrado. No debe bloquear la interfaz ni las exportaciones.

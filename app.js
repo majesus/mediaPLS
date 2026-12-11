@@ -25,6 +25,7 @@ function tab(id){
   if(id==="estimate")engineNote();
   document.querySelectorAll(".page").forEach(page=>page.hidden=page.id!==id);
   currentStage=stages.findIndex(button=>button.dataset.tab===id);
+  if($("project-quick"))$("project-quick").hidden=id==="data";
   stages.forEach((button,index)=>{
     const on=index===currentStage;
     button.classList.toggle("on",on);
@@ -891,7 +892,7 @@ function renderNca(result) {
       '<li>Faltan por responder las tres preguntas teóricas (por qué habilita, por qué su ausencia impide y por qué no se compensa). Sin ellas no puede afirmarse una condición necesaria.</li>')+
     '</ul></details>'+FLAG_LEGEND+
     '<div class="dsinfo"><h3>'+esc(result.engine)+' · '+esc(result.version)+'</h3><p>'+
-    esc(technique)+' · '+ncaScopeText(result)+' · '+result.permutations+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.'+(state.result?.contract?.estimator==="plsc"?' '+PLSC_SCORES_NOTE:'')+'</p></div>'+
+    esc(technique)+' · '+esc(ncaScopeText(result))+' · '+esc(result.permutations)+' permutaciones solicitadas · semilla '+esc(result.seed??$("seed").value)+'. Los umbrales d y p se fijan antes de ver los resultados y no deben ajustarse después.'+(state.result?.contract?.estimator==="plsc"?' '+PLSC_SCORES_NOTE:'')+'</p></div>'+
     ncaFigures(result)+output("Tamaño del efecto, prueba de permutación y veredicto",effects,"Necesidad en tipo (cuantitativa): d ≥ 0,10 y p < 0,05 en la prueba de permutación. d mide el tamaño de la zona vacía bajo el techo, no un efecto promedio como el de PLS; no es una conclusión completa sin argumento teórico.",{open:true})+
     output("Sensibilidad de los umbrales",sens,"¿Cambia el veredicto con umbrales más exigentes? Para la lista completa de comprobaciones (otra línea de techo, alcance teórico, atípicos) use Avanzados › Robustez NCA.")+
     Object.entries(result.bottlenecks||{}).filter(([id])=>shown.includes(id)).map(([id,rows])=>output("Cuellos de botella · "+label(id),rows,
@@ -1433,6 +1434,46 @@ function svgGroups(rows,meta){
   return dumbbell("β por grupo · A: "+meta.groupA+" frente a B: "+meta.groupB,rows.map(r=>({name:r.path,a:r.beta_a,b:r.beta_b,flag:r.p_holm<.05?"bad":"ok"})),[lo-pad,hi+pad],f2,
     "Círculo relleno: grupo A (rojo si la diferencia es significativa) · círculo vacío: grupo B");
 }
+function renderAdvancedExecution(kind,execution,artifacts){
+  const {result,configuration:meta}=execution;
+    const el=$(kind+"-results");
+    if(kind==="mod") {
+      const interval=result.ci.every(Number.isFinite) ? "IC 95 % ["+result.ci.map(pretty).join("; ")+"]" : "Intervalo insuficiente por remuestras válidas.";
+      el.innerHTML='<div class="result-headlines">'+resultCard("Interacción", "β = "+pretty(result.beta),interval)+'</div>'+
+        moderationReading(result,meta)+
+        '<p class="hint">SEMinR '+esc(result.version)+' · '+esc(result.n)+' casos · '+esc(result.usable)+' de '+esc(result.reps)+' remuestras válidas.</p>'+
+        '<div class="adv-split"><div class="adv-fig">'+figHead("Figura")+moderationPlot(result,meta)+'</div><div class="adv-tabs">'+FLAG_LEGEND+
+        output("Pendientes simples",result.slopes.map(r=>({...r,moderator:(r.moderator>0?"+":"")+r.moderator+" DE"})),"Pendiente de "+label(meta.predictor)+" sobre "+label(meta.outcome)+" con el moderador en −1, 0 y +1 desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.",{open:true})+
+        output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".")+'</div></div>';
+    } else {
+      const summary=result.mga_blocked?"Comparación bloqueada":result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
+      const note=result.mga_blocked?result.mga_blocked+" MICOM se conserva como diagnóstico separado.":result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
+        result.compositional?"Remuestras MGA válidas insuficientes.":"La invariancia composicional no se estableció con el criterio de α = 0,05.";
+      const mga=(result.mga||[]).map(r=>({...r,path:String(r.path).split("~").map(x=>label(x.trim())).reverse().join(" → ")}));
+      el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
+        groupsReading(result,meta,mga)+
+        '<p class="hint">SEMinR '+esc(result.version)+' · A: '+esc(meta.groupA)+' (n = '+esc(result.n_a)+') · B: '+esc(meta.groupB)+' (n = '+esc(result.n_b)+'). '+
+        esc(meta.excludedOther)+' casos fuera de los grupos seleccionados y '+esc(meta.excludedIncomplete)+' incompletos excluidos. '+esc(result.valid)+' de '+esc(result.reps)+' permutaciones válidas en MICOM.</p>'+smallGroupNote(result)+
+        '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
+        output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
+        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true,readingItems:trajectoryReading(mga)})+'</div></div>';
+    }
+    const actions=document.createElement("div");
+    actions.className="dl-row analysis-downloads";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");
+    actions.innerHTML='<p class="download-scope">Del análisis completo mostrado en este bloque. El proyecto conserva los resultados. El script y los datos del cálculo se descargan por separado cuando se ejecuta.</p><span class="dl-label">Descargas</span>';
+    for(const [caption, filename, content] of [
+      ["Resultados JSON",kind+"-resultados.json",JSON.stringify(execution,null,2)],
+      ["Script R",kind+"-mediaPLS.R",artifacts?.code],
+      ["Datos del análisis","advanced_data.csv",artifacts?.data]
+    ]) {
+      if(content===undefined)continue;
+      const button=document.createElement("button");
+      button.type="button";button.className="btn sm";button.textContent=caption;
+      button.onclick=()=>download(filename,content);
+      actions.append(button);
+    }
+    el.append(actions);
+}
 async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
@@ -1450,43 +1491,8 @@ async function runAdvanced(kind, request) {
       {captureStreams:false}));
     job.stage("Preparando gráficos y tablas");
     const result=JSON.parse(new TextDecoder().decode(await job.wait(r.FS.readFile("advanced.json"))));
-    const el=$(kind+"-results");
     const execution={model:contract(),configuration:request.meta,sourceRows:request.prep.sourceRows,result};
-    if(kind==="mod") {
-      const interval=result.ci.every(Number.isFinite) ? "IC 95 % ["+result.ci.map(pretty).join("; ")+"]" : "Intervalo insuficiente por remuestras válidas.";
-      el.innerHTML='<div class="result-headlines">'+resultCard("Interacción", "β = "+pretty(result.beta),interval)+'</div>'+
-        moderationReading(result,request.meta)+
-        '<p class="hint">SEMinR '+esc(result.version)+' · '+result.n+' casos · '+result.usable+' de '+result.reps+' remuestras válidas.</p>'+
-        '<div class="adv-split"><div class="adv-fig">'+figHead("Figura")+moderationPlot(result,request.meta)+'</div><div class="adv-tabs">'+FLAG_LEGEND+
-        output("Pendientes simples",result.slopes.map(r=>({...r,moderator:(r.moderator>0?"+":"")+r.moderator+" DE"})),"Pendiente de "+label(request.meta.predictor)+" sobre "+label(request.meta.outcome)+" con el moderador en −1, 0 y +1 desviaciones típicas. IC percentiles si hay suficientes remuestras válidas.",{open:true})+
-        output("Coeficientes e intervalos",result.bootstrap,result.bootstrap_method+".")+'</div></div>';
-    } else {
-      const summary=result.mga_blocked?"Comparación bloqueada":result.full?"Invariancia total":result.compositional?"Invariancia parcial":"Comparación bloqueada";
-      const note=result.mga_blocked?result.mga_blocked+" MICOM se conserva como diagnóstico separado.":result.mga?"Contraste bilateral de permutación sobre las diferencias de coeficientes.":
-        result.compositional?"Remuestras MGA válidas insuficientes.":"La invariancia composicional no se estableció con el criterio de α = 0,05.";
-      const mga=(result.mga||[]).map(r=>({...r,path:String(r.path).split("~").map(x=>label(x.trim())).reverse().join(" → ")}));
-      el.innerHTML='<div class="result-headlines">'+resultCard("MICOM",summary,note)+'</div>'+
-        groupsReading(result,request.meta,mga)+
-        '<p class="hint">SEMinR '+esc(result.version)+' · A: '+esc(request.meta.groupA)+' (n = '+result.n_a+') · B: '+esc(request.meta.groupB)+' (n = '+result.n_b+'). '+
-        request.meta.excludedOther+' casos fuera de los grupos seleccionados y '+request.meta.excludedIncomplete+' incompletos excluidos. '+result.valid+' de '+result.reps+' permutaciones válidas en MICOM.</p>'+smallGroupNote(result)+
-        '<div class="adv-split"><div class="adv-fig">'+(mga.length?figHead("Figura")+'<div class="nca-figures">'+figureHtml("mga","Trayectorias por grupo",svgGroups(mga,request.meta),"β estandarizado en cada grupo. La diferencia se contrasta por permutación con ajuste de Holm.")+'</div>':"")+'</div><div class="adv-tabs">'+FLAG_LEGEND+
-        output("Invariancia de medida (MICOM)",(result.micom||[]).map(r=>({...r,construct:label(r.construct)})),"Paso 2 (composicional): p > 0,05 indica que no se detectó diferencia en los pesos. Paso 3: medias y varianzas iguales (p > 0,05) para la invariancia total.",{open:true})+
-        output("Comparación de trayectorias",mga,"β por grupo, diferencia y p bilateral ajustada por Holm. Aquí p < 0,05 señala una diferencia entre grupos; no es un criterio de calidad, por eso no lleva marca.",{open:true,readingItems:trajectoryReading(mga)})+'</div></div>';
-    }
-    const actions=document.createElement("div");
-    actions.className="dl-row analysis-downloads";actions.setAttribute("role","group");actions.setAttribute("aria-label","Descargas");
-    actions.innerHTML='<p class="download-scope">Del análisis completo mostrado en este bloque. Script y datos se descargan por separado.</p><span class="dl-label">Descargas</span>';
-    for(const [caption, filename, content] of [
-      ["Resultados JSON",kind+"-resultados.json",JSON.stringify(execution,null,2)],
-      ["Script R",kind+"-mediaPLS.R",code+'\nprint(result)\n'],
-      ["Datos del análisis","advanced_data.csv",request.prep.data]
-    ]) {
-      const button=document.createElement("button");
-      button.type="button";button.className="btn sm";button.textContent=caption;
-      button.onclick=()=>download(filename,content);
-      actions.append(button);
-    }
-    el.append(actions);
+    renderAdvancedExecution(kind,execution,{code:code+'\nprint(result)\n',data:request.prep.data});
     state.advanced[kind]=execution;reportState();
     status("Análisis completado · "+packageName+".");
   } finally {endCalculation(job);}
@@ -1799,7 +1805,7 @@ if($("x-kind")) {
     return '<button type="button" class="xk" role="radio" aria-checked="false" data-kind="'+k+'"><b>'+esc(name)+'</b><span>'+esc(rest.join(" · "))+'</span></button>';}).join("")+'</div>').join("");
   const syncCatalog=()=>$("x-catalog").querySelectorAll(".xk").forEach(b=>{const on=b.dataset.kind===$("x-kind").value;b.classList.toggle("on",on);b.setAttribute("aria-checked",String(on));});
   $("x-catalog").addEventListener("click",e=>{const b=e.target.closest(".xk");if(!b||busy)return;$("x-kind").value=b.dataset.kind;$("x-kind").dispatchEvent(new Event("change",{bubbles:true}));});
-  $("x-kind").onchange=()=>{renderExtraControls();syncCatalog();};
+  $("x-kind").onchange=()=>{renderExtraControls();syncCatalog();showRecordedExtra();};
   syncCatalog();
   $("run-x").onclick=guard(runExtra);
   $("x-controls").addEventListener("change",()=>$("x-results").replaceChildren());
@@ -1949,7 +1955,7 @@ function svgSegments(res){
   const total=seg.reduce((a,s)=>a+s.n,0),left=120,w=300,rh=26,h=44+seg.length*rh+14;
   let inner='<text x="12" y="20" font-weight="800">FIMIX-PLS · tamaño de los segmentos (K = '+esc(String(res.selected_k))+')</text>';
   seg.forEach((s,i)=>{const y=40+i*rh,p=s.n/total;
-    inner+='<text x="'+(left-8)+'" y="'+(y+14)+'" text-anchor="end">Segmento '+esc(String(s.segmento))+'</text><rect x="'+left+'" y="'+(y+3)+'" width="'+p*w+'" height="'+(rh-10)+'" fill="'+(p<.05?COL.bad:COL.mute)+'"/><text x="'+(left+p*w+6)+'" y="'+(y+14)+'">'+s.n+' ('+f2(p*100)+' %)</text>';});
+    inner+='<text x="'+(left-8)+'" y="'+(y+14)+'" text-anchor="end">Segmento '+esc(String(s.segmento))+'</text><rect x="'+left+'" y="'+(y+3)+'" width="'+p*w+'" height="'+(rh-10)+'" fill="'+(p<.05?COL.bad:COL.mute)+'"/><text x="'+(left+p*w+6)+'" y="'+(y+14)+'">'+esc(s.n)+' ('+f2(p*100)+' %)</text>';});
   return svgDoc(left+w+130,h,inner,"Tamaño de los segmentos FIMIX-PLS");
 }
 function extractSvgs(html){return String(html||"").match(/<svg[\s\S]*?<\/svg>/g)||[];}
@@ -2354,12 +2360,12 @@ function renderDescriptive(){
     return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"Distribución de los indicadores de "+g.name)+
       '<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("");
   const corr=descCorr(rows).map(r=>({...r,flag:Math.abs(r.r)>=.9?"warn":"ok"}));
-  const corrTable=corr.length?'<details class="result-section"><summary>Correlaciones entre indicadores del mismo constructo</summary><p class="hint">Correlación de Pearson con los casos que tienen ambos valores. Un valor ≥ 0,90 sugiere indicadores casi redundantes (criterio orientativo).</p>'+
+  const corrTable=corr.length?'<details class="result-section"><summary>Correlaciones entre indicadores del mismo constructo</summary><p class="hint">Correlación de Pearson con los casos que tienen ambos valores. Un valor ≥ 0,90 sugiere indicadores casi redundantes (criterio orientativo).</p>'+DATA_FLAG_LEGEND+
     '<div class="datawrap tablewrap result-table" tabindex="0"><table class="res"><thead><tr><th>Constructo</th><th>Indicador</th><th>Indicador</th><th class="result-number">r</th><th class="result-number">n</th>'+MARK_HEAD+'</tr></thead><tbody>'+
     corr.map(r=>'<tr><td>'+esc(r.constructo)+'</td><td>'+esc(r.indicador_a)+'</td><td>'+esc(r.indicador_b)+'</td><td class="result-number'+(r.flag==="warn"?" fl fl-warn":"")+'">'+dnum(r.r)+'</td><td class="result-number">'+r.n+'</td><td class="mk-col">'+mark(r.flag)+'</td></tr>').join("")+'</tbody></table></div></details>':"";
   el.innerHTML='<div class="panel d desc-panel"><div class="overline">Descriptivo · antes de estimar</div><h2>Distribución de los indicadores</h2>'+
     '<p class="hint">Estadísticos calculados solo con los datos cargados'+(t.assigned?', agrupados por constructo con un color por constructo.':'. Asigne indicadores en Configuración del modelo para agruparlos por constructo.')+' Asimetría y curtosis (exceso) con momentos muestrales; los avisos son orientativos, no veredictos.</p>'+
-    descTable(rows)+readingBlock(descSummary(rows))+
+    DATA_FLAG_LEGEND+descTable(rows)+readingBlock(descSummary(rows))+
     '<div class="modhead"><div class="legend-line"><b>Histogramas</b><span class="legend-tail">una barra por valor en indicadores discretos (p. ej., Likert); con más de doce valores, diez intervalos y densidad kernel gaussiana con ancho de banda de Silverman (h)</span></div></div><div class="nca-figures">'+figs+'</div>'+corrTable+diagnosticsHtml()+'</div>';
 }
 function descReport(){
@@ -2425,13 +2431,16 @@ function vifBlock(items){
   const R=S.map((r,i)=>r.map((v,j)=>v/(sd[i]*sd[j]))),Ri=invertMatrix(R);
   return Ri?Ri.map((r,i)=>r[i]):null;
 }
+const DATA_FLAG_LEGEND='<div class="legend-line prelim-legend" aria-label="Leyenda de la columna Criterio">'+
+  '<span class="lg">'+mark("ok")+' <b>Cumple</b></span><span class="lg">'+mark("warn")+' <b>Revisar</b></span>'+
+  '<span class="lg">'+mark("bad")+' <b>No cumple</b></span><span class="legend-tail">Criterios orientativos de esta tabla.</span></div>';
 const FILL={ok:"ok",warn:"warn",bad:"bad"};
 function fillTable(cols,rows,label){
   const head=cols.map(([k,t,num])=>'<th scope="col"'+(num?' class="result-number"':'')+'>'+esc(t)+'</th>').join("");
   const markCol=rows.some(r=>r._f&&Object.values(r._f).some(Boolean));
   const body=rows.map(r=>'<tr>'+cols.map(([k,,num])=>{const f=r._f?.[k];return '<td'+(num||f?' class="'+(num?'result-number':'')+(f&&f!=="ok"?' fl fl-'+f:'')+'"':'')+'>'+esc(r[k])+'</td>';}).join("")+
     (markCol?'<td class="mk-col">'+mark(worstFlag(Object.values(r._f||{})))+'</td>':'')+'</tr>').join("");
-  return '<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table class="res"><thead><tr>'+head+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  return (markCol&&label!=="NCA preliminar"?DATA_FLAG_LEGEND:"")+'<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table class="res"><thead><tr>'+head+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
 }
 function diagSection(title,note,tables,summary){
   return '<details class="result-section"><summary>'+esc(title)+'</summary><p class="hint">'+note+'</p>'+tables+readingBlock(summary)+'</details>';
@@ -2554,9 +2563,10 @@ function diagnosticsHtml(){
   const nc=diagNca(groups);
   if(nc.length){const rows=nc.map(q=>({condicion:q.A.name,resultado:q.B.name,n:q.n,d_preliminar:dnum(q.c.d,3),_f:{d_preliminar:q.c.d>=.1?"warn":"ok"}}));
     parts.push(diagSection("NCA preliminar: espacio vacío por relación","Para cada trayectoria del modelo, media de los indicadores de cada constructo y techo CE-FDH. Son puntuaciones preliminares, no las del modelo estimado: el análisis NCA definitivo usa estas últimas. Un espacio vacío con d ≥ 0,10 (relleno ámbar) merece examinarse en NCA; no demuestra necesidad.",
+      ('<div class="legend-line prelim-legend" aria-label="Leyenda de esta tabla"><span class="lg">'+mark("warn")+' <b>Revisar</b>: d preliminar ≥ 0,10; examinar en NCA.</span><span class="lg">'+mark("ok")+' d preliminar &lt; 0,10; no alcanza la referencia orientativa.</span></div>')+
       fillTable([["condicion","Condición"],["resultado","Resultado"],["n","Casos",1],["d_preliminar","d preliminar",1]],rows,"NCA preliminar")+
       '<div class="nca-figures">'+nc.map((q,k)=>{const key="desc-nca"+k,svg=ncaPairSvg(q);descFigs[key]=svg;return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"NCA preliminar · "+q.A.name+" → "+q.B.name)+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+key+'">Descargar SVG</button></div></figure>';}).join("")+'</div>',
-      [{text:rows.filter(r=>r._f.d_preliminar!=="ok").length+" de "+rows.length+" relaciones muestran un espacio vacío con d ≥ 0,10.",plain:"El techo se calcula con medias de indicadores, sin ponderar. Es una pista, no un resultado NCA.",worst:"ok"}]));}
+      [{text:rows.filter(r=>r._f.d_preliminar!=="ok").length+" de "+rows.length+" relaciones muestran un espacio vacío con d ≥ 0,10.",plain:"El techo se calcula con medias de indicadores, sin ponderar. Es una pista, no un resultado NCA.",worst:rows.some(r=>r._f.d_preliminar==="warn")?"warn":"info"}]));}
   return '<div class="modhead"><div class="legend-line"><b>Diagnóstico previo</b><span class="legend-tail">calculado con los datos cargados; umbrales orientativos declarados en cada bloque</span></div></div>'+parts.join("");
 }
 function vifDiagFlag(v,type){return type==="F"?(v>=5?"bad":v>=3?"warn":"ok"):(v>=5?"warn":"ok");}
@@ -2676,6 +2686,202 @@ function linearityHtml(r){
 function linearityReport(r){
   const data=linearityData(r);return data.length?{rows:linearityRows(data),data}:null;
 }
+
+/* Formato local versionado. Nunca serializa motores, código ejecutable ni HTML/SVG. */
+const PROJECT_FORMAT="mediaPLS.project",PROJECT_VERSION=1,PROJECT_LIMIT=50*1024*1024;
+const PROJECT_FIELDS=["sep","decimal","misscode","estimator","missing","seed","engine","boot","boot-custom",
+  "outcome","ceiling","perms","necessity","nq1","nq2","nq3","nca-scope","nca-scale","mod-path","mod-w","mod-reps",
+  "mod-reps-custom","mga-var","mga-a","mga-b","mga-reps","x-kind"];
+const PROJECT_EXTRA_FIELDS=["x-target","x-scale","x-folds","x-rep","x-reps","x-reps-custom","x-x","x-m","x-y","x-w",
+  "x-stage","x-kmax","x-k","x-starts","x-level","x-perms","x-sizes","x-effects","x-prep","x-gvar","x-ga","x-gb","x-rcomplete"];
+const projectInputs=ids=>Object.fromEntries(ids.filter(id=>$(id)).map(id=>[id,$(id).type==="checkbox"?$(id).checked:$(id).value]));
+function projectSnapshot(){
+  let nca=null;
+  if(state.nca){const {script,...data}=state.nca;nca=data;}
+  return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),
+    data:{headers:state.headers,rows:state.rows,name:state.name,hash:state.hash},
+    model:{constructs:state.constructs,paths:state.paths,serial:state.serial},
+    settings:projectInputs(PROJECT_FIELDS),extraSettings:projectInputs(PROJECT_EXTRA_FIELDS),
+    conditions:[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value),
+    stage:stages[currentStage]?.dataset.tab||"data",
+    analyses:{result:state.result,nca,advanced:state.advanced,extras:state.extras}};
+}
+const projectObject=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const projectString=v=>typeof v==="string";
+function projectCheck(ok,what){if(!ok)throw Error("Proyecto no válido: "+what+". No se ha reemplazado la sesión.");}
+function validateProject(doc){
+  projectCheck(projectObject(doc)&&doc.format===PROJECT_FORMAT,"elija un archivo de proyecto .mediapls.json, no una exportación de resultados");
+  projectCheck(doc.version===PROJECT_VERSION,"la versión del formato no es compatible");
+  const {data,model,settings,extraSettings,analyses}=doc;
+  projectCheck([data,model,settings,extraSettings,analyses].every(projectObject),"faltan los datos o la configuración");
+  const {headers,rows,name,hash}=data;
+  projectCheck(Array.isArray(headers)&&Array.isArray(rows),"la matriz de datos está dañada");
+  projectCheck(headers.length<=1000,"el máximo es de 1.000 columnas");
+  projectCheck(rows.length<=250000,"el máximo es de 250.000 filas");
+  projectCheck(rows.length*headers.length<=2500000,"el máximo es de 2.500.000 celdas");
+  projectCheck(headers.length>0&&headers.every(h=>projectString(h)&&h.trim())&&new Set(headers).size===headers.length&&
+    rows.length>0&&rows.every(r=>Array.isArray(r)&&r.length===headers.length&&r.every(projectString))&&
+    projectString(name)&&projectString(hash),"la matriz de datos está dañada");
+  const {constructs,paths,serial}=model;
+  projectCheck(Array.isArray(constructs)&&constructs.length<=100&&Array.isArray(paths)&&Number.isSafeInteger(serial)&&serial>=0,"el modelo no tiene una estructura válida");
+  const ids=new Map();
+  for(const c of constructs){
+    projectCheck(projectObject(c)&&projectString(c.id)&&/^C[1-9]\d{0,8}$/.test(c.id)&&!ids.has(c.id)&&+c.id.slice(1)<=serial&&
+      projectString(c.name)&&c.name.trim()&&["R","F","H"].includes(c.type)&&projectString(c.why)&&Array.isArray(c.items)&&
+      c.items.every(i=>Number.isSafeInteger(i)&&i>=0&&i<headers.length)&&new Set(c.items).size===c.items.length,"hay un constructo o indicador inválido");
+    ids.set(c.id,c);
+  }
+  projectCheck(new Set(constructs.map(c=>c.name)).size===constructs.length,"hay nombres de constructo duplicados");
+  const validEdge=p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&p.every(id=>ids.has(id));
+  const dimOwners=new Set();
+  for(const c of constructs.filter(c=>c.type==="H")){
+    projectCheck(c.items.length===0&&Array.isArray(c.dims)&&c.dims.length>=2&&["A","B"].includes(c.hmode)&&Array.isArray(c.moved)&&
+      c.moved.every(p=>Array.isArray(p)&&p.length===2&&p.every(id=>projectString(id)&&/^C[1-9]\d{0,8}$/.test(id))),"un constructo de segundo orden no es válido");
+    for(const id of c.dims){projectCheck(ids.has(id)&&ids.get(id).type!=="H"&&!dimOwners.has(id),"las dimensiones de segundo orden no son válidas");dimOwners.add(id);}
+  }
+  projectCheck(paths.length<=10000&&paths.every(p=>validEdge(p)&&!p.some(id=>dimOwners.has(id)))&&
+    new Set(paths.map(p=>p.join(":"))).size===paths.length,"hay trayectorias inválidas o duplicadas");
+  const done=new Set();
+  while(done.size<ids.size){
+    const c=constructs.find(c=>!done.has(c.id)&&paths.every(([a,b])=>b!==c.id||done.has(a)));
+    projectCheck(c,"el modelo contiene un ciclo");done.add(c.id);
+  }
+  projectCheck(PROJECT_FIELDS.every(id=>projectString(settings[id]))&&Object.entries(extraSettings).every(([k,v])=>PROJECT_EXTRA_FIELDS.includes(k)&&
+    (k==="x-rcomplete"?typeof v==="boolean":projectString(v)))&&stages.some(b=>b.dataset.tab===doc.stage)&&
+    Array.isArray(doc.conditions)&&doc.conditions.every(id=>ids.has(id)),"los ajustes de la sesión no son válidos");
+  for(const id of ["sep","decimal","estimator","missing","engine","boot","ceiling","perms","nca-scope","nca-scale","mod-reps","mga-reps","x-kind"])
+    projectCheck([...$(id).options].some(o=>o.value===settings[id]),"opción incompatible en "+id);
+  const {result,nca,advanced,extras}=analyses;
+  projectCheck(result===null||(projectObject(result)&&projectObject(result.contract)&&projectObject(result.data)&&projectObject(result.results)&&
+    ["python","r"].includes(result.engine)&&Number.isInteger(result.data.n)&&Number.isInteger(result.data.excluded)&&
+    result.contract.sha256===hash&&result.contract.n===rows.length&&Array.isArray(result.data.sourceRows)),"el resultado principal no corresponde a los datos del proyecto");
+  projectCheck(nca===null||(result!==null&&projectObject(nca)&&["ce_fdh","cr_fdh"].includes(nca.ceiling)&&ids.has(nca.outcome)&&
+    Array.isArray(nca.conditions)&&nca.conditions.every(id=>ids.has(id))&&Array.isArray(nca.effects)&&Number.isInteger(nca.permutations)),"el NCA guardado no es válido");
+  projectCheck(projectObject(advanced)&&Object.entries(advanced).every(([k,v])=>["mod","mga"].includes(k)&&projectObject(v)&&
+    projectObject(v.configuration)&&projectObject(v.result)&&Array.isArray(v.sourceRows))&&projectObject(extras)&&
+    Object.entries(extras).every(([k,v])=>Object.hasOwn(XKINDS,k)&&projectObject(v)&&projectObject(v.result)&&projectObject(v.options)&&
+    (k!=="micom"||projectObject(v.meta))),"un análisis adicional no es compatible");
+  const arrays={ipma:["ipma"],predict:["constructs","metrics","insample"],cvpat:["cvpat"],indirect:["effects"],modmed:["index","conditional"],
+    fimix:["segments","paths"],bipma:["bipma"],ncarob:["robustness"],power:["power"],micom:["micom"]};
+  const objectRows=(r,k)=>Array.isArray(r[k])&&r[k].every(projectObject);
+  projectCheck(Object.entries(extras).every(([k,v])=>arrays[k].every(f=>objectRows(v.result,f))&&
+    (v.result.lectura==null||Array.isArray(v.result.lectura)&&v.result.lectura.every(projectString))&&
+    (k!=="modmed"||v.result.index.length>0)&&
+    (k!=="predict"||v.result.constructs.every(c=>projectString(c.valoracion)))&&
+    (k!=="cvpat"||v.result.cvpat.every(c=>projectString(c.benchmark)))&&
+    (k!=="indirect"||v.result.effects.every(c=>projectString(c.path)))),"las tablas adicionales no son válidas");
+  projectCheck(!advanced.mod||(Array.isArray(advanced.mod.result.ci)&&objectRows(advanced.mod.result,"slopes")&&
+    objectRows(advanced.mod.result,"lines")),"la interacción guardada no es válida");
+  projectCheck(!advanced.mga||objectRows(advanced.mga.result,"micom"),"el análisis multigrupo guardado no es válido");
+  return doc;
+}
+function decodeProject(text){
+  let doc;
+  try {doc=JSON.parse(text,(key,value)=>{
+    if(["__proto__","prototype","constructor"].includes(key)||typeof value==="number"&&!Number.isFinite(value))throw Error();
+    return value;
+  });}catch{throw Error("No se pudo leer el proyecto: JSON incompleto o no válido. La sesión actual se conserva.");}
+  return validateProject(doc);
+}
+function setProjectInput(id,value){
+  const el=$(id);if(!el||value===undefined)return;
+  if(el.type==="checkbox")el.checked=value===true;
+  else if(el.tagName!=="SELECT"||[...el.options].some(o=>o.value===value)){
+    el.value=value;
+    if(el._ssel)el._ssel.querySelector(".ms-sum").textContent=el.selectedOptions[0]?.textContent||"—";
+  }
+}
+function showRecordedExtra(){
+  const kind=$("x-kind").value, record=state.extras[kind];
+  if(!record)return;
+  renderExtra(kind,record.result,record);
+  const label=document.createElement("p");label.className="hint";
+  label.textContent="Último resultado disponible de este análisis. Las opciones del formulario no recalculan ese resultado.";
+  $("x-results").prepend(label);
+}
+function restoreProjectView(doc){
+  const {data,model,settings,extraSettings,analyses}=doc;
+  Object.assign(state,{headers:data.headers,rows:data.rows,name:data.name,hash:data.hash,
+    constructs:model.constructs,paths:model.paths,serial:model.serial,
+    result:analyses.result,nca:analyses.nca,extras:analyses.extras,advanced:analyses.advanced,figs:{}});
+  for(const id of PROJECT_FIELDS)setProjectInput(id,settings[id]);
+  $("outcome").dataset.user="1";
+  render();
+  setProjectInput("outcome",settings.outcome);conditions();
+  $("conditions").querySelectorAll("input").forEach(e=>{e.checked=doc.conditions.includes(e.value);});
+  setProjectInput("mod-path",settings["mod-path"]);renderModerators();
+  setProjectInput("mod-w",settings["mod-w"]);
+  setProjectInput("mga-var",settings["mga-var"]);renderGroupLevels();
+  for(const id of ["mga-a","mga-b"])setProjectInput(id,settings[id]);
+  for(const id of ["boot","mod-reps"])if($(id+"-custom"))$(id+"-custom").hidden=$(id).value!=="custom";
+  for(const id of ["nca-scale-field","nca-scope-hint"])$(id).hidden=settings["nca-scope"]!=="theoretical";
+  // A new execution still requires the user's confirmations.
+  $("confirmed").checked=false;$("mga-confirm").checked=false;
+  $("results").replaceChildren();$("nca-results").replaceChildren();
+  $("mod-results").replaceChildren();$("mga-results").replaceChildren();
+  if(state.result){
+    const {data,results}=state.result;
+    renderResults(results,{n:data.n,missing:data.excluded});
+  }
+  if(state.nca)renderNca(state.nca);
+  for(const kind of ["mod","mga"])if(state.advanced[kind])renderAdvancedExecution(kind,state.advanced[kind]);
+  $("x-kind").onchange();
+  setProjectInput("x-gvar",extraSettings["x-gvar"]);
+  $("x-gvar")?.onchange?.();
+  for(const id of PROJECT_EXTRA_FIELDS)setProjectInput(id,extraSettings[id]);
+  if($("x-reps-custom"))$("x-reps-custom").hidden=$("x-reps").value!=="custom";
+  $("export").disabled=!state.result;$("registry").disabled=!state.result;
+  $("file-name").textContent=data.name;
+  for(const id of ["estimate-status","nca-status","advanced-status"]){$(id).textContent="";$(id).hidden=true;}
+  tab(doc.stage);reportState();audit();
+}
+function openProject(doc){
+  const previous=projectSnapshot(), oldFigures=state.figs, oldDescFigures={...descFigs};
+  const confirmations=projectInputs(["confirmed","mga-confirm","x-confirm"]);
+  const oldOutputs=["results","nca-results","mod-results","mga-results","x-results"].map(id=>[id,[...$(id).childNodes]]);
+  try{restoreProjectView(doc);}
+  catch{
+    restoreProjectView(previous);
+    state.figs=oldFigures;
+    Object.keys(descFigs).forEach(k=>delete descFigs[k]);Object.assign(descFigs,oldDescFigures);
+    oldOutputs.forEach(([id,nodes])=>$(id).replaceChildren(...nodes));
+    for(const [id,value] of Object.entries(confirmations))setProjectInput(id,value);
+    throw Error("El proyecto contiene resultados que no se pueden mostrar. La sesión actual se conserva.");
+  }
+  // Do not reuse a fitted R object from a different project's data.
+  fittedRuntime=null;
+  if($("project-status"))$("project-status").textContent="Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.";
+  status("Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.");
+}
+function encodeProject(doc){
+  const content=JSON.stringify(doc,(key,value)=>typeof value==="number"&&!Number.isFinite(value)?null:value);
+  if(new Blob([content]).size>PROJECT_LIMIT)throw Error("El proyecto supera 50 MiB. Exporte los resultados por separado.");
+  // La validación es sobre el archivo que realmente vamos a entregar, no sobre
+  // el estado JS previo a su normalización JSON. Lo que se descarga se puede abrir.
+  try{decodeProject(content);}
+  catch(e){throw Error("No se ha descargado ningún proyecto. "+e.message.replace(" No se ha reemplazado la sesión.",""));}
+  return content;
+}
+const saveProject=guard(()=>{
+  if(!state.rows.length)throw Error("Cargue datos antes de guardar un proyecto.");
+  const content=encodeProject(projectSnapshot());
+  const filename=(state.name.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N}._-]+/gu,"-").slice(0,90)||"mediaPLS")+".mediapls.json";
+  download(filename,content,"application/json");
+  const message="Descarga iniciada. El archivo contiene los datos: guárdelo con cuidado.";
+  if($("project-status"))$("project-status").textContent=message;
+  status(message);
+});
+for(const id of ["save-project","save-project-global"])if($(id))$(id).onclick=saveProject;
+if($("open-project"))$("open-project").onchange=guard(async e=>{
+  const selected=e.target.files[0];e.target.value="";
+  if(!selected)return;
+  if(selected.size>PROJECT_LIMIT)throw Error("El archivo supera el límite de 50 MiB.");
+  const candidate=decodeProject(await selected.text());
+  if(busy)throw Error("Espere a que termine el cálculo antes de abrir un proyecto.");
+  if(state.rows.length&&!window.confirm("Abrir este proyecto sustituye la sesión actual. ¿Continuar?"))return;
+  openProject(candidate);
+});
+
 
 render();
 tab("data");
