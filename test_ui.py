@@ -84,7 +84,7 @@ with sync_playwright() as p:
         ]:
             page.locator(f'[data-tab="{panel}"]').click()
             if panel == "estimate":
-                page.locator(".adv-engine > summary").click()
+                page.locator(".adv-engine").evaluate("(el) => { el.open = true; }")
             for field, name in fields:
                 details = page.locator(f"#{field} + details.ssel")
                 summary = details.locator("summary")
