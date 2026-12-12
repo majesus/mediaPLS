@@ -326,3 +326,41 @@ lm = {r["construct"] for r in rc["cvpat"] if r["benchmark"].startswith("Modelo l
 for c in ia - lm:
     assert f"{c}: el modelo predice mejor que usar la media de entrenamiento. Con estos datos no podemos concluir que mejore al modelo lineal." in rc["lectura"]
 print("PASS: lectura de CVPAT frente a la media y al modelo lineal")
+
+# ---------------------------------------------------------------- Auditoría posterior al PR #43 (fallan en b191616)
+rng01 = np.random.default_rng(42)
+a01 = rng01.uniform(1, 3, 100); b01 = rng01.uniform(4, 6, 100)
+d01 = pd.DataFrame(dict(I0=a01, I1=b01, I2=7 - .2 * a01 - .7 * b01 + rng01.normal(0, .15, 100)))
+s01 = bridge.pls.ModelSpec({f"C{i+1}": {"type": "single_item", "indicators": [f"I{i}"]} for i in range(3)}, [("C1", "C3"), ("C2", "C3")], {})
+# 01: con importancias negativas no hay recomendación de gestión; el signo se conserva.
+r01 = extras.ipma(d01, s01, "C3", scale=(1, 7))
+assert all(r["importance"] < 0 and r["prioridad"] == extras.INVERSE_LABEL for r in r01["ipma"]), r01["ipma"]
+assert not any("Prioridad de mejora" == r["prioridad"] for r in r01["ipma"])
+# Signos mixtos: el antecedente inverso queda fuera y no altera la referencia de los positivos.
+rows_mix = [{"importance": .5, "performance": 40}, {"importance": .2, "performance": 70}, {"importance": -.9, "performance": 10}, {"importance": 0.0, "performance": 50}]
+mi_mix, mp_mix = extras._ipma_classify(rows_mix, "importance")
+assert math.isclose(mi_mix, .35) and math.isclose(mp_mix, 55)
+assert [r["prioridad"] for r in rows_mix] == ["Prioridad de mejora", "Posible exceso de esfuerzo", extras.INVERSE_LABEL, extras.NULL_LABEL]
+# El ejemplo positivo conserva su comportamiento.
+assert all(r["prioridad"] in ("Prioridad de mejora", "Mantener", "Posible exceso de esfuerzo", "Baja prioridad") for r in call("ipma", target="C3")["ipma"] if r["importance"] > 0)
+print("PASS: IPMA sin recomendaciones con importancia negativa o nula")
+
+# 02: p de permutación (b + 1)/(B + 1).
+assert math.isclose(extras.perm_p(0, 199), 1 / 200) and math.isclose(extras.perm_p(9, 199), .05) and math.isclose(extras.perm_p(199, 199), 1.0)
+g02 = np.repeat(["A", "B"], 50)
+d02 = d01.copy(); d02["I0"] = np.arange(100)
+m02 = extras.micom(d02, s01, g02, 500, 7)["micom"][0]
+assert m02["p_media"] > 0 and math.isclose(m02["p_media"], 1 / 501), m02["p_media"]
+print("PASS: MICOM sin p = 0 con permutaciones aleatorias")
+
+# 03: una variable binaria rara no interrumpe MICOM; el paso 3 de varianzas queda no evaluable, nunca «total».
+d03 = d01.copy(); d03["I0"] = 0.0; d03.loc[[0, 50], "I0"] = 1.0
+for g03 in (g02, g02[::-1].copy()):
+    r03 = extras.micom(d03, s01, g03, 500, 7)
+    c1 = r03["micom"][0]
+    assert c1["paso3_var"] is None and c1["resultado"] != "Invariancia total" and "no evaluable" in c1["resultado"], c1
+    assert all(r["paso2"] is not None for r in r03["micom"])
+d03b = d01.copy(); d03b["I0"] = 0.0; d03b.loc[[0, 1], "I0"] = 1.0   # un grupo observado constante
+c1b = extras.micom(d03b, s01, g02, 200, 7)["micom"][0]
+assert c1b["paso3_var"] is None and c1b["paso3_var_estado"].startswith("No evaluable: varianza nula")
+print("PASS: MICOM con varianzas nulas: contraste no evaluable sin interrumpir el análisis")

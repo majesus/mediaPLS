@@ -337,3 +337,4 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .modhead .thresholds{flex:0 0 100%}
 .explain p{margin:0}
 .explain>p+p{margin-top:5px}
+.page #x-catalog button.xk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
