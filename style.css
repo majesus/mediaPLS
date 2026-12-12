@@ -204,6 +204,10 @@ table.res th.mk-col,table.res td.mk-col{text-align:center;width:1%;white-space:n
 .pls-cases .case p.src a{color:var(--accent)}
 .pls-cases .case p.src code{font-size:10.5px}
 .pls-cases article.case>.btn{margin-top:auto}
+.pls-cases #project-status:empty{display:none}
+.pls-cases #project-status:not(:empty){order:1;margin-top:auto}
+.pls-cases #project-status:not(:empty)~label.btn,.pls-cases label.btn[for=open-project]{order:2}
+.pls-cases #project-status:not(:empty)+*{margin-top:0}
 /* Remuestras personalizadas */
 .reps-custom{margin-top:6px;width:100%;min-height:36px;font:inherit;background:var(--cream);border:1px solid var(--border);border-left:4px solid var(--accent);padding:6px 10px}
 /* Catálogo de análisis adicionales */
