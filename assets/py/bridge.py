@@ -83,7 +83,7 @@ def necessity(payload, progress):
     if scale is not None:
         # Alcance teórico: puntuaciones 0-100 (Ringle y Sarstedt, 2016) con el rango declarado de los indicadores.
         data0,spec,_cfg,_g=build(payload)
-        fit=pls.fit_plspm(data0,spec)
+        fit=extras.fit_base(data0,spec)
         sc,neg=extras._scores100(data0,spec,fit,(float(scale[0]),float(scale[1])))
         neg=[c for c in neg if c in payload["conditions"] or c==payload["outcome"]]
         if neg:
@@ -143,7 +143,7 @@ def extra(payload, progress):
     sc=(o["scale_min"],o["scale_max"]) if o.get("scale_min") is not None and o.get("scale_max") is not None else None
     if a=="scores100":
         if sc is None: raise ValueError("Declare la escala de los indicadores.")
-        fit=pls.fit_plspm(data,spec); out,neg=extras._scores100(data,spec,fit,sc)
+        fit=extras.fit_base(data,spec); out,neg=extras._scores100(data,spec,fit,sc)
         return {"scores":{k:v.tolist() for k,v in out.items()},"negative_weights":neg}
     if a=="ipma": return extras.ipma(data,spec,o["target"],scale=sc)
     if a=="predict": return extras.plspredict_full(data,spec,o["folds"],o.get("repetitions",1),seed)

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,loadDemo,repsValue,contract,fimixKLimit,setRuntime(r){runtime=r;}};");
 (async()=>{
   const ui=w.document.createElement("div");
   const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
@@ -881,4 +881,28 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     w.api.tab("estimate");
   }
   console.log("PASS: data, matrices, DAG, R scripts, result cards and NCA charts");
+  {
+    /* Auditoría 2026-12-12 · 05: el ejemplo TAM no hereda el código de ausentes de un estudio anterior. */
+    doc.getElementById("misscode").value="1";
+    await w.api.loadDemo();
+    assert.equal(doc.getElementById("misscode").value,"");
+    doc.getElementById("missing").value="complete";assert.equal(w.api.prepared().n,240);doc.getElementById("missing").value="reject";
+    /* 04: las remuestras personalizadas no se corrigen en silencio. */
+    const boot=doc.getElementById("boot"),custom=doc.getElementById("boot-custom");
+    boot.value="custom";
+    for(const bad of ["","50","100001","250.5"]){custom.value=bad;assert.throws(()=>w.api.repsValue("boot"),/entero entre 100 y 100 000/);assert.equal(w.api.contract().bootstrap,null);}
+    custom.value="250";assert.equal(w.api.repsValue("boot"),250);assert.equal(w.api.contract().bootstrap,250);
+    boot.value="1000";
+    /* 06: la solución FIMIX fijada nunca supera el máximo de segmentos. */
+    const kind=doc.getElementById("x-kind");
+    if(kind&&[...kind.options].some(o=>o.value==="fimix")){
+      kind.value="fimix";w.api.renderExtraControls();
+      const mx=doc.getElementById("x-kmax"),k=doc.getElementById("x-k");
+      mx.value="4";mx.dispatchEvent(new w.Event("change"));
+      assert.deepEqual([...k.options].map(o=>o.value),["","2","3","4"]);
+      k.value="4";mx.value="3";mx.dispatchEvent(new w.Event("change"));
+      assert.equal(k.value,"");assert.deepEqual([...k.options].map(o=>o.value),["","2","3"]);
+    }
+  }
+  console.log("PASS: ejemplo sin código de ausentes heredado, remuestras validadas y K de FIMIX acotado");
 })().catch(e=>{console.error(e);process.exitCode=1;});
