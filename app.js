@@ -97,7 +97,8 @@ function previewCSV(){
   apply.disabled=true;
   try{
     const {headers,rows}=parseCSV(pendingCSV.text,$("preview-sep").value);
-    box.innerHTML="<p>"+rows.length+" filas · "+headers.length+" columnas</p>"+table(headers,rows.slice(0,5));
+    const mc=missingCode(),hit=mc===null?0:rows.filter(r=>r.some(v=>{const s=String(v).trim();return s!==""&&Number($("decimal").value===","?s.replace(",","."):s)===mc;})).length;
+    box.innerHTML="<p>"+rows.length+" filas · "+headers.length+" columnas</p>"+(mc===null?"":"<p><b>Código de valor perdido activo: "+esc(String(mc))+"</b> · afecta a "+hit+" de "+rows.length+" filas. Si no corresponde a este archivo, vacíe el campo antes de importar.</p>")+table(headers,rows.slice(0,5));
     if(headers.length<2)box.insertAdjacentHTML("beforeend","<p>Revise el separador. Se necesitan al menos dos columnas para una relación.</p>");
     else apply.disabled=false;
   }catch(e){box.textContent=e.message;}
@@ -129,7 +130,7 @@ function demo(){let k=731;const u=()=>((k=(Math.imul(k,1664525)+1013904223)>>>0)
     solo para poder probar MICOM y el análisis multigrupo con el ejemplo. Sin significado sustantivo. */
  let g=20261208;const ug=()=>((g=(Math.imul(g,1664525)+1013904223)>>>0)/4294967296);rows.forEach(r=>r.push(ug()<.5?"A":"B"));
  return csv(["FAC1","FAC2","FAC3","UTI1","UTI2","UTI3","INT1","INT2","INT3","GRUPO"],rows);}
-async function loadDemo(){$("decimal").value=".";$("sep").value=",";await load(demo(),"TAM sintético.csv",",");addConstruct("Facilidad","R",[0,1,2],"Manifestaciones de facilidad percibida.");addConstruct("Utilidad","R",[3,4,5],"Manifestaciones de utilidad percibida.");addConstruct("Intención","R",[6,7,8],"Manifestaciones de intención de uso.");state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];$("missing").value="reject";invalidate();render();status("Ejemplo TAM cargado con su modelo (Davis, 1989; datos simulados por mediaPLS). Revise el descriptivo y continúe a Configuración del modelo, o importe su propio CSV.");}
+async function loadDemo(){$("decimal").value=".";$("sep").value=",";if($("misscode"))$("misscode").value="";await load(demo(),"TAM sintético.csv",",");addConstruct("Facilidad","R",[0,1,2],"Manifestaciones de facilidad percibida.");addConstruct("Utilidad","R",[3,4,5],"Manifestaciones de utilidad percibida.");addConstruct("Intención","R",[6,7,8],"Manifestaciones de intención de uso.");state.paths=[["C1","C2"],["C1","C3"],["C2","C3"]];$("missing").value="reject";invalidate();render();status("Ejemplo TAM cargado con su modelo (Davis, 1989; datos simulados por mediaPLS). Revise el descriptivo y continúe a Configuración del modelo, o importe su propio CSV.");}
 $("demo").onclick=guard(async()=>{await loadDemo();const pd=$("preview-dialog");if(pd&&typeof pd.showModal==="function"){pd.dataset.scroll="1";pd.showModal();}else $("descriptive")?.scrollIntoView?.({block:"start"});});
 
 function render(){const c=state.constructs;const eligible=state.headers.map((h,i)=>state.rows.some(r=>numeric(r[i])!==null)&&state.rows.every(r=>!Number.isNaN(numeric(r[i]))));{const has=state.headers.length>0;$("preview-body").innerHTML=has?table(state.headers,state.rows.slice(0,10)):"";$("preview-note").textContent=has?state.name+" · primeros "+Math.min(10,state.rows.length)+" de "+state.rows.length+" casos.":"";}
@@ -274,6 +275,7 @@ function ncaScale(){return $("nca-scope").value==="theoretical"?$("nca-scale").v
 $("nca-scope").addEventListener("change",()=>{const t=$("nca-scope").value==="theoretical";$("nca-scale-field").hidden=!t;$("nca-scope-hint").hidden=!t;});
 $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
+if($("boot-custom"))$("boot-custom").addEventListener("change",invalidate);
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
 function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc||hasHoc();
   const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
@@ -282,10 +284,16 @@ function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.c
   else t="Programa de cálculo: SEMinR (R), forzado; la primera carga puede tardar unos segundos.";
   el.innerHTML=t;el.classList.toggle("warn",req==="python"&&needR);}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
-function repsValue(id){const sel=$(id);if(sel.value!=="custom")return +sel.value;const v=Math.round(+$(id+"-custom").value);
-  return Number.isFinite(v)?Math.min(100000,Math.max(100,v)):1000;}
+/* Remuestras personalizadas (auditoría 2026-12-12, hallazgo 04): se exige un entero entre 100 y 100 000 y no se corrige en silencio.
+   strict=false solo para describir el estado (contrato, informe) sin interrumpir; el cálculo siempre usa strict. */
+function repsValue(id,strict=true){const sel=$(id);if(sel.value!=="custom")return +sel.value;const raw=String($(id+"-custom").value??"").trim(),v=Number(raw);
+  const ok=raw!==""&&Number.isInteger(v)&&v>=100&&v<=100000;
+  $(id+"-custom").setAttribute("aria-invalid",ok?"false":"true");
+  if(ok)return v;
+  if(strict)throw Error("Remuestras personalizadas: escriba un número entero entre 100 y 100 000"+(raw?" (valor actual: «"+raw+"»)":" (el campo está vacío)")+". No se corrige automáticamente para no cambiar el cálculo sin aviso.");
+  return null;}
 document.addEventListener("change",e=>{const t=e.target;if(t?.classList?.contains("reps-sel")){const c=$(t.id+"-custom");if(c){c.hidden=t.value!=="custom";if(!c.hidden)c.focus();}}});
-function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,estimator:$("estimator")?.value||"pls",bootstrap:repsValue("boot"),constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator_label:($("estimator")?.value==="plsc"?"PLSc: reflective common factors (Dijkstra-Henseler); formative composites Mode B":"PLS composites Mode A / Mode B"),alpha:.05};}
+function contract(){return {version:"0.3.0",source:state.name,sha256:state.hash,n:state.rows.length,missing:$("missing").value,seed:+$("seed").value,estimator:$("estimator")?.value||"pls",bootstrap:repsValue("boot",false),constructs:state.constructs.map(c=>({...c,indicators:c.items.map(i=>state.headers[i])})),paths:state.paths,requestedEngine:$("engine").value,engine:state.result?.engine||null,estimator_label:($("estimator")?.value==="plsc"?"PLSc: reflective common factors (Dijkstra-Henseler); formative composites Mode B":"PLS composites Mode A / Mode B"),alpha:.05};}
 function prepared(selection=state.rows.map((_,i)=>i),groupCodes=null){if(!state.rows.length||state.constructs.length<2||!state.paths.length)throw Error("Importe datos y defina al menos dos constructos y una trayectoria.");topo();const c=state.constructs;const dimIds=hocDimIds();for(const x of c){if(isHoc(x)){if(!x.dims||x.dims.length<2||x.dims.some(d=>!c.some(y=>y.id===d&&!isHoc(y))))throw Error("El constructo de segundo orden "+x.name+" necesita al menos dos dimensiones de primer orden.");if(cfgPlsc())throw Error("Los constructos de segundo orden no están disponibles con PLSc.");}else if(!x.items.length)throw Error("Asigne indicadores a "+x.name+".");if(dimIds.has(x.id)){if(state.paths.some(p=>p.includes(x.id)))throw Error("La dimensión "+x.name+" no puede tener trayectorias propias; relacione el constructo de segundo orden.");continue;}if(!state.paths.some(p=>p.includes(x.id)))throw Error("Constructo aislado: "+x.name);if(x.type==="F"&&x.items.length<2)throw Error("Mode B requiere al menos dos indicadores.");}const indices=[...new Set(c.flatMap(x=>x.items))];let rows=selection.map(index=>indices.map(i=>numeric(state.rows[index][i])));if(rows.some(r=>r.some(Number.isNaN)))throw Error("Indicador no numérico.");const missingByItem=indices.map((id,j)=>{const count=rows.reduce((n,row)=>n+(row[j]===null),0);return {indicator:"I"+id,missing_count:count,missing_percent:100*count/rows.length};});const missing=rows.filter(r=>r.includes(null)).length;if(missing&&$("missing").value==="reject")throw Error(missing+" casos incompletos. Defina el tratamiento.");const kept=rows.flatMap((r,i)=>r.includes(null)?[]:[i]);rows=kept.map(i=>rows[i]);if(rows.length<=Math.max(10,indices.length))throw Error("Casos insuficientes para la estimación configurada.");for(let j=0;j<indices.length;j++)if(new Set(rows.map(r=>r[j])).size<2)throw Error("Indicador constante: "+state.headers[indices[j]]);const seed=+$("seed").value;if(!Number.isInteger(seed)||seed<1||seed>2147483647)throw Error("Semilla inválida.");const columns=indices.map(i=>"I"+i);const groups=groupCodes?kept.map(i=>groupCodes[i]):null;return {data:groups?csv([...columns,"GROUP"],rows.map((r,i)=>[...r,groups[i]])):csv(columns,rows),n:rows.length,missing,groups,missingByItem,initial:selection.length,sourceRows:kept.map(i=>selection[i]+1)};}
 const pTxt=p=>Number.isFinite(p)?(p<.001?"< 0,001":"= "+resultNumber.format(p)):"—";
 const rstr=s=>JSON.stringify(String(s)); // Only internal identifiers enter formulas.
@@ -606,7 +614,7 @@ const resultLabels={
   PLS_MAPE:"MAPE PLS (%)", LM_MAPE:"MAPE LM (%)", RMSE_in:"RMSE dentro de muestra", MAE_in:"MAE dentro de muestra",
   RMSE_out:"RMSE fuera de muestra", MAE_out:"MAE fuera de muestra", benchmark:"Referencia", loss_PLS:"Pérdida PLS",
   loss_benchmark:"Pérdida de la referencia", diferencia:"Diferencia", p_one:"p unilateral", weight_rescaled:"Peso reescalado",
-  magnitud:"Magnitud", veredicto:"Veredicto", f2:"f²", segmento:"Segmento", proporcion_pct:"Proporción (%)", tamano_min_pct:"Segmento menor (%)",
+  magnitud:"Magnitud", veredicto:"Veredicto", f2:"f²", segmento:"Segmento", proporcion_pct:"Proporción (%)", tamano_min_pct:"Segmento menor (% asignados)", asignados:"Personas asignadas", asignados_pct:"Personas asignadas (%)", peso_mezcla_pct:"Peso de la mezcla (%)", inicios:"Inicios", inicios_convergidos:"Inicios convergidos", iteraciones:"Iteraciones del EM", convergencia:"Convergencia",
   medida:"Medida", casos:"Casos", porcentaje:"%", patron:"Patrón", pmin:"Coeficiente mínimo a detectar", n_minimo:"n mínimo",
   n_disponible:"Casos completos", constructo:"Constructo", casos_evaluados:"Casos evaluados", en_linea_recta:"En línea recta",
   casos_completos:"Casos completos", atipicos_p001:"Atípicos (p < 0,001)", prueba:"Prueba", estadistico:"Estadístico", gl:"gl",
@@ -676,7 +684,7 @@ const RULES=[
   {id:"nca",match:(k,t)=>k==="d"&&/Necessary|NCA|techo|Efecto|efecto/i.test(t+"")||k==="d",crit:"d ≥ 0,10",fn:v=>v>=.1?"ok":"bad",
    plain:"En NCA, un tamaño del efecto d de 0,10 o más indica una condición necesaria no despreciable (hay que confirmarlo con la prueba de permutación)."},
   {id:"en",match:k=>k==="EN",crit:"EN ≥ 0,50",fn:v=>v>=.5?"ok":"bad",plain:"La entropía normalizada mide la separación entre segmentos; con menos de 0,50 los segmentos se solapan."},
-  {id:"seg",match:k=>k==="tamano_min_pct"||k==="proporcion_pct",crit:"segmento ≥ 5 %",fn:v=>v>=5?"ok":"bad",plain:"Un segmento con menos del 5 % de los casos suele ser espurio."},
+  {id:"seg",match:k=>k==="tamano_min_pct"||k==="proporcion_pct"||k==="asignados_pct",crit:"segmento ≥ 5 % de las personas asignadas",fn:v=>v>=5?"ok":"bad",plain:"Un segmento con menos del 5 % de los casos suele ser espurio."},
   {id:"power",match:k=>k==="potencia",crit:"potencia ≥ 0,80",fn:v=>v>=.8?"ok":v>=.6?"warn":"bad",
    plain:"La potencia es la probabilidad de detectar la condición necesaria si existe: 0,80 o más es el estándar; por debajo, un resultado no significativo no permite descartarla."},
   {id:"coh",match:k=>k==="coherente_con_base"||k==="adecuada",crit:"Sí",fn:v=>v===true?"ok":v===false?"bad":null,plain:""},
@@ -1173,6 +1181,7 @@ function pythonCall(payload,job){
  });
 }
 $("run").onclick=guard(async()=>{
+ repsValue("boot");
  const script=makeR(),{prep}=script,cfg=contract();
  const hasF=cfg.constructs.some(c=>c.type==="F"),hasH=cfg.constructs.some(isHoc);
  const requested=$("engine").value,engine=requested==="auto"?(hasF||hasH||cfg.estimator==="plsc"?"r":"python"):requested;
@@ -1631,7 +1640,7 @@ async function runAdvanced(kind, request) {
 }
 if($("advanced")) {
 $("mod-path").onchange=()=>{renderModerators();$("mod-results").replaceChildren();};
-for(const id of ["mod-w","mod-reps"])$(id).onchange=()=>$("mod-results").replaceChildren();
+for(const id of ["mod-w","mod-reps","mod-reps-custom"])if($(id))$(id).onchange=()=>$("mod-results").replaceChildren();
 $("mga-var").onchange=()=>{renderGroupLevels();$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
 for(const id of ["mga-a","mga-b","mga-reps"])$(id).onchange=()=>{$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
 $("run-mod").onclick=guard(async()=>{
@@ -1692,6 +1701,12 @@ const XINTRO={
   ncarob:"Comprueba si la conclusión de necesidad se mantiene al cambiar los umbrales, el nivel del resultado, la línea de techo y los casos atípicos. Una conclusión que solo se sostiene con una configuración es frágil.",
   power:"Estima, por simulación, la probabilidad de detectar una condición necesaria con un tamaño de muestra y un efecto dados. No usa sus datos: sirve para planificar la muestra."
 };
+/* FIMIX: la solución fijada nunca supera el máximo de segmentos (auditoría 2026-12-12, hallazgo 06). */
+function fimixKLimit(){const mx=$("x-kmax"),k=$("x-k");if(!mx||!k)return;
+  const apply=()=>{const max=+mx.value,cur=k.value,opts=[["","Automática (menor BIC)"],...Array.from({length:Math.max(0,max-1)},(_,i)=>[String(i+2),String(i+2)])];
+    const keep=!cur||+cur<=max;xOptions("x-k",opts,keep?cur:"");
+    if(!keep)status("La solución fijada (K = "+cur+") superaba el nuevo máximo ("+max+"); se ha vuelto a la elección automática. Elija de nuevo si lo desea.");};
+  apply();mx.addEventListener("change",apply);}
 function xOptions(id,list,fallback=""){selectAdvanced(id,list,fallback);}
 function xSel(id,caption,html,cls=""){return '<div class="ctl"><label class="select-caption" for="'+id+'">'+caption+'</label><select id="'+id+'"'+(cls?' class="'+cls+'"':'')+'>'+(html||"")+'</select></div>';}
 function xOpts(values){return values.map(([v,t,sel])=>'<option value="'+v+'"'+(sel?" selected":"")+'>'+t+'</option>').join("");}
@@ -1702,7 +1717,7 @@ function renderExtraControls() {
   if(!$("x-kind"))return;
   const kind=$("x-kind").value;if(!kind)return;
   const c=$("x-controls"),names=state.constructs.map(k=>[k.id,k.name]);
-  const reps=xSel("x-reps","Remuestras bootstrap",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[5000,"5000"],[10000,"10000"],["custom","Otro valor…"]]),'reps-sel')+'<input type="number" class="reps-custom" id="x-reps-custom" min="100" max="100000" step="100" value="20000" aria-label="Remuestras personalizadas" hidden>';
+  const reps=xSel("x-reps","Remuestras bootstrap",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[5000,"5000"],[10000,"10000"],["custom","Otro valor…"]]),'reps-sel')+'<input type="number" class="reps-custom" id="x-reps-custom" min="100" max="100000" step="1" value="20000" aria-label="Remuestras personalizadas" hidden>';
   const folds=xSel("x-folds","Pliegues (k)",xOpts([[5,"5"],[10,"10",1]]));
   const html={
     ipma:xSel("x-target","Constructo objetivo")+SCALE_SEL,
@@ -1711,7 +1726,7 @@ function renderExtraControls() {
     indirect:reps,
     modmed:xSel("x-x","X (predictor)")+xSel("x-m","M (mediador)")+xSel("x-y","Y (resultado)")+xSel("x-w","Moderador")+
       xSel("x-stage","Etapa moderada",xOpts([["first","Primera etapa (X → M)",1],["second","Segunda etapa (M → Y)"]]))+reps,
-    fimix:xSel("x-kmax","Máximo de segmentos",xOpts([[3,"3"],[4,"4",1],[5,"5"]]))+xSel("x-k","Solución mostrada",xOpts([["","Automática (menor BIC)",1],[2,"2"],[3,"3"],[4,"4"],[5,"5"]]))+
+    fimix:xSel("x-kmax","Máximo de segmentos",xOpts([[3,"3"],[4,"4",1],[5,"5"]]))+xSel("x-k","Solución mostrada",xOpts([["","Automática (menor BIC)",1],[2,"2"],[3,"3"],[4,"4"]]))+
       xSel("x-starts","Inicios aleatorios",xOpts([[5,"5"],[10,"10",1],[20,"20"]])),
     bipma:xSel("x-target","Constructo objetivo")+SCALE_SEL+xSel("x-level","Nivel objetivo del resultado",xOpts([[50,"50 % del rango"],[70,"70 %"],[80,"80 %",1],[90,"90 %"]]))+
       xSel("x-perms","Permutaciones",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[10000,"10 000"]])),
@@ -1728,6 +1743,7 @@ function renderExtraControls() {
   c.innerHTML=html;
   $("x-intro").textContent=XINTRO[kind]+(kind!=="power"&&cfgPlsc()?" Este módulo usa compuestos PLS locales sin corrección PLSc.":"");
   if(kind==="ipma"||kind==="bipma"||kind==="ncarob")xOptions("x-target",names,names.at(-1)?.[0]);
+  if(kind==="fimix")fimixKLimit();
   if(["modmed"].includes(kind)){
     for(const [id,i] of [["x-x",0],["x-m",1],["x-y",2],["x-w",3]])xOptions(id,names,names[Math.min(i,names.length-1)]?.[0]);
   }
@@ -1769,7 +1785,7 @@ function xRequest(kind) {
     const rep=num("x-prep");
     return {prep:null,options:{sizes:$("x-sizes").value.split(",").map(Number),effects:$("x-effects").value.split(",").map(Number),slope:1,p:.05,rep,test_rep:rep,seed:20260712}};
   }
-  if(kind==="fimix")return {prep:xPrepare(kind),options:{kmax:num("x-kmax"),k:$("x-k").value?num("x-k"):null,starts:num("x-starts")}};
+  if(kind==="fimix"){const kmax=num("x-kmax"),k=$("x-k").value?num("x-k"):null;if(k!==null&&k>kmax)throw Error("La solución fijada (K = "+k+") supera el máximo de segmentos ("+kmax+"). Elija K ≤ "+kmax+".");return {prep:xPrepare(kind),options:{kmax,k,starts:num("x-starts")}};}
   if(kind==="micom") {
     const index=$("x-gvar").value,a=$("x-ga").value,b=$("x-gb").value;
     if(index===""||!a||!b||a===b)throw Error("Selecciona dos categorías distintas.");
@@ -1837,9 +1853,10 @@ function renderExtra(kind,result,request) {
       output("Coeficientes del modelo",result.coefficients,"Coeficientes del índice y de los efectos condicionales.")+
       output("Ecuaciones estimadas",result.equations,"Predictores de cada ecuación, incluidos los antecedentes del grafo.");
   } else if(kind==="fimix") {
-    head=resultCard("FIMIX-PLS","K = "+result.selected_k,result.segments.map(s=>"S"+s.segmento+": "+s.n).join(" · "));
-    body=figBlock(figureHtml("fimix","FIMIX-PLS · segmentos",svgSegments(result),"Tamaño de los segmentos; en rojo, menos del 5 % de los casos."))+output("Criterios de información",result.criteria,"Menor es mejor en AIC, BIC y similares; EN ≥ 0,50 indica segmentos separados.",{open:true})+
-      output("Segmentos",result.segments,"Tamaño de cada segmento.",{open:true})+
+    const segRows=result.segments.map(s=>({segmento:s.segmento,asignados:s.n,asignados_pct:s.asignados_pct??(s.n/result.segments.reduce((t,x)=>t+x.n,0)*100),peso_mezcla_pct:s.peso_mezcla_pct??s.proporcion_pct}));
+    head=resultCard("FIMIX-PLS","K = "+result.selected_k+(result.requested_k?" (fijada)":" (menor BIC)"),result.segments.map(s=>"S"+s.segmento+": "+s.n+" personas").join(" · "));
+    body=figBlock(figureHtml("fimix","FIMIX-PLS · segmentos",svgSegments(result),"Personas asignadas a cada segmento (su segmento más probable) sobre el total; en rojo, menos del 5 %. El peso de la mezcla figura en la tabla."))+output("Criterios de información",result.criteria,"Menor es mejor en AIC, BIC y similares; EN ≥ 0,50 indica segmentos separados.",{open:true})+
+      output("Segmentos",segRows,"Personas asignadas: cada persona cuenta en su segmento más probable (mismo denominador que el gráfico). Peso de la mezcla: proporción estimada por el modelo, que conserva la incertidumbre de pertenencia; puede ordenar los segmentos de otro modo.",{open:true})+
       output("Trayectorias por segmento",result.paths.map(r=>({...r,from:label(r.from),to:label(r.to)})),"Coeficientes de regresión sobre las puntuaciones de PLS-PM en cada segmento.");
   } else if(kind==="bipma") {
     const necc=result.bipma.filter(r=>r.necesidad==="Respaldada").map(r=>label(r.construct));
@@ -1943,7 +1960,8 @@ if($("x-kind")) {
   $("x-kind").onchange=()=>{renderExtraControls();syncCatalog();showRecordedExtra();};
   syncCatalog();
   $("run-x").onclick=guard(runExtra);
-  $("x-controls").addEventListener("change",()=>$("x-results").replaceChildren());
+  /* Cambiar una opción deja el resultado anterior fuera de vigencia: se retira de la vista y del informe. */
+  $("x-controls").addEventListener("change",()=>{$("x-results").replaceChildren();const k=$("x-kind")?.value;if(k&&state.extras?.[k]){delete state.extras[k];reportState();}});
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -2088,7 +2106,7 @@ function svgMicom(res){
 function svgSegments(res){
   const seg=res.segments||[];if(!seg.length)return "";
   const total=seg.reduce((a,s)=>a+s.n,0),left=120,w=300,rh=26,h=44+seg.length*rh+14;
-  let inner='<text x="12" y="20" font-weight="800">FIMIX-PLS · tamaño de los segmentos (K = '+esc(String(res.selected_k))+')</text>';
+  let inner='<text x="12" y="20" font-weight="800">FIMIX-PLS · personas asignadas por segmento (K = '+esc(String(res.selected_k))+')</text>';
   seg.forEach((s,i)=>{const y=40+i*rh,p=s.n/total;
     inner+='<text x="'+(left-8)+'" y="'+(y+14)+'" text-anchor="end">Segmento '+esc(String(s.segmento))+'</text><rect x="'+left+'" y="'+(y+3)+'" width="'+p*w+'" height="'+(rh-10)+'" fill="'+(p<.05?COL.bad:COL.mute)+'"/><text x="'+(left+p*w+6)+'" y="'+(y+14)+'">'+esc(s.n)+' ('+f2(p*100)+' %)</text>';});
   return svgDoc(left+w+130,h,inner,"Tamaño de los segmentos FIMIX-PLS");
@@ -2479,7 +2497,7 @@ function extraTables(kind,res){
     cvpat:[["Pliegues de CVPAT",res.fold_log||[],"Convergencia por pliegue."],["CVPAT",lab(res.cvpat||[]),"Diferencia de pérdida media (PLS − referencia); negativa favorece al modelo."]],
     indirect:[["Efectos indirectos específicos",(res.effects||[]).map(({from,to,...r})=>({...r,path:String(r.path).split(" → ").map(label).join(" → ")})),"Percentiles bootstrap al 95 %."]],
     modmed:[["Índice de mediación moderada",res.index||[],"Índice de Hayes (2015)."],["Efectos indirectos condicionales",res.conditional||[],"Moderador en −1, 0 y +1 DE."],["Coeficientes del modelo",res.coefficients||[],"Coeficientes del índice y de los efectos condicionales."],["Ecuaciones estimadas",res.equations||[],"Predictores de cada ecuación."]],
-    fimix:[["Criterios de información FIMIX-PLS",res.criteria||[],"Menor es mejor en AIC y BIC; EN ≥ 0,50 indica segmentos separados."],["Segmentos",res.segments||[],"Tamaño de cada segmento."],
+    fimix:[["Criterios de información FIMIX-PLS",res.criteria||[],"Menor es mejor en AIC y BIC; EN ≥ 0,50 indica segmentos separados."],["Segmentos",(res.segments||[]).map(s=>({segmento:s.segmento,asignados:s.n,asignados_pct:s.asignados_pct,peso_mezcla_pct:s.peso_mezcla_pct??s.proporcion_pct})),"Personas asignadas: cada persona en su segmento más probable (mismo denominador que la figura). Peso de la mezcla: proporción estimada por el modelo."],
       ["Trayectorias por segmento",(res.paths||[]).map(r=>({...r,from:label(r.from),to:label(r.to)})),"Coeficientes por segmento."]],
     micom:[["MICOM, pasos 2 y 3",lab(res.micom||[]),"Paso 2 frente al percentil 5; paso 3 con p bilateral de permutación."]],
     ncarob:[["Robustez de NCA",lab(res.robustness||[]),"Comprobaciones del ítem 36 de SCoRe."]],
@@ -3050,13 +3068,41 @@ const projectInputs=ids=>Object.fromEntries(ids.filter(id=>$(id)).map(id=>[id,$(
 function projectSnapshot(){
   let nca=null;
   if(state.nca){const {script,...data}=state.nca;nca=data;}
+  const data={headers:state.headers,rows:state.rows,name:state.name,hash:state.hash},
+    model={constructs:state.constructs,paths:state.paths,serial:state.serial},settings=projectInputs(PROJECT_FIELDS);
   return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),
-    data:{headers:state.headers,rows:state.rows,name:state.name,hash:state.hash},
-    model:{constructs:state.constructs,paths:state.paths,serial:state.serial},
-    settings:projectInputs(PROJECT_FIELDS),extraSettings:projectInputs(PROJECT_EXTRA_FIELDS),
+    data,model,settings,extraSettings:projectInputs(PROJECT_EXTRA_FIELDS),integrity:projectIntegrity(data,model,settings),
     conditions:[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value),
     stage:stages[currentStage]?.dataset.tab||"data",
     analyses:{result:state.result,nca,advanced:state.advanced,extras:state.extras}};
+}
+/* Huella de contenido del proyecto (auditoría 2026-12-12, hallazgo 03). SHA-256 síncrono sobre una representación estable
+   (JSON de arrays en orden fijo). «data»: cabeceras y filas en su orden. «session»: datos, modelo y ajustes que determinan el
+   cálculo. Detecta cambios accidentales o manuales del archivo; no acredita autoría. La huella del archivo CSV original
+   (state.hash) sigue identificando la fuente. */
+function sha256Text(text){
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const bytes=new TextEncoder().encode(text),len=bytes.length,total=((len+9+63)>>6)<<6,m=new Uint8Array(total);
+  m.set(bytes);m[len]=0x80;const bits=len*8;const dv=new DataView(m.buffer);dv.setUint32(total-8,Math.floor(bits/2**32));dv.setUint32(total-4,bits>>>0);
+  let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const w=new Uint32Array(64),r=(x,n)=>(x>>>n)|(x<<(32-n));
+  for(let o=0;o<total;o+=64){
+    for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+    for(let i=16;i<64;i++){const s0=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),s1=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;}
+    let [A,B,C,D,E,F,G,H]=h;
+    for(let i=0;i<64;i++){const t1=(H+(r(E,6)^r(E,11)^r(E,25))+((E&F)^(~E&G))+K[i]+w[i])>>>0,t2=((r(A,2)^r(A,13)^r(A,22))+((A&B)^(A&C)^(B&C)))>>>0;
+      H=G;G=F;F=E;E=(D+t1)>>>0;D=C;C=B;B=A;A=(t1+t2)>>>0;}
+    h=h.map((v,i)=>(v+[A,B,C,D,E,F,G,H][i])>>>0);
+  }
+  return h.map(v=>v.toString(16).padStart(8,"0")).join("");
+}
+const PROJECT_CALC_FIELDS=["sep","decimal","misscode","estimator","missing","seed","engine","boot","boot-custom"];
+function projectIntegrity(data,model,settings){
+  const d=sha256Text(JSON.stringify([data.headers,data.rows]));
+  const s=sha256Text(JSON.stringify([d,model.constructs.map(c=>[c.id,c.name,c.type,c.items,c.dims||null,c.hmode||null]),model.paths,PROJECT_CALC_FIELDS.map(k=>settings[k]??null)]));
+  return {algorithm:"SHA-256",data:d,session:s};
 }
 const projectObject=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const projectString=v=>typeof v==="string";
@@ -3125,6 +3171,11 @@ function validateProject(doc){
   projectCheck(!advanced.mod||(Array.isArray(advanced.mod.result.ci)&&objectRows(advanced.mod.result,"slopes")&&
     objectRows(advanced.mod.result,"lines")),"la interacción guardada no es válida");
   projectCheck(!advanced.mga||objectRows(advanced.mga.result,"micom"),"el análisis multigrupo guardado no es válido");
+  const integ=doc.integrity;
+  projectCheck(integ===undefined||(projectObject(integ)&&integ.algorithm==="SHA-256"&&projectString(integ.data)&&projectString(integ.session)),"la huella de contenido está dañada");
+  if(integ===undefined)Object.defineProperty(doc,"_integrity",{value:{legacy:true,dataOk:true,sessionOk:true},enumerable:false});
+  else{const now=projectIntegrity(data,model,settings);
+    Object.defineProperty(doc,"_integrity",{value:{legacy:false,dataOk:now.data===integ.data,sessionOk:now.session===integ.session},enumerable:false});}
   return doc;
 }
 function decodeProject(text){
@@ -3189,6 +3240,17 @@ function restoreProjectView(doc){
   tab(doc.stage);reportState();audit();
 }
 function openProject(doc){
+  /* Si los datos, el modelo o los ajustes de cálculo no coinciden con la huella guardada, se recupera el trabajo pero se retiran
+     los resultados: deben recalcularse. Si cambiaron los datos, la huella del CSV original ya no los describe. */
+  const chk=doc._integrity||{legacy:true,dataOk:true,sessionOk:true};
+  let warning="";
+  if(!chk.dataOk||!chk.sessionOk){
+    const hadResults=!!(doc.analyses.result||doc.analyses.nca||Object.keys(doc.analyses.advanced).length||Object.keys(doc.analyses.extras).length);
+    doc={...doc,data:{...doc.data,hash:chk.dataOk?doc.data.hash:""},analyses:{result:null,nca:null,advanced:{},extras:{}}};
+    // Sin resultados guardados no hay nada que invalidar: se recupera el trabajo sin alarma.
+    if(hadResults)warning=(chk.dataOk?"El modelo o los ajustes de cálculo":"Los datos")+" no coinciden con la huella guardada en el proyecto (el archivo se modificó después de guardarlo). Se han recuperado los datos y el modelo, pero los resultados guardados se han retirado: recalcúlelos.";
+  } else if(chk.legacy&&(doc.analyses.result||Object.keys(doc.analyses.extras).length))
+    warning="Proyecto guardado con una versión anterior, sin huella de contenido: no puede verificarse que los resultados correspondan a los datos actuales. Recalcule antes de citarlos.";
   const previous=projectSnapshot(), oldFigures=state.figs, oldDescFigures={...descFigs};
   const confirmations=projectInputs(["confirmed","mga-confirm","x-confirm"]);
   const oldOutputs=["results","nca-results","mod-results","mga-results","x-results"].map(id=>[id,[...$(id).childNodes]]);
@@ -3203,8 +3265,9 @@ function openProject(doc){
   }
   // Do not reuse a fitted R object from a different project's data.
   fittedRuntime=null;
-  if($("project-status"))$("project-status").textContent="Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.";
-  status("Proyecto abierto: "+state.name+". Los resultados guardados no se han recalculado.");
+  const msg="Proyecto abierto: "+state.name+". "+(warning||"Los resultados guardados no se han recalculado.");
+  if($("project-status"))$("project-status").textContent=msg;
+  status(msg,!!warning);
 }
 function encodeProject(doc){
   const content=JSON.stringify(doc,(key,value)=>typeof value==="number"&&!Number.isFinite(value)?null:value);

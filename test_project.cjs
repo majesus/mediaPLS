@@ -195,6 +195,27 @@ const strip = doc => { const { savedAt, ...rest } = JSON.parse(doc); return rest
   assert.deepEqual(b.w.p.state.result.results.paths, saved.analyses.result.results.paths, "la estimación recalculada coincide");
   console.log("PASS: los resultados recalculados tras abrir coinciden con los guardados");
 
+  /* 3b · Auditoría 2026-12-12 (hallazgo 03): datos o modelo cambiados sin actualizar la huella. */
+  assert.equal(saved.integrity.algorithm, "SHA-256");
+  for (const [what, edit] of [
+    ["datos", doc => { doc.data.rows[0] = ["99", ...doc.data.rows[0].slice(1)]; }],
+    ["trayectoria", doc => { doc.model.paths = doc.model.paths.slice(1); }],
+    ["bootstrap", doc => { doc.settings.boot = doc.settings.boot === "0" ? "200" : "0"; }],
+  ]) {
+    const e = session();
+    await new Promise(r => setImmediate(r));
+    const doc = JSON.parse(first); edit(doc);
+    await open(e, JSON.stringify(doc));
+    assert.match(e.failed(), /no coinciden con la huella/, "huella: " + what);
+    assert.equal(e.w.p.state.result, null, "resultado retirado: " + what);
+    assert.equal(e.w.p.state.nca, null);
+    assert.equal(Object.keys(e.w.p.state.extras).length, 0);
+    assert.equal(e.$("export").disabled, true);
+    if (what === "datos") assert.equal(e.w.p.state.hash, "", "la huella del CSV original ya no describe los datos");
+    e.close();
+  }
+  console.log("PASS: datos, modelo o ajustes cambiados sin huella vigente retiran los resultados guardados");
+
   /* 4 · Proyecto sin análisis y modelo vacío. */
   const c = session();
   await new Promise(r => setImmediate(r));

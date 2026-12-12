@@ -270,7 +270,59 @@ for action in ("predict", "cvpat"):
         try:
             call(action, folds=5)
         except ValueError as exc:
-            assert "pliegue 1 sin convergencia" in str(exc), str(exc)
+            assert "pliegue 1 sin convergencia" in str(exc) or "no ha convergido" in str(exc), str(exc)
         else:
             raise AssertionError(action + " aceptó un pliegue no convergente")
 print("PASS: bloqueo de predicciones no convergentes")
+
+# Auditoría 2026-12-12 · 01: ningún análisis adicional se calcula sobre un ajuste base sin convergencia (caso 227).
+x227 = np.random.default_rng(227).integers(1, 8, (30, 9))
+df227 = pd.DataFrame(x227, columns=[f"I{i}" for i in range(9)])
+cfg227 = dict(seed=20260712, bootstrap=0, constructs=[dict(id=f"C{i+1}", type="R", items=list(range(3*i, 3*i+3))) for i in range(3)],
+              paths=[["C1", "C2"], ["C1", "C3"], ["C2", "C3"]])
+opts227 = dict(kmax=3, starts=4, outcome="C3", perms=50, target="C3", folds=5, scale_min=1, scale_max=7, reps=50)
+for action in ("estimate", "fimix", "ncarob", "ipma", "bipma", "cvpat", "predict", "scores100", "indirect"):
+    try:
+        bridge.dispatch(json.dumps(dict(action=action, csv=df227.to_csv(index=False), contract=cfg227, options=opts227)))
+    except ValueError as exc:
+        assert "converg" in str(exc), (action, str(exc))
+    else:
+        raise AssertionError(action + " devolvió resultados sobre un ajuste sin convergencia")
+print("PASS: análisis adicionales bloqueados sin convergencia del ajuste base (caso 227)")
+
+# 02, 06 y 07: FIMIX con denominadores coherentes, K solicitado ≤ máximo y convergencia del EM registrada.
+rf = call("fimix", kmax=3, starts=4, k=2)
+nn = sum(s["n"] for s in rf["segments"])
+assert rf["selected_k"] == 2 and rf["requested_k"] == 2
+for s in rf["segments"]:
+    assert math.isclose(s["asignados_pct"], 100 * s["n"] / nn) and 0 < s["peso_mezcla_pct"] < 100
+assert math.isclose(rf["criteria"][1]["tamano_min_pct"], min(s["asignados_pct"] for s in rf["segments"]))
+assert rf["em"]["converged"] and all(r["convergencia"] == "Sí" for r in rf["criteria"])
+try:
+    call("fimix", kmax=3, starts=4, k=5)
+except ValueError as exc:
+    assert "supera el máximo" in str(exc)
+else:
+    raise AssertionError("FIMIX sustituyó en silencio K = 5 por otra solución")
+data_f, spec_f, _, _ = bridge.build(dict(csv=df.to_csv(index=False), contract=cfg))
+rf1 = extras.fimix(data_f, spec_f, kmax=3, starts=3, seed=1, max_iter=2)
+assert all(r["convergencia"] != "Sí" for r in rf1["criteria"] if r["K"] > 1) and rf1["selected_k"] == 1
+print("PASS: FIMIX coherente (asignados frente a peso de la mezcla), K ≤ máximo y EM con convergencia registrada")
+
+# 08: CE-FDH independiente del orden de las filas con empates en X.
+import nca_fallback as ncaf_t
+for X, Y in [((0, 0, 1, 2), (0, 1, 2, 3)), ((0, 0, 1, 2), (1, 0, 2, 3))]:
+    xx, yy = np.array(X, float), np.array(Y, float)
+    assert ncaf_t.ce_fdh_peers(xx, yy) == [(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)]
+    assert math.isclose(ncaf_t.effect_size_ce_fdh(xx, yy, ncaf_t.Bounds(0, 2, 0, 3))[0], 0.5)
+print("PASS: CE-FDH sin escalones de anchura cero con empates en X")
+
+# 09: CVPAT separa «mejor que la media» de «mejor que el modelo lineal» y no presenta la no significación como equivalencia.
+rc = call("cvpat", folds=5)
+txt = " ".join(rc["lectura"])
+assert "no debe afirmarse capacidad predictiva" not in txt
+ia = {r["construct"] for r in rc["cvpat"] if r["benchmark"].startswith("Media") and r["evaluable"] and r["p_one"] < .05}
+lm = {r["construct"] for r in rc["cvpat"] if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] < .05}
+for c in ia - lm:
+    assert f"{c}: el modelo predice mejor que usar la media de entrenamiento. Con estos datos no podemos concluir que mejore al modelo lineal." in rc["lectura"]
+print("PASS: lectura de CVPAT frente a la media y al modelo lineal")

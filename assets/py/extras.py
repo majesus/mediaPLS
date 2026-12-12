@@ -77,12 +77,21 @@ def _ep(p):
     return "< 0,001" if math.isfinite(p) and p < .001 else ("= " + _es(p, 3))
 
 
+def fit_base(data, spec, what="El ajuste PLS-PM de base"):
+    """Ajuste PLS-PM con control de convergencia (auditoría 2026-12-12, hallazgo 01). Ningún análisis adicional se calcula
+    sobre puntuaciones de un ajuste que agotó sus iteraciones: se detiene con el mismo criterio que la estimación principal."""
+    fit = pls.fit_plspm(data, spec)
+    info = fit["engine"]
+    if not info["converged"]:
+        raise ValueError(f"{what} no ha convergido tras {info['iterations']} iteraciones (tolerancia {info['tol']}). "
+                         "No se calculan tablas, gráficos ni lecturas sobre sus puntuaciones. Revise los indicadores y vuelva al modelo.")
+    return fit
+
+
 def boot_fits(data, spec, nboot, seed, progress=None):
     """Bootstrap path coefficients with sign alignment of every composite to the base fit."""
     rng = np.random.default_rng(seed)
-    base = pls.fit_plspm(data, spec)
-    if not base["engine"]["converged"]:
-        raise ValueError("El modelo no ha convergido.")
+    base = fit_base(data, spec)
     n = len(data)
     out = []
     for b in range(nboot):
@@ -242,7 +251,7 @@ def _ipma_indicators(data, spec, fit, rows, scale=None):
 
 
 def ipma(data, spec, target, nboot=0, seed=1, scale=None):
-    fit = pls.fit_plspm(data, spec)
+    fit = fit_base(data, spec)
     if target not in spec.constructs:
         raise ValueError("Constructo objetivo desconocido.")
     names = list(spec.constructs)
@@ -333,7 +342,7 @@ def plspredict_full(data, spec, folds=10, repetitions=1, seed=20260712):
     with _use_lm_da():
         res = pls.plspredict(data, spec, folds=folds, repetitions=repetitions, seed=seed)
     met, pred = res["metrics"].copy(), res["predictions"]
-    fit = pls.fit_plspm(data, spec)
+    fit = fit_base(data, spec)
     insample = pls.predict_endogenous_indicators(data, fit, spec)
     rows, ins = [], []
     for _, m in met.iterrows():
@@ -391,6 +400,7 @@ def cvpat(data, spec, folds=10, seed=20260712):
     rng = np.random.default_rng(seed)
     n = len(data)
     fold_log = []
+    fit_base(data, spec)
     fold = pls._make_folds(n, folds, rng)
     endo = pls._endogenous_constructs(spec)
     items = {c: spec.constructs[c]["indicators"] for c in endo}
@@ -429,15 +439,19 @@ def cvpat(data, spec, folds=10, seed=20260712):
                               else f"Descriptivamente, la pérdida de PLS es {'menor' if dif < 0 else 'mayor'} en la misma cuantía en todos los casos ({_es(dif)})."))
         elif r["p_one"] < .05:
             lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente mejor (p {_ep(r['p_one'])}).")
-        elif r["benchmark"].startswith("Modelo lineal") and r["p_value"] < .05 and r["diferencia"] > 0:
-            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor; revise la especificación.")
+        elif r["p_value"] < .05 and r["diferencia"] > 0:
+            # Hallazgo 09: el aviso de peor predicción se aplica a ambos referentes, no solo al modelo lineal.
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: el modelo PLS predice significativamente peor (p bilateral {_ep(r['p_value'])}); revise la especificación.")
         else:
-            lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p {_ep(r['p_one'])}).")
-    ia_ok = [r for r in rows if r["benchmark"].startswith("Media de indicadores") and r["evaluable"] and r["p_one"] < .05]
-    lm_no = [r for r in rows if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] >= .05]
-    if any(a["construct"] == l["construct"] for a in ia_ok for l in lm_no):
-        lectura.append("Atención: superar el benchmark IA no equivale a una validez predictiva fuerte; la prueba relevante es el modelo lineal (LM). Donde LM no se supera (p ≥ 0,05) no debe afirmarse capacidad predictiva.")
-    return {"cvpat": rows, "fold_log": fold_log, "folds": folds, "repeticiones": 1, "lectura": lectura[:14],
+            lectura.append(f"{r['construct']} frente a {r['benchmark']}: sin ventaja predictiva demostrada (p {_ep(r['p_one'])}). Un contraste no significativo no demuestra que ambos predigan igual.")
+    ia_ok = {r["construct"] for r in rows if r["benchmark"].startswith("Media de indicadores") and r["evaluable"] and r["p_one"] < .05}
+    lm_ok = {r["construct"] for r in rows if r["benchmark"].startswith("Modelo lineal") and r["evaluable"] and r["p_one"] < .05}
+    for c in [r["construct"] for r in rows if r["benchmark"].startswith("Media de indicadores")]:
+        if c in ia_ok and c not in lm_ok:
+            lectura.append(f"{c}: el modelo predice mejor que usar la media de entrenamiento. Con estos datos no podemos concluir que mejore al modelo lineal.")
+        elif c in ia_ok and c in lm_ok:
+            lectura.append(f"{c}: el modelo predice mejor que la media de entrenamiento y que el modelo lineal.")
+    return {"cvpat": rows, "fold_log": fold_log, "folds": folds, "repeticiones": 1, "lectura": lectura[:20],
             "nota": "Validación cruzada con 1 repetición. La pérdida global da el mismo peso a cada indicador endógeno. p_one: contraste unilateral de la t emparejada (H0: la pérdida de PLS no es menor). IA: media de entrenamiento de cada indicador endógeno (definición de seminrExtras::assess_cvpat; no se ha contrastado con el texto original de Liengaard et al., 2021)."}
 
 # ---------------------------------------------------------------- moderated mediation
@@ -491,7 +505,7 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
     terms = _modmed_terms(spec, x, m, y, w, stage)
     rng = np.random.default_rng(seed)
     n = len(data)
-    base = pls.fit_plspm(data, spec)
+    base = fit_base(data, spec)
 
     def coefs(fit, ref=None):
         if not fit["engine"]["converged"]:
@@ -543,13 +557,15 @@ def moderated_mediation(data, spec, x, m, y, w, stage, nboot, seed, progress=Non
 
 # ---------------------------------------------------------------- FIMIX-PLS
 
-def _fimix_em(Y, X, K, rng, iters=300, tol=1e-7):
+def _fimix_em(Y, X, K, rng, iters=5000, tol=1e-7):
     """Finite mixture of regressions (one or several equations) on construct scores.
-    Y: list of target vectors, X: list of design matrices (with intercept)."""
+    Y: list of target vectors, X: list of design matrices (with intercept).
+    Devuelve también si el EM alcanzó la tolerancia o agotó las iteraciones (auditoría 2026-12-12, hallazgo 07)."""
     n = len(Y[0])
     R = rng.dirichlet(np.ones(K), size=n)
     prev = -np.inf
-    for _ in range(iters):
+    converged, delta, it = False, float("nan"), 0
+    for it in range(1, iters + 1):
         pi = R.mean(axis=0).clip(1e-6)
         pi = pi / pi.sum()
         logp = np.zeros((n, K)); params = []
@@ -569,14 +585,26 @@ def _fimix_em(Y, X, K, rng, iters=300, tol=1e-7):
         ll_i = mx[:, 0] + np.log(np.exp(a - mx).sum(axis=1))
         R = np.exp(a - ll_i[:, None])
         ll = float(ll_i.sum())
-        if abs(ll - prev) < tol * (1 + abs(ll)):
+        delta = abs(ll - prev) if math.isfinite(prev) else float("inf")
+        if delta < tol * (1 + abs(ll)):
+            converged = True
             break
         prev = ll
-    return ll, R, pi, params
+    if not math.isfinite(ll):
+        raise np.linalg.LinAlgError("log-verosimilitud no finita")
+    return ll, R, pi, params, {"iterations": it, "converged": converged, "delta_logL": float(delta), "max_iter": iters, "tol": tol}
 
 
-def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None):
-    base = pls.fit_plspm(data, spec)
+def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None, max_iter=5000):
+    kmax = int(kmax)
+    if kselect is not None and kselect != "":
+        kselect = int(kselect)
+        # Hallazgo 06: la solución pedida no se sustituye en silencio por otra.
+        if not 1 <= kselect <= kmax:
+            raise ValueError(f"La solución solicitada (K = {kselect}) supera el máximo de segmentos ({kmax}). Elija K ≤ {kmax} o amplíe el máximo.")
+    else:
+        kselect = None
+    base = fit_base(data, spec)
     sc = {c: np.asarray(v, dtype=float) for c, v in base["scores"].items()}
     endo = pls._endogenous_constructs(spec)
     preds = {d: [s for s, t in spec.paths if t == d] for d in endo}
@@ -585,46 +613,76 @@ def fimix(data, spec, kmax=4, starts=10, seed=1, kselect=None, progress=None):
     n = len(data); rng = np.random.default_rng(seed)
     npar_eq = sum(len(preds[d]) + 2 for d in endo)
     sols, rows = {}, []
+    nan = float("nan")
     for K in range(1, kmax + 1):
         if progress: progress(f"FIMIX-PLS · {K} segmentos")
-        best = None
-        for _ in range(starts if K > 1 else 1):
+        best, tried, valid = None, starts if K > 1 else 1, 0
+        for _ in range(tried):
             try:
-                r = _fimix_em(Y, X, K, rng)
+                r = _fimix_em(Y, X, K, rng, iters=max_iter)
             except np.linalg.LinAlgError:
                 continue
+            # Solo compiten por la máxima verosimilitud los inicios que alcanzaron la tolerancia.
+            if not r[4]["converged"]:
+                continue
+            valid += 1
             if best is None or r[0] > best[0]: best = r
-        ll, R, pi, params = best
         npar = K * npar_eq + (K - 1)
+        if best is None:
+            rows.append({"K": K, "logL": nan, "AIC": nan, "AIC3": nan, "AIC4": nan, "BIC": nan, "CAIC": nan, "HQ": nan,
+                         "EN": nan, "tamano_min_pct": nan, "inicios": tried, "inicios_convergidos": 0,
+                         "iteraciones": None, "convergencia": "No evaluable: ningún inicio alcanzó la tolerancia"})
+            continue
+        ll, R, pi, params, info = best
         en = 1 - (-(R * np.log(R.clip(1e-300))).sum()) / (n * np.log(K)) if K > 1 else 1.0
+        seg = R.argmax(axis=1)
         rows.append({"K": K, "logL": ll, "AIC": -2 * ll + 2 * npar, "AIC3": -2 * ll + 3 * npar,
                      "AIC4": -2 * ll + 4 * npar, "BIC": -2 * ll + npar * math.log(n),
                      "CAIC": -2 * ll + npar * (math.log(n) + 1), "HQ": -2 * ll + 2 * npar * math.log(math.log(n)),
-                     "EN": float(en) if K > 1 else float("nan"),
-                     "tamano_min_pct": float(100 * pi.min())})
-        sols[K] = (R, pi, params)
-    best_k = min(rows, key=lambda r: r["BIC"])["K"] if kselect is None else int(kselect)
-    best_k = min(max(best_k, 1), kmax)
-    R, pi, params = sols[best_k]
+                     "EN": float(en) if K > 1 else nan,
+                     # Mismo denominador que el gráfico y la tabla de segmentos: personas asignadas (hallazgo 02).
+                     "tamano_min_pct": float(100 * min((seg == k).sum() for k in range(K)) / n),
+                     "inicios": tried, "inicios_convergidos": valid, "iteraciones": info["iterations"],
+                     "convergencia": "Sí"})
+        sols[K] = (R, pi, params, info)
+    ok = [r for r in rows if r["K"] in sols]
+    if not ok:
+        raise ValueError("FIMIX-PLS no evaluable: el algoritmo EM no alcanzó la tolerancia con ningún número de segmentos.")
+    bic_k = min(ok, key=lambda r: r["BIC"])["K"]
+    aic3_k = min(ok, key=lambda r: r["AIC3"])["K"]
+    if kselect is not None and kselect not in sols:
+        raise ValueError(f"La solución solicitada (K = {kselect}) no es evaluable: ningún inicio del EM alcanzó la tolerancia.")
+    best_k = bic_k if kselect is None else kselect
+    R, pi, params, info = sols[best_k]
     seg = R.argmax(axis=1)
     seg_rows, paths = [], []
     for k in range(best_k):
-        seg_rows.append({"segmento": k + 1, "n": int((seg == k).sum()), "proporcion_pct": float(100 * pi[k])})
+        nk = int((seg == k).sum())
+        seg_rows.append({"segmento": k + 1, "n": nk, "asignados_pct": float(100 * nk / n),
+                         "peso_mezcla_pct": float(100 * pi[k])})
         for d, (b, s2) in zip(endo, params[k]):
             for p, v in zip(preds[d], b[1:]):
                 paths.append({"segmento": k + 1, "from": p, "to": d, "beta": float(v)})
     lectura = ["FIMIX-PLS busca grupos ocultos de personas con relaciones distintas entre los constructos. Es exploratorio: sirve para sugerir segmentos, no para confirmarlos."]
-    lectura.append(f"El número de segmentos con menor BIC es {min(rows, key=lambda r: r['BIC'])['K']}; con menor AIC3, {min(rows, key=lambda r: r['AIC3'])['K']}. Cuando los criterios discrepan, prefiera la solución con segmentos interpretables.")
+    lectura.append(f"El número de segmentos con menor BIC es {bic_k}; con menor AIC3, {aic3_k}. Cuando los criterios discrepan, prefiera la solución con segmentos interpretables.")
+    if kselect is not None:
+        lectura.append(f"Se muestra la solución fijada por usted (K = {kselect}), no la elegida automáticamente.")
+    skipped = [r["K"] for r in rows if r["K"] not in sols]
+    if skipped:
+        lectura.append("Sin convergencia del EM con K = " + ", ".join(map(str, skipped)) + ": esas soluciones quedan fuera de la elección.")
     if best_k > 1:
         en = rows[best_k - 1]["EN"]
         lectura.append("Entropía normalizada (EN) = %s: %s" % (_es(en, 2), "segmentos bien separados (≥ 0,50)." if en >= .5 else "segmentos poco separados (< 0,50); la solución es poco fiable."))
-        if min(s["proporcion_pct"] for s in seg_rows) < 5:
-            lectura.append("Hay un segmento con menos del 5 % de los casos: probablemente espurio.")
+        big = max(seg_rows, key=lambda s: s["n"])
+        lectura.append(f"{big['n']} de {n} personas tienen el segmento {big['segmento']} como opción más probable. "
+                       "«Personas asignadas» cuenta a cada persona en su segmento más probable; «Peso de la mezcla» es la proporción estimada por el modelo, que conserva la incertidumbre de pertenencia. Ambas responden a preguntas distintas y pueden ordenar los segmentos de forma diferente.")
+        if min(s["asignados_pct"] for s in seg_rows) < 5:
+            lectura.append("Hay un segmento con menos del 5 % de las personas asignadas: probablemente espurio.")
     else:
         lectura.append("Con un único segmento no se detecta heterogeneidad no observada.")
-    return {"criteria": rows, "selected_k": best_k, "segments": seg_rows, "paths": paths,
-            "assignment": [int(v) + 1 for v in seg], "lectura": lectura,
-            "nota": "Mezcla finita de regresiones sobre las puntuaciones de PLS-PM (con intercepto y varianza por segmento); se conserva el mejor de varios inicios aleatorios."}
+    return {"criteria": rows, "selected_k": best_k, "requested_k": kselect, "bic_k": bic_k, "segments": seg_rows, "paths": paths,
+            "assignment": [int(v) + 1 for v in seg], "lectura": lectura, "em": info,
+            "nota": f"Mezcla finita de regresiones sobre las puntuaciones de PLS-PM (con intercepto y varianza por segmento); se conserva el mejor de los inicios aleatorios que alcanzaron la tolerancia ({info['tol']:g}, máximo {info['max_iter']} iteraciones). El 5 % de alerta se calcula sobre las personas asignadas."}
 
 # ---------------------------------------------------------------- MICOM
 
@@ -648,8 +706,8 @@ def micom(data, spec, groups, perms, seed, progress=None):
         X = data[spec.constructs[c]["indicators"]].astype(float).to_numpy()
         zpool[c] = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
     def comp(mask_a, mask_b):
-        fa = pls.fit_plspm(data[mask_a].reset_index(drop=True), spec)
-        fb = pls.fit_plspm(data[mask_b].reset_index(drop=True), spec)
+        fa = fit_base(data[mask_a].reset_index(drop=True), spec, "El ajuste del grupo A")
+        fb = fit_base(data[mask_b].reset_index(drop=True), spec, "El ajuste del grupo B")
         wa, wb = _weights_std(fa, spec), _weights_std(fb, spec)
         out = {}
         for c in multi:
@@ -667,7 +725,7 @@ def micom(data, spec, groups, perms, seed, progress=None):
             for c in multi: perm_c[c].append(r[c])
         except Exception:
             continue
-    pooled = pls.fit_plspm(data, spec)
+    pooled = fit_base(data, spec, "El ajuste conjunto de MICOM")
     wp = _weights_std(pooled, spec)
     scores = {c: zpool[c] @ wp[c] for c in names}
     scores = {c: (v - v.mean()) / v.std(ddof=1) for c, v in scores.items()}   # unit variance in the pooled sample (Henseler et al., 2016)
@@ -748,7 +806,7 @@ def _ce_fdh_effect(x, y, bounds):
     first peer lies on the lower bound and the result is identical to the original."""
     if np.any(x < bounds.x_min - 1e-9) or np.any(x > bounds.x_max + 1e-9) or np.any(y < bounds.y_min - 1e-9) or np.any(y > bounds.y_max + 1e-9):
         raise ValueError("Hay puntuaciones fuera del alcance declarado: no se calcula la zona de techo.")
-    peers = ncaf.ce_fdh_peers(x, y)
+    peers = _ce_fdh_peers(x, y)
     peers = [p for p in peers if bounds.x_min <= p[0] <= bounds.x_max]
     if not peers:
         raise ValueError("No peers within the declared scope bounds.")
@@ -792,6 +850,24 @@ def _bottleneck_table(peers, x_all, bounds, steps):
     return out
 
 
+def _ce_fdh_peers(x, y):
+    """CE-FDH peers independent of row order (auditoría 2026-12-12, hallazgo 08): with ties in X, only the largest Y of each X
+    can define a step. Sorting by X and, within X, by descending Y removes the zero-width steps that the original function
+    produced when a lower point with the same X came first."""
+    x = np.asarray(x, dtype=float); y = np.asarray(y, dtype=float)
+    order = np.lexsort((-y, x))
+    peers, running_max, last_x = [], -np.inf, None
+    for xi, yi in zip(x[order], y[order]):
+        if xi == last_x:
+            continue
+        last_x = xi
+        if yi > running_max:
+            peers.append((float(xi), float(yi)))
+            running_max = yi
+    return peers
+
+
+ncaf.ce_fdh_peers = _ce_fdh_peers
 ncaf.effect_size_ce_fdh = _ce_fdh_effect
 ncaf.bottleneck_table = _bottleneck_table
 
@@ -809,7 +885,7 @@ def _nca_rows(scores, outcome, conditions, perms, seed, scope="empirical", bound
 def bipma(data, spec, target, perms, seed, outcome_level=80, scale=None):
     """Combined IPMA + NCA (Richter et al., 2020): importance, performance and necessity in kind and in degree."""
     base = ipma(data, spec, target, scale=scale)
-    fit = pls.fit_plspm(data, spec)
+    fit = fit_base(data, spec)
     sc, _ = _scores100(data, spec, fit, scale)
     conds = [r["construct"] for r in base["ipma"]]
     eff, bott = _nca_rows(sc, target, conds, perms, seed)
@@ -840,7 +916,7 @@ def bipma(data, spec, target, perms, seed, outcome_level=80, scale=None):
 
 def nca_robustness(data, spec, outcome, perms, seed, scale=None):
     """SCoRe item 36: local part of the six robustness checks (the other two need R: alternative ceiling and outliers)."""
-    fit = pls.fit_plspm(data, spec)
+    fit = fit_base(data, spec)
     sc, _ = _scores100(data, spec, fit, scale)
     conds = _antecedents(spec, outcome)
     if not conds:
