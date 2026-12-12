@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,loadDemo,repsValue,contract,fimixKLimit,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,loadDemo,repsValue,contract,fimixKLimit,groupLevels,groupLevel,xMemory,setRuntime(r){runtime=r;}};");
 (async()=>{
   const ui=w.document.createElement("div");
   const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
@@ -905,4 +905,54 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     }
   }
   console.log("PASS: ejemplo sin código de ausentes heredado, remuestras validadas y K de FIMIX acotado");
+  {
+    /* Auditoría posterior al PR #43 · 04: el código de valor perdido no es una categoría de grupo. */
+    await w.api.loadDemo();
+    const gi=String(w.api.state.headers.indexOf("GRUPO"));
+    for(let i=0;i<20;i++)w.api.state.rows[i][+gi]="-99";
+    doc.getElementById("misscode").value="-99";
+    assert.deepEqual([...w.api.groupLevels(gi)],["A","B"]);
+    assert.equal(w.api.state.rows.filter(r=>w.api.groupLevel(r,gi)!==null).length,220);
+    doc.getElementById("misscode").value="";
+    assert.deepEqual([...w.api.groupLevels(gi)],["-99","A","B"]);
+    await w.api.loadDemo();
+    /* 05: cambiar remuestras, trayectoria o grupos retira el resultado del estado; interacción y multigrupo son independientes. */
+    w.api.state.advanced.mod={configuration:{reps:200},result:{},sourceRows:[]};
+    w.api.state.advanced.mga={configuration:{reps:999},result:{micom:[]},sourceRows:[]};
+    for(const [id,kind,other] of [["mod-reps","mod","mga"],["mga-a","mga","mod"]]){
+      const el=doc.getElementById(id);el.dispatchEvent(new w.Event("change"));
+      assert.equal(w.api.state.advanced[kind],undefined,"retirado: "+id);
+      assert.ok(w.api.state.advanced[other],"intacto: "+other);
+      w.api.state.advanced[kind]={configuration:{},result:{micom:[]},sourceRows:[]};
+    }
+    w.api.state.advanced={};
+    /* 06: un registro con campos vacíos no desaparece; la fila original se conserva. */
+    const pc=w.api.parseCSV("a,b\n1,2\n,\n3,4\n");
+    assert.equal(pc.rows.length,3);assert.deepEqual([...pc.rows[1]],["",""]);
+    assert.equal(w.api.parseCSV("a,b\n1,2\n\n3,4\n").rows.length,2);
+    assert.deepEqual([...w.api.parseCSV('a,b\n1,"x\ny"\n,\n3,4').rows[0]],["1","x\ny"]);
+    /* 07: las opciones de cada análisis se recuerdan al cambiar de análisis. */
+    const kind=doc.getElementById("x-kind");
+    kind.value="predict";kind.onchange();
+    doc.getElementById("x-folds").value="5";
+    kind.value="cvpat";kind.onchange();
+    kind.value="predict";kind.onchange();
+    assert.equal(doc.getElementById("x-folds").value,"5");
+    /* 08: la confirmación de MICOM se anula al cambiar de categorías. */
+    kind.value="micom";kind.onchange();
+    const gv=doc.getElementById("x-gvar");gv.value=gi;gv.onchange();
+    const conf=doc.getElementById("x-confirm");conf.checked=true;
+    const ga=doc.getElementById("x-ga");ga.value="B";ga.dispatchEvent(new w.Event("change",{bubbles:true}));
+    assert.equal(conf.checked,false);assert.match(conf.closest("label").textContent,/«B»/);
+    /* 09: el catálogo se recorre con flechas y tiene un único punto de entrada con Tab. */
+    kind.value="predict";kind.onchange();
+    const items=[...doc.querySelectorAll("#x-catalog .xk")];
+    assert.equal(items.filter(b=>b.tabIndex===0).length,1);
+    const cur=items.find(b=>b.tabIndex===0);
+    cur.dispatchEvent(new w.KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+    assert.equal(kind.value,items[(items.indexOf(cur)+1)%items.length].dataset.kind);
+    cur.dispatchEvent(new w.KeyboardEvent("keydown",{key:"Home",bubbles:true}));
+    assert.equal(kind.value,items[0].dataset.kind);
+  }
+  console.log("PASS: grupos sin código perdido, resultados avanzados retirados, filas originales, opciones recordadas, confirmación MICOM y catálogo con flechas");
 })().catch(e=>{console.error(e);process.exitCode=1;});

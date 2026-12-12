@@ -147,16 +147,27 @@ mediapls_fit_groups <- function(data, mm, sm, edges, reps, seed, plsc=FALSE) {
     }
     if (r %% step == 0 || r == reps) mediapls_progress("Permutaciones de MICOM y de trayectorias", r, reps)
   }
-  p2 <- vapply(multi, function(c) mean(c_perm[c, ok_micom] <= c_obs[[c]]), numeric(1))
+  # p de permutación (b + 1)/(B + 1) con B permutaciones válidas (Phipson y Smyth, 2010): nunca 0 (auditoría post-PR #43, 02).
+  perm_p <- function(b, B) if (B > 0) (b + 1) / (B + 1) else NA_real_
+  p2 <- vapply(multi, function(c) perm_p(sum(c_perm[c, ok_micom] <= c_obs[[c]]), sum(ok_micom)), numeric(1))
   # Paso 3: medias y varianzas de las puntuaciones del ajuste conjunto (varianza unitaria en la muestra conjunta).
   sc <- lapply(cons, function(c) { v <- as.numeric(Z[[c]] %*% wp[[c]]); (v - mean(v)) / stats::sd(v) }); names(sc) <- cons
+  # Hallazgo 03: el log del cociente solo se define con ambas varianzas positivas y finitas; en otro caso NA (no 0 ni ±Inf).
+  lv <- function(va, vb) if (is.finite(va) && is.finite(vb) && va > 1e-12 && vb > 1e-12) log(va / vb) else NA_real_  # varianza conjunta = 1
   mv <- function(lbl) vapply(cons, function(c) c(stats::setNames(mean(sc[[c]][lbl == 1]) - mean(sc[[c]][lbl == 2]), "m"),
-    v=log(stats::var(sc[[c]][lbl == 1]) / stats::var(sc[[c]][lbl == 2]))), numeric(2))
+    v=lv(stats::var(sc[[c]][lbl == 1]), stats::var(sc[[c]][lbl == 2]))), numeric(2))
   o3 <- mv(g)
   m3 <- array(NA_real_, c(2, length(cons), reps))
   for (r in seq_len(reps)) m3[, , r] <- mv(sample(g))
-  p3 <- function(k) vapply(seq_along(cons), function(j) mean(abs(m3[k, j, ]) >= abs(o3[k, j])), numeric(1))
-  micom <- data.frame(construct=cons, correlation=NA_real_, p_compositional=NA_real_, dif_media=o3[1, ], p_mean=p3(1), dif_logvar=o3[2, ], p_variance=p3(2), row.names=NULL)
+  p3 <- function(k) vapply(seq_along(cons), function(j) {
+    x <- m3[k, j, ]; ok <- is.finite(x)
+    # Observado indefinido o menos del 90 % de permutaciones definidas: contraste no evaluable (NA), nunca «superado».
+    if (!is.finite(o3[k, j]) || sum(ok) < ceiling(.9 * reps)) return(NA_real_)
+    perm_p(sum(abs(x[ok]) >= abs(o3[k, j])), sum(ok))
+  }, numeric(1))
+  var_valid <- vapply(seq_along(cons), function(j) sum(is.finite(m3[2, j, ])), numeric(1))
+  micom <- data.frame(construct=cons, correlation=NA_real_, p_compositional=NA_real_, dif_media=o3[1, ], p_mean=p3(1), dif_logvar=o3[2, ], p_variance=p3(2),
+    perm_varianza_validas=var_valid, row.names=NULL)
   micom$correlation[match(multi, cons)] <- unname(c_obs); micom$p_compositional[match(multi, cons)] <- unname(p2)
   valid2 <- sum(ok_micom)
   passed <- valid2 >= ceiling(.9 * reps) && all(is.finite(p2) & p2 >= .05)

@@ -253,6 +253,23 @@ const strip = doc => { const { savedAt, ...rest } = JSON.parse(doc); return rest
   d2.close();
   console.log("PASS: código de valor perdido y BOM");
 
+  /* 4c · Las opciones recordadas de cada análisis adicional viajan con el proyecto. */
+  {
+    const k = c.$("x-kind");
+    k.value = "predict"; k.onchange(); c.$("x-folds").value = "5";
+    k.value = "cvpat"; k.onchange();
+    const withMem = await save(c);
+    assert.equal(JSON.parse(withMem).extraMemory.predict["x-folds"], "5");
+    const d3 = session();
+    await new Promise(r => setImmediate(r));
+    await open(d3, withMem);
+    assert.equal(d3.failed(), "", "abrir con memoria de opciones");
+    const k3 = d3.$("x-kind"); k3.value = "predict"; k3.onchange();
+    assert.equal(d3.$("x-folds").value, "5");
+    d3.close();
+  }
+  console.log("PASS: las opciones de cada análisis adicional se conservan al guardar y abrir");
+
   /* 5 · Archivos inválidos: aviso claro y la sesión actual intacta. */
   const keep = JSON.stringify(c.w.p.projectSnapshot().data);
   const invalid = [

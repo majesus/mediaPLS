@@ -80,7 +80,9 @@ function showAlert(raw){
 }
 if($("alert-ok"))$("alert-ok").onclick=()=>{const d=$("alert-dialog");if(typeof d.close==="function")d.close();else d.removeAttribute("open");};
 function guard(fn){return async (...args)=>{if(busy)return;try{await fn(...args);}catch(e){if(e.name==="AbortError")status("Cálculo cancelado. Puede volver a intentarlo con los mismos datos y el mismo modelo.");else{const msg=e.message||String(e);status(msg,true);showAlert(msg);}}};}
-function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
+/* Hallazgo 06 (post-PR #43): una línea en blanco no es un registro, pero una línea con separadores y campos vacíos sí lo es y se
+   conserva (como valores ausentes), para que «Fila de datos original» siga apuntando al mismo participante del archivo. */
+function parseCSV(input,sep=","){let rows=[],row=[],field="",quoted=false;const s=input.replace(/^\uFEFF/,"");for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else if(quoted||field==="")quoted=!quoted;else throw Error("Comillas CSV mal delimitadas.");}else if(!quoted&&c===sep){row.push(field);field="";}else if(!quoted&&(c==="\n"||c==="\r")){if(c==="\r"&&s[i+1]==="\n")i++;row.push(field);if(row.length>1||row.some(v=>v!==""))rows.push(row);row=[];field="";}else field+=c;}if(quoted)throw Error("CSV: comillas sin cerrar.");row.push(field);if(row.length>1||row.some(v=>v!==""))rows.push(row);if(rows.length<2)throw Error("El archivo debe tener una cabecera y datos.");const headers=rows.shift().map(x=>x.trim());if(headers.some(x=>!x)||new Set(headers).size!==headers.length)throw Error("Cabeceras vacías o duplicadas.");if(rows.some(r=>r.length!==headers.length))throw Error("Filas con distinto número de campos: revise el separador.");return {headers,rows};}
 function missingCode(){const el=$("misscode");const t=el?el.value.trim().replace(",","."):"";return t!==""&&Number.isFinite(Number(t))?Number(t):null;}
 function numeric(v){let s=String(v).trim();if(!s||/^(NA|NaN|NULL)$/i.test(s))return null;if($("decimal").value===",")s=s.replace(",",".");const mc=missingCode();if(mc!==null&&Number(s)===mc)return null;if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)||!Number.isFinite(Number(s)))return NaN;return Number(s);}
 const csvCell=v=>'"'+String(v??"").replaceAll('"','""')+'"';
@@ -122,7 +124,7 @@ $("preview-apply").onclick=guard(async()=>{
   await load(pendingCSV.text,pendingCSV.name,$("sep").value);
   $("csv-preview").close();
 });
-$("decimal").onchange=()=>{invalidate();render();};if($("misscode"))$("misscode").onchange=()=>{invalidate();render();};
+$("decimal").onchange=()=>{invalidate();render();};if($("misscode"))$("misscode").onchange=()=>{invalidate();render();renderGroupLevels();if($("x-kind")?.value==="micom")renderExtraControls();};
 function addConstruct(name,type,items=[],why=""){const n=name.trim();if(!n||state.constructs.some(c=>c.name===n))throw Error("Introduzca un nombre único.");state.constructs.push({id:"C"+(++state.serial),name:n,type,items,why});}
 $("add-construct").onclick=guard(()=>{addConstruct($("construct-name").value,"R");$("construct-name").value="";invalidate();render();});
 function demo(){let k=731;const u=()=>((k=(Math.imul(k,1664525)+1013904223)>>>0)/4294967296);const z=()=>Math.sqrt(-2*Math.log(Math.max(u(),1e-12)))*Math.cos(2*Math.PI*u());let rows=[];for(let i=0;i<240;i++){const f=z(),v=.6*f+.8*z(),y=.45*v+.3*f+.8*z();rows.push([f,v,y].flatMap(x=>[1,2,3].map(()=>Math.max(1,Math.min(7,Math.round(4+x+.65*z()))))));}
@@ -604,7 +606,7 @@ const resultLabels={
   perm_solicitadas:"Permutaciones solicitadas", perm_validas:"Permutaciones válidas", perm_descartadas:"Permutaciones descartadas",
   dif_media:"Δ media", media_ic_inf:"Ref. inf. Δ media", media_ic_sup:"Ref. sup. Δ media", p_media:"p medias",
   dif_logvar:"Δ log-varianza", var_ic_inf:"Ref. inf. Δ var.", var_ic_sup:"Ref. sup. Δ var.", p_varianza:"p varianzas",
-  paso3_media:"Paso 3 (medias)", paso3_var:"Paso 3 (varianzas)", resultado:"Resultado",
+  paso3_media:"Paso 3 (medias)", paso3_var:"Paso 3 (varianzas)", resultado:"Resultado", perm_varianza_validas:"Permutaciones con varianzas definidas", perm_varianza_indefinidas:"Permutaciones con varianza nula", paso3_var_estado:"Estado del paso 3 (varianzas)",
   alpha:"α bruto (Python) / α de SEMinR (R)", alpha_std:"α estandarizado", mape_n:"Casos MAPE", mape_zeros:"Ceros omitidos", rhoA:"ρA", rhoC:"ρC (fiabilidad compuesta)", loading_min:"Carga mínima", loading_max:"Carga máxima",
   boot_se:"Error típico (bootstrap)", p_two:"Valor p", "ci2.5":"IC 95 % inf.", "ci97.5":"IC 95 % sup.", evidencia:"Evidencia",
   X:"X (origen)", M:"M (mediador)", Y:"Y (resultado)", indirect:"Efecto indirecto", direct:"Efecto directo", total_effect:"Efecto total",
@@ -1412,10 +1414,23 @@ function selectAdvanced(id, options, fallback="") {
   if(options.some(([value])=>value===previous))select.value=previous;
   else if(options.some(([value])=>value===fallback))select.value=fallback;
 }
+/* Categoría de grupo de una fila, o null si falta (auditoría post-PR #43, hallazgo 04): vacío, NA/NaN/NULL o el código de valor
+   perdido declarado (también se aplica a la variable de agrupación). Una sola regla para la lista y para la selección efectiva. */
+function groupLevel(row,index){
+  const v=String(row[+index]??"").trim();
+  if(!v||/^(NA|NaN|NULL)$/i.test(v))return null;
+  const mc=missingCode();
+  if(mc!==null){const s=$("decimal").value===","?v.replace(",","."):v;if(s!==""&&Number(s)===mc)return null;}
+  return v;
+}
 function groupLevels(index) {
   if(index==="")return [];
-  return [...new Set(state.rows.map(row=>String(row[+index]??"").trim())
-    .filter(value=>value&&!/^(NA|NaN|NULL)$/i.test(value)))].sort((a,b)=>a.localeCompare(b,"es",{numeric:true}));
+  return [...new Set(state.rows.map(row=>groupLevel(row,index)).filter(v=>v!==null))].sort((a,b)=>a.localeCompare(b,"es",{numeric:true}));
+}
+function groupMissingNote(index){
+  if(index==="")return "";
+  const n=state.rows.filter(row=>groupLevel(row,index)===null).length;
+  return n?n+" registro"+(n===1?"":"s")+" sin grupo (vacío, NA o código de valor perdido) quedan fuera de la comparación.":"";
 }
 function renderGroupLevels() {
   const options=groupLevels($("mga-var").value).map(value=>[value,value]);
@@ -1423,6 +1438,12 @@ function renderGroupLevels() {
   selectAdvanced("mga-b", options, options[1]?.[0]);
   if(options.length>1&&$("mga-a").value===$("mga-b").value)
     $("mga-b").value=options.find(([value])=>value!==$("mga-a").value)[0];
+  setGroupNote("mga-group-note","mga-b",$("mga-var").value);
+}
+function setGroupNote(id,after,index){
+  let el=$(id);const anchor=$(after)?.closest(".ctl");
+  if(!el&&anchor){el=document.createElement("p");el.id=id;el.className="hint";anchor.after(el);}
+  if(el){const t=groupMissingNote(index);el.textContent=t;el.hidden=!t;}
 }
 function renderModerators() {
   const edge=state.paths[+$("mod-path").value]||[];
@@ -1489,8 +1510,8 @@ function makeGroups(index,a,b,reps) {
   const cfg=contract();
   const selection=[], groupCodes=[];
   state.rows.forEach((row,i)=>{
-    const level=String(row[+index]??"").trim();
-    if(level===a||level===b){selection.push(i);groupCodes.push(level===a?1:2);}
+    const level=groupLevel(row,index);
+    if(level!==null&&(level===a||level===b)){selection.push(i);groupCodes.push(level===a?1:2);}
   });
   const prep=prepared(selection,groupCodes);
   const countA=prep.groups.filter(code=>code===1).length;
@@ -1618,7 +1639,7 @@ async function runAdvanced(kind, request) {
   const job=beginCalculation(kind==="mod"?"Interacción":"Análisis multigrupo",$("run-"+kind));
   try {
     const packageName="seminr";
-    const response=await job.wait(fetch(new URL("assets/advanced.R?v=9",document.baseURI),{signal:job.signal}));
+    const response=await job.wait(fetch(new URL("assets/advanced.R?v=10",document.baseURI),{signal:job.signal}));
     if(!response.ok)throw Error("No se pudo cargar el módulo de análisis avanzado.");
     const module=await job.wait(response.text());
     const code=module+"\n"+request.code;
@@ -1639,10 +1660,14 @@ async function runAdvanced(kind, request) {
   } finally {endCalculation(job);}
 }
 if($("advanced")) {
-$("mod-path").onchange=()=>{renderModerators();$("mod-results").replaceChildren();};
-for(const id of ["mod-w","mod-reps","mod-reps-custom"])if($(id))$(id).onchange=()=>$("mod-results").replaceChildren();
-$("mga-var").onchange=()=>{renderGroupLevels();$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
-for(const id of ["mga-a","mga-b","mga-reps"])$(id).onchange=()=>{$("mga-confirm").checked=false;$("mga-results").replaceChildren();};
+/* Auditoría post-PR #43, hallazgo 05: cambiar una opción retira el resultado de la vista y también del estado (proyecto, JSON,
+   registro e informe). Interacción y multigrupo son independientes: editar uno no toca el otro. */
+const retireAdvanced=kind=>{$(kind+"-results").replaceChildren();if(state.advanced[kind]){delete state.advanced[kind];reportState();}};
+$("mod-path").onchange=()=>{renderModerators();retireAdvanced("mod");};
+for(const id of ["mod-w","mod-reps","mod-reps-custom"])if($(id))$(id).onchange=()=>retireAdvanced("mod");
+$("mga-var").onchange=()=>{renderGroupLevels();$("mga-confirm").checked=false;retireAdvanced("mga");};
+for(const id of ["mga-a","mga-b"])$(id).onchange=()=>{$("mga-confirm").checked=false;retireAdvanced("mga");};
+for(const id of ["mga-reps","mga-reps-custom"])if($(id))$(id).onchange=()=>retireAdvanced("mga");
 $("run-mod").onclick=guard(async()=>{
   if(!$("mod-path").value)throw Error("El modelo necesita una trayectoria con al menos un moderador admisible.");
   const [x,y]=state.paths[+$("mod-path").value]||[];
@@ -1713,9 +1738,24 @@ function xOpts(values){return values.map(([v,t,sel])=>'<option value="'+v+'"'+(s
 const SCALE_SEL=xSel("x-scale","Escala declarada de los indicadores",xOpts([["","No declarada (mínimo y máximo observados)",1],["1,5","1 a 5"],["1,7","1 a 7"],["1,10","1 a 10"],["0,100","0 a 100"]]));
 function xScale(){const v=$("x-scale")?.value;return v?v.split(",").map(Number):null;}
 function smallGroupNote(r){const m=Math.min(r.n_a,r.n_b);return m<30?'<p class="hint"><b>Aviso:</b> el grupo más pequeño tiene '+m+' casos (menos de 30). El contraste se calcula, pero la permutación y la estimación por grupo son poco estables con tan pocos casos; interprete los resultados con cautela.</p>':"";}
+/* Hallazgo 07 (post-PR #43): las opciones de cada análisis se recuerdan al cambiar de análisis y se guardan en el proyecto.
+   La confirmación de comparabilidad nunca se recuerda: debe renovarse. */
+const xMemory={};
+function xRemember(){const c=$("x-controls"),k=c?.dataset.kind;if(!k)return;
+  xMemory[k]=Object.fromEntries([...c.querySelectorAll("select[id],input[id]")].filter(e=>e.id!=="x-confirm"&&PROJECT_EXTRA_FIELDS.includes(e.id)).map(e=>[e.id,e.type==="checkbox"?e.checked:e.value]));}
+function xRestore(kind){
+  const m=xMemory[kind];if(!m)return;
+  const put=id=>{if(id in m)setProjectInput(id,m[id]);};
+  put("x-kmax");$("x-kmax")?.dispatchEvent(new Event("change"));
+  put("x-gvar");if(kind==="micom")$("x-gvar")?.onchange?.();
+  for(const id of Object.keys(m))if(!["x-kmax","x-gvar"].includes(id))put(id);
+  if(kind==="micom")$("x-ga")?.dispatchEvent(new Event("change"));
+  for(const s of $("x-controls").querySelectorAll(".reps-sel")){const cu=$(s.id+"-custom");if(cu)cu.hidden=s.value!=="custom";}
+}
 function renderExtraControls() {
   if(!$("x-kind"))return;
   const kind=$("x-kind").value;if(!kind)return;
+  xRemember();
   const c=$("x-controls"),names=state.constructs.map(k=>[k.id,k.name]);
   const reps=xSel("x-reps","Remuestras bootstrap",xOpts([[200,"200 · Prueba"],[1000,"1000 · Preliminar",1],[5000,"5000"],[10000,"10000"],["custom","Otro valor…"]]),'reps-sel')+'<input type="number" class="reps-custom" id="x-reps-custom" min="100" max="100000" step="1" value="20000" aria-label="Remuestras personalizadas" hidden>';
   const folds=xSel("x-folds","Pliegues (k)",xOpts([[5,"5"],[10,"10",1]]));
@@ -1751,10 +1791,24 @@ function renderExtraControls() {
     const indicators=new Set(state.constructs.flatMap(k=>k.items));
     const cats=state.headers.flatMap((name,i)=>{if(indicators.has(i))return [];const l=groupLevels(String(i));return l.length>=2&&l.length<=60?[[String(i),name]]:[];});
     xOptions("x-gvar",[["","Selecciona una columna de grupos"],...cats]);
-    const fill=()=>{const o=groupLevels($("x-gvar").value).map(v=>[v,v]);xOptions("x-ga",o);xOptions("x-gb",o,o[1]?.[0]);};
+    /* Hallazgo 08: la confirmación de comparabilidad se refiere a dos categorías concretas; cambiar variable o categorías la anula. */
+    const confirmText=()=>{const c=$("x-confirm");if(!c)return;c.checked=false;const lab=c.closest("label"),ga=$("x-ga").value,gb=$("x-gb").value;
+      if(lab)lab.lastChild.textContent="Confirmo que los grupos «"+(ga||"A")+"» y «"+(gb||"B")+"» usan el mismo instrumento y una codificación comparable (paso configural).";};
+    const fill=()=>{const o=groupLevels($("x-gvar").value).map(v=>[v,v]);xOptions("x-ga",o);xOptions("x-gb",o,o[1]?.[0]);setGroupNote("x-group-note","x-gb",$("x-gvar").value);confirmText();};
+    for(const id of ["x-ga","x-gb"])$(id).addEventListener("change",confirmText);
     fill();$("x-gvar").onchange=fill;
   }
+  c.dataset.kind=kind;
+  xRestore(kind);
   $("x-results").replaceChildren();
+}
+/* Configuración efectiva junto a cada resultado del catálogo. */
+const XOPT_LABELS={folds:"pliegues",repetitions:"repeticiones",reps:"remuestras bootstrap",kmax:"máximo de segmentos",k:"K fijado",starts:"inicios aleatorios",
+  perms:"permutaciones",target:"objetivo",outcome:"resultado",level:"nivel objetivo (%)",scale_min:"escala mín.",scale_max:"escala máx.",x:"X",m:"M",y:"Y",w:"moderador",
+  stage:"etapa",sizes:"tamaños",effects:"efectos",rep:"réplicas",test_rep:"permutaciones por prueba",slope:"pendiente",p:"umbral p",seed:"semilla"};
+function xConfigLine(options){
+  const parts=Object.entries(options||{}).filter(([,v])=>v!==null&&v!==undefined&&v!==""&&typeof v!=="object"||Array.isArray(v)).map(([k,v])=>(XOPT_LABELS[k]||k)+": "+(["target","outcome","x","m","y","w"].includes(k)?label(v):Array.isArray(v)?v.join(", "):v));
+  return parts.length?"Calculado con "+parts.join(" · ")+".":"";
 }
 function xPrepare(kind) {
   const need=kind==="modmed"?4:kind==="ipma"||kind==="predict"||kind==="cvpat"||kind==="indirect"||kind==="fimix"?2:2;
@@ -1791,7 +1845,7 @@ function xRequest(kind) {
     if(index===""||!a||!b||a===b)throw Error("Selecciona dos categorías distintas.");
     if(!$("x-confirm").checked)throw Error("Confirma la comparabilidad del instrumento y la codificación.");
     const selection=[],codes=[];
-    state.rows.forEach((row,i)=>{const l=String(row[+index]??"").trim();if(l===a||l===b){selection.push(i);codes.push(l===a?"A":"B");}});
+    state.rows.forEach((row,i)=>{const l=groupLevel(row,index);if(l!==null&&(l===a||l===b)){selection.push(i);codes.push(l===a?"A":"B");}});
     const prep=prepared(selection,codes);
     const countA=prep.groups.filter(g=>g==="A").length;
     /* Mismo criterio que el análisis multigrupo (decisión de la auditoría estadística): mínimo duro de 12 casos por grupo y aviso por debajo de 30. */
@@ -1808,13 +1862,14 @@ function ipmaPlot(result, indicators=false) {
   const xs=rows.map(r=>r.importance),pad=Math.max((Math.max(...xs)-Math.min(...xs))*.15,.02);
   const xd=[Math.min(...xs,0)-pad*.2,Math.max(...xs)+pad],yd=[0,100];
   return '<div class="nca-figures">'+ncaFigure((indicators?"Mapa de importancia y desempeño de indicadores · ":"Mapa de importancia y desempeño · ")+label(result.target),"Importancia (efecto total, escala 0-100)","Desempeño (0-100)",xd,yd,(sx,sy)=>
-    '<path d="M'+sx(mi)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(mp)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>'+
+    (Number.isFinite(mi)&&Number.isFinite(mp)?'<path d="M'+sx(mi)+' 16V215" stroke="#c8102e" stroke-dasharray="4 4"/><path d="M66 '+sy(mp)+'H456" stroke="#c8102e" stroke-dasharray="4 4"/>':'')+
     (()=>{const placed=[];return rows.map(r=>{const x=sx(r.importance),y=sy(r.performance);
       /* Etiquetas sin solaparse: si otra etiqueta queda a menos de 70 × 16 px, se alterna arriba/abajo y a izquierda. */
       const near=placed.filter(p=>Math.abs(p.x-x)<70&&Math.abs(p.y-y)<16).length;
       const ly=near%2?y+17:y-8-near*8,anchor=x>300?"end":"start",lx=anchor==="end"?x-8:x+8;placed.push({x,y});
-      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(name(r))+'</text>';}).join("");})(),
-    "Las líneas discontinuas marcan las medias. Abajo a la derecha: importancia alta y desempeño bajo (prioridad de mejora).")+'</div>';
+      const inv=!(r.importance>0);
+      return '<circle cx="'+x+'" cy="'+y+'" r="5" fill="'+(inv?"none":r.prioridad==="Prioridad de mejora"?"#c8102e":"#1b1b1b")+'"'+(inv?' stroke="#3F4A5A" stroke-width="1.5"':'')+'/><text x="'+lx+'" y="'+ly+'" text-anchor="'+anchor+'" font-size="12">'+esc(name(r))+'</text>';}).join("");})(),
+    "Las líneas discontinuas marcan las medias de los antecedentes con importancia positiva. Abajo a la derecha: importancia alta y desempeño bajo (prioridad de mejora). Círculo hueco: relación inversa o nula, sin recomendación.")+'</div>';
 }
 function renderExtra(kind,result,request) {
   const lect=result.lectura||[];
@@ -1943,6 +1998,7 @@ async function runExtra() {
     if(kind==="ncarob")await completeRobustnessWithR(result,request,job);
     if(kind==="predict")for(const row of result.predictions)row.source_row=request.prep.sourceRows[row.row_index];
     renderExtra(kind,result,request);
+    {const t=xConfigLine(request.options);if(t){const p=document.createElement("p");p.className="hint x-config";p.textContent=t;$("x-results").prepend(p);}}
     state.extras[kind]={result,options:request.options,meta:request.meta};
     status("Análisis completado · "+XKINDS[kind].split(" · ")[0]+" (motor local PLS-PM).");
     window.__lastExtra={kind,result};
@@ -1955,7 +2011,18 @@ if($("x-kind")) {
   const XGROUPS=[["Predicción",["predict","cvpat"]],["Mediación y moderación",["indirect","modmed"]],["Heterogeneidad",["fimix","micom"]],["Gestión",["ipma","bipma"]],["NCA",["ncarob","power"]]];
   $("x-catalog").innerHTML=XGROUPS.map(([g,ks])=>'<div class="xg"><span class="xg-name">'+g+'</span>'+ks.map(k=>{const [name,...rest]=XKINDS[k].split(" · ");
     return '<button type="button" class="xk" role="radio" aria-checked="false" data-kind="'+k+'"><b>'+esc(name)+'</b><span>'+esc(rest.join(" · "))+'</span></button>';}).join("")+'</div>').join("");
-  const syncCatalog=()=>$("x-catalog").querySelectorAll(".xk").forEach(b=>{const on=b.dataset.kind===$("x-kind").value;b.classList.toggle("on",on);b.setAttribute("aria-checked",String(on));});
+  /* Hallazgo 09 (post-PR #43): patrón de grupo de radio (WAI-ARIA APG). Un solo punto de entrada con Tab (la opción marcada);
+     flechas, Inicio y Fin recorren las opciones y la selección sigue al foco. */
+  const syncCatalog=()=>$("x-catalog").querySelectorAll(".xk").forEach(b=>{const on=b.dataset.kind===$("x-kind").value;b.classList.toggle("on",on);b.setAttribute("aria-checked",String(on));b.tabIndex=on?0:-1;});
+  $("x-catalog").addEventListener("keydown",e=>{
+    const items=[...$("x-catalog").querySelectorAll(".xk")],i=items.indexOf(e.target.closest(".xk"));if(i<0)return;
+    const step={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];
+    const j=step?(i+step+items.length)%items.length:e.key==="Home"?0:e.key==="End"?items.length-1:-1;
+    if(j<0)return;
+    e.preventDefault();
+    if(busy)return;
+    items[j].focus();$("x-kind").value=items[j].dataset.kind;$("x-kind").dispatchEvent(new Event("change",{bubbles:true}));
+  });
   $("x-catalog").addEventListener("click",e=>{const b=e.target.closest(".xk");if(!b||busy)return;$("x-kind").value=b.dataset.kind;$("x-kind").dispatchEvent(new Event("change",{bubbles:true}));});
   $("x-kind").onchange=()=>{renderExtraControls();syncCatalog();showRecordedExtra();};
   syncCatalog();
@@ -3071,7 +3138,7 @@ function projectSnapshot(){
   const data={headers:state.headers,rows:state.rows,name:state.name,hash:state.hash},
     model={constructs:state.constructs,paths:state.paths,serial:state.serial},settings=projectInputs(PROJECT_FIELDS);
   return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),
-    data,model,settings,extraSettings:projectInputs(PROJECT_EXTRA_FIELDS),integrity:projectIntegrity(data,model,settings),
+    data,model,settings,extraSettings:projectInputs(PROJECT_EXTRA_FIELDS),extraMemory:(xRemember(),JSON.parse(JSON.stringify(xMemory))),integrity:projectIntegrity(data,model,settings),
     conditions:[...$("conditions").querySelectorAll("input:checked")].map(e=>e.value),
     stage:stages[currentStage]?.dataset.tab||"data",
     analyses:{result:state.result,nca,advanced:state.advanced,extras:state.extras}};
@@ -3171,6 +3238,8 @@ function validateProject(doc){
   projectCheck(!advanced.mod||(Array.isArray(advanced.mod.result.ci)&&objectRows(advanced.mod.result,"slopes")&&
     objectRows(advanced.mod.result,"lines")),"la interacción guardada no es válida");
   projectCheck(!advanced.mga||objectRows(advanced.mga.result,"micom"),"el análisis multigrupo guardado no es válido");
+  projectCheck(doc.extraMemory===undefined||(projectObject(doc.extraMemory)&&Object.entries(doc.extraMemory).every(([k,v])=>Object.hasOwn(XKINDS,k)&&projectObject(v)&&
+    Object.entries(v).every(([id,val])=>PROJECT_EXTRA_FIELDS.includes(id)&&(typeof val==="boolean"||projectString(val))))),"las opciones guardadas de los análisis adicionales no son válidas");
   const integ=doc.integrity;
   projectCheck(integ===undefined||(projectObject(integ)&&integ.algorithm==="SHA-256"&&projectString(integ.data)&&projectString(integ.session)),"la huella de contenido está dañada");
   if(integ===undefined)Object.defineProperty(doc,"_integrity",{value:{legacy:true,dataOk:true,sessionOk:true},enumerable:false});
@@ -3199,9 +3268,9 @@ function showRecordedExtra(){
   const kind=$("x-kind").value, record=state.extras[kind];
   if(!record)return;
   renderExtra(kind,record.result,record);
-  const label=document.createElement("p");label.className="hint";
-  label.textContent="Último resultado disponible de este análisis. Las opciones del formulario no recalculan ese resultado.";
-  $("x-results").prepend(label);
+  const note=document.createElement("p");note.className="hint";
+  note.textContent="Último resultado disponible de este análisis. "+(xConfigLine(record.options)||"Las opciones del formulario no recalculan ese resultado.");
+  $("x-results").prepend(note);
 }
 function restoreProjectView(doc){
   const {data,model,settings,extraSettings,analyses}=doc;
@@ -3229,6 +3298,9 @@ function restoreProjectView(doc){
   }
   if(state.nca)renderNca(state.nca);
   for(const kind of ["mod","mga"])if(state.advanced[kind])renderAdvancedExecution(kind,state.advanced[kind]);
+  for(const k of Object.keys(xMemory))delete xMemory[k];
+  Object.assign(xMemory,JSON.parse(JSON.stringify(doc.extraMemory||{})));
+  if($("x-controls"))delete $("x-controls").dataset.kind;
   $("x-kind").onchange();
   setProjectInput("x-gvar",extraSettings["x-gvar"]);
   $("x-gvar")?.onchange?.();

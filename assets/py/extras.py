@@ -250,6 +250,29 @@ def _ipma_indicators(data, spec, fit, rows, scale=None):
     return out, skipped
 
 
+INVERSE_LABEL = "Relación inversa: sin recomendación. Revise el sentido de la escala"
+NULL_LABEL = "Sin asociación: sin recomendación"
+
+
+def _ipma_classify(rows, key):
+    """Prioridades IPMA solo entre importancias positivas; inversas y nulas se etiquetan sin recomendación."""
+    pos = [r for r in rows if math.isfinite(r[key]) and r[key] > 0]
+    for r in rows:
+        v = r[key]
+        if not math.isfinite(v) or v == 0:
+            r["prioridad"] = NULL_LABEL
+        elif v < 0:
+            r["prioridad"] = INVERSE_LABEL
+    if not pos:
+        return float("nan"), float("nan")
+    mi = float(np.mean([r[key] for r in pos])); mp = float(np.mean([r["performance"] for r in pos]))
+    for r in pos:
+        hi_imp, low_perf = r[key] >= mi, r["performance"] < mp
+        r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else "Mantener" if hi_imp else
+                          "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+    return mi, mp
+
+
 def ipma(data, spec, target, nboot=0, seed=1, scale=None):
     fit = fit_base(data, spec)
     if target not in spec.constructs:
@@ -275,31 +298,27 @@ def ipma(data, spec, target, nboot=0, seed=1, scale=None):
                      "performance": perf[c]})
     if not rows:
         raise ValueError("Ningún constructo tiene efecto sobre el constructo objetivo.")
-    mi = float(np.mean([r["importance"] for r in rows]))
-    mp = float(np.mean([r["performance"] for r in rows]))
-    for r in rows:
-        hi_imp, low_perf = r["importance"] >= mi, r["performance"] < mp
-        r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else
-                          "Mantener" if hi_imp else
-                          "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+    # Auditoría post-PR #43, hallazgo 01: una importancia superior a la media puede ser negativa. Solo los antecedentes con
+    # efecto total positivo entran en la matriz de prioridades (y en sus medias de referencia); los demás conservan su signo
+    # en la tabla y no reciben recomendación de gestión.
+    mi, mp = _ipma_classify(rows, "importance")
     indicators, skipped = _ipma_indicators(data, spec, fit, rows, scale)
     lectura = []
     pr = [r["construct"] for r in rows if r["prioridad"] == "Prioridad de mejora"]
     lectura.append("El IPMA es una herramienta exploratoria de gestión: sus conclusiones no son inferencia confirmatoria ni sustituyen al modelo estructural.")
     lectura.append("Importancia: cuánto cambia el resultado cuando el constructo sube una unidad. Desempeño: nivel medio del constructo en una escala 0-100.")
-    lectura.append(("Conviene priorizar: " + ", ".join(pr) + " (importancia superior a la media y desempeño inferior a la media).") if pr
-                   else "Ningún constructo combina importancia superior a la media y desempeño inferior a la media.")
+    lectura.append(("Conviene priorizar: " + ", ".join(pr) + " (importancia positiva superior a la media de las importancias positivas y desempeño inferior a la media).") if pr
+                   else "Ningún constructo combina importancia positiva superior a la media y desempeño inferior a la media.")
+    inv = [r["construct"] for r in rows if r["prioridad"] == INVERSE_LABEL]
+    if inv:
+        lectura.append("Relación inversa en " + ", ".join(inv) + ": en el modelo, más desempeño se asocia con menos resultado. No se emite recomendación: revise el sentido de la escala y si interesa aumentar o reducir el objetivo. La asociación no prueba que intervenir produzca ese cambio.")
     if wlog:
         lectura.append("Atención: " + ", ".join(wlog) + " tiene pesos negativos; el desempeño no es interpretable de forma estricta.")
     if indicators:
-        mii = float(np.mean([r["importance"] for r in indicators])); mpi = float(np.mean([r["performance"] for r in indicators]))
-        for r in indicators:
-            hi_imp, low_perf = r["importance"] >= mii, r["performance"] < mpi
-            r["prioridad"] = ("Prioridad de mejora" if hi_imp and low_perf else "Mantener" if hi_imp else
-                              "Posible exceso de esfuerzo" if not low_perf else "Baja prioridad")
+        mii, mpi = _ipma_classify(indicators, "importance")
         top = [r["indicator"] for r in indicators if r["prioridad"] == "Prioridad de mejora"]
         lectura.append("A nivel de indicador (Ringle y Sarstedt, 2016), la importancia de cada indicador es el peso externo no estandarizado reescalado (suma 1 en cada bloque) por el efecto total no estandarizado de su constructo; su desempeño es la media del indicador reescalada de 0 a 100. "
-                       + (("Indicadores con importancia superior a la media y desempeño inferior: " + ", ".join(top) + ".") if top
+                       + (("Indicadores con importancia positiva superior a la media y desempeño inferior: " + ", ".join(top) + ".") if top
                           else "Ningún indicador combina importancia superior a la media y desempeño inferior a la media."))
     if skipped:
         lectura.append("Sin IPMA de indicadores para " + ", ".join(skipped) + ": tienen pesos negativos y su importancia por indicador no es interpretable.")
@@ -691,6 +710,12 @@ def _weights_std(fit, spec):
     return {c: np.asarray(fit["weights"][c], dtype=float) for c in spec.constructs}
 
 
+def perm_p(extreme, valid):
+    """p de permutación con la observación incluida (Phipson y Smyth, 2010): (b + 1) / (B + 1). Nunca 0 con permutaciones
+    aleatorias. b = permutaciones tan extremas o más que la observada (empates incluidos), B = permutaciones válidas."""
+    return (int(extreme) + 1) / (int(valid) + 1)
+
+
 def micom(data, spec, groups, perms, seed, progress=None):
     groups = np.asarray(groups)
     levels = sorted(set(groups.tolist()))
@@ -706,6 +731,8 @@ def micom(data, spec, groups, perms, seed, progress=None):
         X = data[spec.constructs[c]["indicators"]].astype(float).to_numpy()
         zpool[c] = (X - X.mean(axis=0)) / X.std(axis=0, ddof=1)
     def comp(mask_a, mask_b):
+        if not multi:   # sin bloques de varios indicadores el paso 2 no se aplica: no hace falta reestimar por grupo
+            return {}
         fa = fit_base(data[mask_a].reset_index(drop=True), spec, "El ajuste del grupo A")
         fb = fit_base(data[mask_b].reset_index(drop=True), spec, "El ajuste del grupo B")
         wa, wb = _weights_std(fa, spec), _weights_std(fb, spec)
@@ -714,7 +741,14 @@ def micom(data, spec, groups, perms, seed, progress=None):
             Z = zpool[c]
             out[c] = float(np.corrcoef(Z @ wa[c], Z @ wb[c])[0, 1])
         return out
-    obs = comp(ia, ib)
+    try:
+        obs = comp(ia, ib)
+    except ValueError as exc:
+        if "Zero-variance" in str(exc):
+            const = [i for i in sorted({i for c in multi for i in spec.constructs[c]["indicators"]})
+                     if data.loc[ia, i].nunique() < 2 or data.loc[ib, i].nunique() < 2]
+            raise ValueError("MICOM no evaluable: " + (", ".join(const) or "algún indicador") + " no varía dentro de uno de los grupos observados, de modo que el modelo no puede estimarse por grupo.") from None
+        raise
     perm_c = {c: [] for c in multi}
     for p in range(perms):
         if progress and p % max(1, perms // 10) == 0:
@@ -734,14 +768,23 @@ def micom(data, spec, groups, perms, seed, progress=None):
     ma, mb = mv(ia), mv(ib)
     rows = []
     mean_d = {c: ma[c][0] - mb[c][0] for c in names}
-    var_d = {c: math.log(ma[c][1] / mb[c][1]) for c in names}
-    pm = {c: [] for c in names}; pv = {c: [] for c in names}
+    # Hallazgo 03 (post-PR #43): el log del cociente de varianzas solo está definido con ambas varianzas positivas y finitas.
+    # Se comprueba en los grupos observados y en cada permutación; las permutaciones indefinidas se cuentan y se informan.
+    def logvar(va, vb):
+        # Las puntuaciones tienen varianza 1 en la muestra conjunta: una varianza de grupo ≤ 1e-12 es nula salvo error de redondeo.
+        return math.log(va / vb) if (math.isfinite(va) and math.isfinite(vb) and va > 1e-12 and vb > 1e-12) else None
+    var_d = {c: logvar(ma[c][1], mb[c][1]) for c in names}
+    pm = {c: [] for c in names}; pv = {c: [] for c in names}; pv_bad = {c: 0 for c in names}
     for _ in range(perms):
         sh = rng.permutation(groups)
         a, b = sh == levels[0], sh == levels[1]
         for c in names:
             pm[c].append(scores[c][a].mean() - scores[c][b].mean())
-            pv[c].append(math.log(scores[c][a].var(ddof=1) / scores[c][b].var(ddof=1)))
+            lv = logvar(float(scores[c][a].var(ddof=1)), float(scores[c][b].var(ddof=1)))
+            if lv is None:
+                pv_bad[c] += 1
+            else:
+                pv[c].append(lv)
     # Paso 2 con tres estados: «no aplicable» (indicador único: la invariancia composicional se cumple por definición),
     # evaluado, y «no evaluable» cuando las reestimaciones permutadas válidas no llegan al 90 % de las solicitadas (mismo
     # criterio que el multigrupo con SEMinR, assets/advanced.R). Sin evidencia suficiente no se da el visto bueno.
@@ -755,22 +798,40 @@ def micom(data, spec, groups, perms, seed, progress=None):
         elif perms > 0 and len(perm_c[c]) >= min_valid:
             pcs = np.array(perm_c[c])
             q = float(np.quantile(pcs, .05))
-            r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": float((pcs <= obs[c]).mean()),
-                      "paso2": bool((pcs <= obs[c]).mean() >= .05), "paso2_estado": "Evaluado",
+            p2 = perm_p((pcs <= obs[c]).sum(), len(pcs))
+            r.update({"c_corr": obs[c], "c_perm_media": float(pcs.mean()), "c_q05": q, "p_composicional": p2,
+                      "paso2": bool(p2 >= .05), "paso2_estado": "Evaluado",
                       "perm_solicitadas": perms, "perm_validas": len(pcs), "perm_descartadas": perms - len(pcs)})
         else:
             r.update({"c_corr": obs[c], "c_perm_media": float("nan"), "c_q05": float("nan"), "p_composicional": float("nan"),
                       "paso2": None, "paso2_estado": "No evaluable (%d de %d permutaciones válidas; se exige el 90 %%)" % (len(perm_c[c]), perms),
                       "perm_solicitadas": perms, "perm_validas": len(perm_c[c]), "perm_descartadas": perms - len(perm_c[c])})
-        lo, hi = np.quantile(pm[c], [.025, .975]); vlo, vhi = np.quantile(pv[c], [.025, .975])
-        r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi),
-                  "p_media": float((np.abs(pm[c]) >= abs(mean_d[c])).mean()),
-                  "dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi),
-                  "p_varianza": float((np.abs(pv[c]) >= abs(var_d[c])).mean()),
-                  "paso3_media": bool((np.abs(pm[c]) >= abs(mean_d[c])).mean() >= .05), "paso3_var": bool((np.abs(pv[c]) >= abs(var_d[c])).mean() >= .05)})
+        nan = float("nan")
+        if perms > 0:
+            lo, hi = np.quantile(pm[c], [.025, .975])
+            pmean = perm_p((np.abs(pm[c]) >= abs(mean_d[c])).sum(), len(pm[c]))
+        else:
+            lo = hi = pmean = nan
+        r.update({"dif_media": float(mean_d[c]), "media_ic_inf": float(lo), "media_ic_sup": float(hi), "p_media": pmean,
+                  "paso3_media": None if perms == 0 else bool(pmean >= .05),
+                  "perm_varianza_validas": len(pv[c]), "perm_varianza_indefinidas": pv_bad[c]})
+        if var_d[c] is None:
+            r.update({"dif_logvar": nan, "var_ic_inf": nan, "var_ic_sup": nan, "p_varianza": nan, "paso3_var": None,
+                      "paso3_var_estado": "No evaluable: varianza nula en algún grupo observado"})
+        elif perms == 0 or len(pv[c]) < min_valid:
+            r.update({"dif_logvar": float(var_d[c]), "var_ic_inf": nan, "var_ic_sup": nan, "p_varianza": nan, "paso3_var": None,
+                      "paso3_var_estado": "No evaluable (%d de %d permutaciones con ambas varianzas positivas; se exige el 90 %%)" % (len(pv[c]), perms)})
+        else:
+            vlo, vhi = np.quantile(pv[c], [.025, .975])
+            pvar = perm_p((np.abs(pv[c]) >= abs(var_d[c])).sum(), len(pv[c]))
+            r.update({"dif_logvar": float(var_d[c]), "var_ic_inf": float(vlo), "var_ic_sup": float(vhi), "p_varianza": pvar,
+                      "paso3_var": bool(pvar >= .05),
+                      "paso3_var_estado": "Evaluado" + (" (%d permutaciones con varianza nula excluidas)" % pv_bad[c] if pv_bad[c] else "")})
+        step3_unknown = r["paso3_media"] is None or r["paso3_var"] is None
         r["resultado"] = ("No evaluable" if r["paso2"] is None else
-                          "Invariancia total" if r["paso2"] and r["paso3_media"] and r["paso3_var"] else
-                          "Invariancia parcial" if r["paso2"] else "Sin invariancia composicional")
+                          "Sin invariancia composicional" if not r["paso2"] else
+                          "Invariancia parcial (paso 3 no evaluable)" if step3_unknown else
+                          "Invariancia total" if r["paso3_media"] and r["paso3_var"] else "Invariancia parcial")
         rows.append(r)
     lectura = ["MICOM comprueba que el instrumento mide lo mismo en los dos grupos antes de comparar sus resultados."]
     lectura.append("Paso 1 (configural): se cumple por diseño si ambos grupos usan los mismos indicadores, el mismo tratamiento de los datos y el mismo algoritmo.")
@@ -783,13 +844,16 @@ def micom(data, spec, groups, perms, seed, progress=None):
         lectura.append("Paso 2 no superado en: " + ", ".join(bad) + ". No compare trayectorias entre grupos con estos constructos.")
     elif not unk:
         lectura.append("Paso 2 superado en todos los constructos: se puede comparar trayectorias entre grupos (invariancia parcial).")
-    if any(r["paso2"] and not (r["paso3_media"] and r["paso3_var"]) for r in rows):
+    v_unk = [r["construct"] for r in rows if r["paso2"] and r["paso3_var"] is None]
+    if v_unk:
+        lectura.append("Paso 3 de varianzas no evaluable en " + ", ".join(v_unk) + " (varianza nula en algún grupo o en demasiadas permutaciones): no puede afirmarse la invariancia total de esos constructos.")
+    if any(r["paso2"] and r["paso3_media"] is not None and r["paso3_var"] is not None and not (r["paso3_media"] and r["paso3_var"]) for r in rows):
         lectura.append("Paso 3 no superado en algún constructo: la invariancia es solo parcial. Compare trayectorias, pero no medias ni datos agrupados, y trate las diferencias entre grupos como exploratorias salvo que el contraste formal las confirme.")
     if all(r["resultado"] == "Invariancia total" for r in rows):
         lectura.append("Paso 3 superado: también se pueden comparar medias y agrupar los datos (invariancia total).")
     return {"micom": rows, "groups": [str(l) for l in levels], "n_a": int(ia.sum()), "n_b": int(ib.sum()),
             "permutations": perms, "evaluable": not unk, "lectura": lectura,
-            "nota": "Se rechaza con p < 0,05. Se cuentan empates en la cola inferior del paso 2 y en ambas colas absolutas del paso 3. Los intervalos son referencias de permutación. el paso 3 usa las ponderaciones del modelo conjunto."}
+            "nota": "Se rechaza con p < 0,05 (valor sin redondear). p de permutación = (b + 1)/(B + 1) con b permutaciones tan extremas o más que la observada (empates incluidos; cola inferior en el paso 2, ambas colas absolutas en el paso 3) y B permutaciones válidas (Phipson y Smyth, 2010); por eso nunca es 0 y puede diferir ligeramente de la proporción bruta que usan otros paquetes. Los intervalos son referencias de permutación. El paso 3 usa las ponderaciones del modelo conjunto."}
 
 
 # ---------------------------------------------------------------- NCA: BIPMA, robustness and power
