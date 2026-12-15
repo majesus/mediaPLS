@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { JSDOM } = require("jsdom");
 const dom = new JSDOM(fs.readFileSync(__dirname+"/index.html","utf8"), {runScripts:"outside-only",pretendToBeVisual:true,url:"https://majesus.github.io/mediaPLS/"});
 const w=dom.window;
-w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,loadDemo,repsValue,contract,fimixKLimit,groupLevels,groupLevel,xMemory,setRuntime(r){runtime=r;}};");
+w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspectMissingCodes,missingCode,buildReport,modelSvg,structuralSvg,svgLoadings,svgHtmt,svgPredict,svgMicom,svgSegments,resultFigures,mdTable,mermaidModel,state,makeR,makeNcaR,makeModeration,makeGroups,moderationPlot,renderNca,renderResults,collectIssues,renderIssues,explainBlock,parseCSV,demo,tab,prepared,topo,graph,beginCalculation,endCalculation,pythonCall,guard,output,renderExtra,renderExtraControls,xRequest,cellFlag,projectSnapshot,decodeProject,openProject,registryCsv,resultCell,renderNca,prepareRCache,ensureRPackages,closeR,R_CACHE_PATH,loadDemo,repsValue,contract,fimixKLimit,groupLevels,groupLevel,xMemory,flagSummary,svgMicom,setRuntime(r){runtime=r;}};");
 (async()=>{
   const ui=w.document.createElement("div");
   const magnitudes=[{f2:.019},{f2:.02},{f2:.15},{f2:.35},{f2:-.001},{f2:null}];
@@ -345,7 +345,7 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
   const mbox=doc.createElement("div");mbox.innerHTML=w.api.output("HTMT · reflectivos",[{construct:"C2",C1:.72},{construct:"C3",C1:.88}],"x");
   assert.equal(mbox.querySelectorAll("th.mk-col").length,0);
   assert.deepEqual([...mbox.querySelectorAll("td i.mk")].map(e=>e.textContent),["C","R"]);
-  assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio \(carga ≥ 0,708\)/);
+  assert.match(box.querySelector(".reading").textContent,/1 de 3 valores cumplen el criterio «carga ≥ 0,708»\. No cumple: .+\. Requiere revisión: .+\./);
   /* HTMT: < 0,85 cumple; 0,85–0,90 revisar; ≥ 0,90 no cumple (ningún criterio de Henseler et al., 2015). */
   assert.equal(w.api.cellFlag("HTMT",.87,{},"HTMT · reflectivos").flag,"warn");
   assert.equal(w.api.cellFlag("HTMT",.91,{},"HTMT · reflectivos").flag,"bad");
@@ -955,4 +955,27 @@ w.eval(fs.readFileSync(__dirname+"/app.js","utf8")+"\nwindow.api={numeric,suspec
     assert.equal(kind.value,items[0].dataset.kind);
   }
   console.log("PASS: grupos sin código perdido, resultados avanzados retirados, filas originales, opciones recordadas, confirmación MICOM y catálogo con flechas");
+  {
+    const doc=w.document;
+    /* Estimación: primero qué hace el algoritmo, después cómo elegir la técnica; el programa de cálculo va junto a la técnica. */
+    const heads=[...doc.querySelectorAll("#estimate .tech-keys h4")].map(h=>h.textContent);
+    assert.deepEqual(heads,["Qué hace el algoritmo PLS-SEM","Claves para decidir la técnica"]);
+    assert.equal(doc.getElementById("estimator").closest(".ctl").nextElementSibling.querySelector("select").id,"engine");
+    assert.equal(doc.querySelector(".adv-engine"),null);
+    await w.api.loadDemo();
+    const note=doc.getElementById("engine-note").textContent;
+    assert.match(note,/daría las mismas estimaciones/);assert.match(note,/también en el móvil/);
+    /* Las frases de resumen nombran los elementos evaluados. */
+    const one=w.api.flagSummary("Trayectorias",[{from:"C1",to:"C2",p:.01}],["from","to","p"]);
+    assert.match(one[0].text,/^Cumple el criterio «p < 0,05»: .+ → .+\.$/);
+    const mix=w.api.flagSummary("Trayectorias",[{from:"C1",to:"C2",p:.01},{from:"C1",to:"C3",p:.2}],["from","to","p"]);
+    assert.match(mix[0].text,/^1 de 2 valores cumplen el criterio «p < 0,05»\. No cumple: .+ → .+\.$/);
+    /* MICOM paso 2 es un gráfico de puntos, no una tabla dibujada. */
+    const svg=w.api.svgMicom({micom:[{construct:"C1",c_corr:.999,c_q05:.998,paso2:true}]});
+    assert.match(svg,/<circle/);assert.doesNotMatch(svg,/>Percentil 5<\/text>/);
+    /* Confirmaciones previas visibles; sin leyenda duplicada en Linealidad. */
+    assert.ok(doc.getElementById("confirmed").closest("label").classList.contains("gate"));
+    assert.doesNotMatch(fs.readFileSync(__dirname+"/app.js","utf8").match(/rows,"Linealidad"[^)]*\)/)[0],/^rows,"Linealidad"\)$/);
+  }
+  console.log("PASS: orden de Estimación, programa de cálculo, resúmenes con nombres, MICOM como gráfico y confirmación visible");
 })().catch(e=>{console.error(e);process.exitCode=1;});

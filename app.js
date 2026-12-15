@@ -279,11 +279,16 @@ $("conditions").onchange=invalidateNCA;
 for(const id of ["engine","estimator","missing","seed","boot"]){$(id).onchange=invalidate;}
 if($("boot-custom"))$("boot-custom").addEventListener("change",invalidate);
 /* Indica, con el modelo actual, qué programa se usará y por qué. */
-function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",req=$("engine").value,needR=hasF||plsc||hasHoc();
-  const prog=needR?"SEMinR (R)":"el motor local (Python)";let t;
-  if(req==="auto")t="Programa de cálculo: "+prog+", elegido automáticamente según la técnica y el modelo.";
-  else if(req==="python")t=needR?"<b>No aplicable:</b> la técnica y el modelo actuales no pueden calcularse con el motor local. Elija Automático o SEMinR en el ajuste avanzado.":"Programa de cálculo: el motor local (Python), forzado.";
-  else t="Programa de cálculo: SEMinR (R), forzado; la primera carga puede tardar unos segundos.";
+function engineNote(){const el=$("engine-note");if(!el)return;const hasF=state.constructs.some(c=>c.type==="F"),plsc=$("estimator")?.value==="plsc",hoc=hasHoc(),req=$("engine").value,needR=hasF||plsc||hoc;
+  /* Un solo mensaje, sin contradicciones: qué programa hará las cuentas, por qué y qué cambiaría el otro. La técnica (clásico o PLSc) se elige arriba; el programa solo es el software. */
+  const why=[plsc?"PLS consistente":"",hasF?"constructos formativos":"",hoc?"constructos de segundo orden":""].filter(Boolean);
+  const reason=why.length>1?why.slice(0,-1).join(", ")+" y "+why.at(-1):why[0];
+  const local="Ambos programas se ejecutan en este navegador, también en el móvil; los datos no salen del dispositivo.";
+  let t;
+  if(req==="auto")t=needR?"Programa de cálculo: SEMinR (R), necesario para "+reason+". La primera carga tarda unos segundos y requiere más memoria. "+local:
+    "Programa de cálculo: el motor local (Python), más ligero y rápido. Con este modelo, SEMinR (R) daría las mismas estimaciones; elíjalo solo si quiere intervalos bootstrap también para cargas, pesos, HTMT y efectos indirectos y totales. "+local;
+  else if(req==="python")t=needR?"<b>No aplicable:</b> el motor local (Python) no calcula "+reason+". Elija «Automático» o «SEMinR (R)».":"Programa de cálculo: el motor local (Python), elegido por usted. "+local;
+  else t="Programa de cálculo: SEMinR (R), elegido por usted. La primera carga tarda unos segundos y requiere más memoria. "+local;
   el.innerHTML=t;el.classList.toggle("warn",req==="python"&&needR);}
 /* Remuestras: desplegable con valores habituales (hasta 10000) y «Otro valor…», que abre un campo numérico (100-100000). */
 /* Remuestras personalizadas (auditoría 2026-12-12, hallazgo 04): se exige un entero entre 100 y 100 000 y no se corrige en silencio.
@@ -761,6 +766,13 @@ function f2Applicable(row,key){
     return state.paths.some(([from,to])=>from===row.Termino&&to===key);
   return row[key]!==0;
 }
+const shortKey=k=>({alpha:"α",rhoa:"ρA",rho_a:"ρA",rhoc:"ρC",rho_c:"ρC"})[String(k).toLowerCase()]||resultLabel(k);
+const SUMMARY_MATRIX=/^(HTMT|Fornell|Cargas cruzadas)/;
+function summaryName(row,key,title){
+  if(row.predictor!=null&&row.outcome!=null)return label(String(row.predictor))+" → "+label(String(row.outcome));
+  const id=issueRowId(row,title);return SUMMARY_MATRIX.test(title)?id+" – "+label(key):id==="—"?resultLabel(key):id;}
+function nameList(a,max=6){if(!a.length)return "";const shown=a.slice(0,max),rest=a.length-shown.length;
+  if(rest>0)return shown.join(", ")+" y "+rest+" más";return shown.length>1?shown.slice(0,-1).join(", ")+" y "+shown.at(-1):shown[0];}
 function flagSummary(title,rows,columns){
   const stats=new Map(),mags=new Map();
   for(const row of rows)for(const key of columns){
@@ -769,8 +781,10 @@ function flagSummary(title,rows,columns){
     const r=cellFlag(key,row[key],row,title);
     if(!r||!r.rule||r.rule.id==="bool"||r.rule.id==="bool3")continue;
     if((r.rule.id==="ci"||r.rule.id==="micomci"||r.rule.id==="htmtci")&&/^(97\.5\s*%|ci97\.5|upper|media_ic_sup|var_ic_sup)/i.test(key)&&!/HTMT/.test(title))continue;
-    const s=stats.get(r.rule.id)||{rule:r.rule,ok:0,warn:0,bad:0};
-    s[r.flag]++;stats.set(r.rule.id,s);
+    const s=stats.get(r.rule.id)||{rule:r.rule,ok:0,warn:0,bad:0,names:{ok:new Map(),warn:new Map(),bad:new Map()}};
+    const nm=summaryName(row,key,title);
+    if(SUMMARY_MATRIX.test(title)){const pair=nm.split(" – ").sort().join("|");if(s.pairs?.has(pair))continue;(s.pairs||=new Set()).add(pair);}
+    s[r.flag]++;const m=s.names[r.flag];if(!m.has(nm))m.set(nm,[]);m.get(nm).push(key);stats.set(r.rule.id,s);
   }
   const f2Text=c=>{ /* Sustantivo explícito, concordancia en número y orden de mayor a menor magnitud. */
     const pl=n=>n===1?0:1,parts=[];
@@ -779,10 +793,15 @@ function flagSummary(title,rows,columns){
     return parts.length>1?parts.slice(0,-1).join(", ")+" y "+parts[parts.length-1]:parts[0];};
   const magItems=[...mags.values()].map(m=>({text:m.rule.id==="r2"?"R²: "+[...m.c].map(([l,n])=>n+" "+l).join(", ")+".":"f²: "+f2Text(m.c)+".",
     plain:m.rule.plain+(m.rule.id==="f2"&&m.max>1?" Un f² superior a 1 es matemáticamente posible (f² = ΔR²/(1 − R²) no está acotado), pero un valor tan alto puede indicar solapamiento entre constructos: conviene revisar el VIF y el HTMT.":""),worst:"info"}));
+  /* Cada frase nombra los elementos evaluados (trayectoria, constructo, indicador o par), no solo cuántos valores cumplen. */
   return [...magItems,...[...stats.values()].map(s=>{
-    const n=s.ok+s.warn+s.bad,tail=s.bad+s.warn?
-      " "+(s.bad?s.bad+" no cumple"+(s.bad>1?"n":"")+(s.warn?" y ":""):"")+(s.warn?s.warn+" requiere"+(s.warn>1?"n":"")+" revisión":"")+".":" Todo en orden.";
-    return {text:s.ok+" de "+n+" valores cumplen el criterio ("+s.rule.crit+")."+tail,plain:s.rule.plain,worst:s.bad?"bad":s.warn?"warn":"ok"};
+    /* Si un elemento aporta varios valores al mismo criterio (α, ρA y ρC de un constructo), se indican entre paréntesis. */
+    const n=s.ok+s.warn+s.bad,crit=" «"+s.rule.crit+"»",L=f=>nameList([...s.names[f]].map(([nm,keys])=>keys.length>1?nm+" ("+keys.map(shortKey).join(", ")+")":nm));
+    let text;
+    if(n===1)text=(s.ok?"Cumple el criterio"+crit+": ":s.bad?"No cumple el criterio"+crit+": ":"Requiere revisión"+crit+": ")+L(s.ok?"ok":s.bad?"bad":"warn")+".";
+    else if(!s.bad&&!s.warn)text=(n===2?"Los dos":"Los "+n)+" valores cumplen el criterio"+crit+": "+L("ok")+".";
+    else text=s.ok+" de "+n+" valores cumplen el criterio"+crit+"."+(s.bad?" No cumple"+(s.bad>1?"n":"")+": "+L("bad")+".":"")+(s.warn?" Requiere"+(s.warn>1?"n":"")+" revisión: "+L("warn")+".":"");
+    return {text,plain:s.rule.plain,worst:s.bad?"bad":s.warn?"warn":"ok"};
   })];
 }
 function readingBlock(summary,extra=[],heading="En palabras sencillas"){
@@ -1187,10 +1206,10 @@ $("run").onclick=guard(async()=>{
  const script=makeR(),{prep}=script,cfg=contract();
  const hasF=cfg.constructs.some(c=>c.type==="F"),hasH=cfg.constructs.some(isHoc);
  const requested=$("engine").value,engine=requested==="auto"?(hasF||hasH||cfg.estimator==="plsc"?"r":"python"):requested;
- if(hasH&&engine==="python")throw Error("Los constructos de segundo orden requieren SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
+ if(hasH&&engine==="python")throw Error("Los constructos de segundo orden requieren SEMinR (R en navegador). Elija «Automático» o «SEMinR (R)» en Programa de cálculo.");
  if(hasH&&cfg.estimator==="plsc")throw Error("Los constructos de segundo orden no están disponibles con PLSc.");
  if(engine==="python"&&hasF)throw Error("Los bloques formativos requieren SEMinR (R en navegador). Seleccione ese motor.");
- if(engine==="python"&&cfg.estimator==="plsc")throw Error("PLSc requiere SEMinR (R en navegador). Seleccione «Automático» o SEMinR como motor.");
+ if(engine==="python"&&cfg.estimator==="plsc")throw Error("PLSc requiere SEMinR (R en navegador). Elija «Automático» o «SEMinR (R)» en Programa de cálculo.");
  const job=beginCalculation("Estimación PLS-SEM",$("run"));
  try{
   let result, serialBootstrap=false;
@@ -1778,7 +1797,7 @@ function renderExtraControls() {
       xSel("x-prep","Réplicas de simulación",xOpts([[100,"100 · Prueba"],[200,"200",1],[500,"500"]])),
     micom:xSel("x-gvar","Variable de agrupación")+xSel("x-ga","Grupo A")+xSel("x-gb","Grupo B")+
       xSel("x-perms","Permutaciones",xOpts([[100,"100 · Prueba"],[500,"500 · Preliminar",1],[1000,"1000"]]))+
-      '<label class="chk"><input type="checkbox" id="x-confirm">Confirmo que ambos grupos usan el mismo instrumento y una codificación comparable (paso configural).</label>'
+      '<label class="chk gate"><input type="checkbox" id="x-confirm">Confirmo que ambos grupos usan el mismo instrumento y una codificación comparable (paso configural).</label>'
   }[kind];
   c.innerHTML=html;
   $("x-intro").textContent=XINTRO[kind]+(kind!=="power"&&cfgPlsc()?" Este módulo usa compuestos PLS locales sin corrección PLSc.":"");
@@ -2143,6 +2162,7 @@ function dumbbell(title,rows,domain,fmt,legend){
   [0,.25,.5,.75,1].forEach(t=>{const v=domain[0]+(domain[1]-domain[0])*t;inner+='<path d="M'+sx(v)+' '+(top-8)+'V'+(h-34)+'" stroke="'+COL.grid+'"/><text x="'+sx(v)+'" y="'+(h-20)+'" text-anchor="middle" font-size="10" fill="'+COL.mute+'">'+fmt(v)+'</text>';});
   rows.forEach((row,i)=>{
     const y=top+i*rh+rh/2;
+    if(row.note){inner+='<text x="'+(left-8)+'" y="'+(y+4)+'" text-anchor="end">'+esc(row.name)+'</text><text x="'+left+'" y="'+(y+4)+'" font-weight="700" fill="'+COL.mute+'">'+esc(row.note)+'</text>';return;}
     inner+='<text x="'+(left-8)+'" y="'+(y+4)+'" text-anchor="end">'+esc(row.name)+'</text>'+
       '<path d="M'+sx(row.a)+' '+y+'H'+sx(row.b)+'" stroke="'+COL.mute+'" stroke-width="2"/>'+
       '<circle cx="'+sx(row.b)+'" cy="'+y+'" r="5" fill="#fff" stroke="'+COL.ink+'" stroke-width="1.6"/>'+
@@ -2158,17 +2178,14 @@ function svgPredict(res){
     [Math.min(...all)-pad,Math.max(...all)+pad],f2,"Círculo relleno: PLS (verde si es menor que el modelo lineal) · círculo vacío: modelo lineal (LM)");
 }
 function svgMicom(res){
+  /* Gráfico, no tabla: la tabla «MICOM · pasos 2 y 3» ya da los valores. Cada fila sitúa la correlación composicional observada (punto)
+     frente al percentil 5 de la permutación (círculo vacío); se supera si el punto no queda a la izquierda del círculo. */
   const m=(res.micom||[]).filter(x=>Number.isFinite(x.c_corr));if(!m.length)return "";
-  const rh=26,top=52,h=top+m.length*rh+34;
-  let inner='<text x="12" y="20" font-weight="800">MICOM · paso 2 (invariancia composicional)</text>'+
-    ['Constructo|12','c|170','Percentil 5|240','p|330','Paso 2|390'].map(t=>{const [x,y]=t.split("|");return '<text x="'+y+'" y="40" font-size="10" fill="'+COL.mute+'" font-weight="700">'+x+'</text>';}).join("");
-  m.forEach((x,i)=>{const y=top+i*rh,ok=x.paso2!==false,na=x.paso2===null,col=na?COL.mute:ok?COL.ok:COL.bad;
-    inner+='<text x="12" y="'+(y+14)+'">'+esc(label(x.construct))+'</text><text x="170" y="'+(y+14)+'">'+x.c_corr.toFixed(4).replace(".",",")+'</text>'+
-      '<text x="240" y="'+(y+14)+'">'+(Number.isFinite(x.c_q05)?x.c_q05.toFixed(4).replace(".",","):"—")+'</text>'+
-      '<text x="330" y="'+(y+14)+'">'+(Number.isFinite(x.p_composicional)?f3(x.p_composicional):"—")+'</text>'+
-      '<circle cx="396" cy="'+(y+10)+'" r="6" fill="'+col+'"/><text x="408" y="'+(y+14)+'" font-weight="700" fill="'+col+'">'+(na?"No evaluable":ok?"Supera":"No supera")+'</text>';});
-  inner+='<text x="12" y="'+(h-10)+'" font-size="10" fill="'+COL.mute+'">Supera si c no es menor que el percentil 5 de la permutación.</text>';
-  return svgDoc(500,h,inner,"MICOM, paso 2");
+  const all=m.flatMap(x=>[x.c_corr,x.c_q05]).filter(Number.isFinite),lo=Math.min(...all),pad=Math.max((1-lo)*.25,.002);
+  const f=v=>v.toFixed(3).replace(".",",");
+  return dumbbell("MICOM · paso 2: correlación composicional",m.map(x=>({name:label(x.construct),a:x.c_corr,b:x.c_q05,
+    note:x.paso2===null||x.paso2===undefined||!Number.isFinite(x.c_q05)?"No evaluable":"",flag:x.paso2===false?"bad":"ok"})),[Math.max(0,lo-pad),1],f,
+    "Punto: c observada (verde si supera, rojo si no) · círculo vacío: percentil 5 de la permutación");
 }
 function svgSegments(res){
   const seg=res.segments||[];if(!seg.length)return "";
@@ -2456,7 +2473,7 @@ function issueRowId(row,title){
   const parts=[];
   if(row.from!==undefined&&row.to!==undefined)parts.push(label(row.from)+" → "+label(row.to));
   else for(const k of ["path","construct","indicator","Termino","_row","outcome","predictor","condition","benchmark","segmento","K"])
-    if(row[k]!==undefined&&row[k]!==null&&typeof row[k]!=="object"){parts.push(k==="construct"||k==="Termino"||k==="_row"||k==="outcome"||k==="predictor"?label(String(row[k])):String(row[k]));if(parts.length>=2)break;}
+    if(row[k]!==undefined&&row[k]!==null&&typeof row[k]!=="object"){parts.push(k==="construct"||k==="Termino"||k==="_row"||k==="outcome"||k==="predictor"?label(String(row[k])):k==="indicator"?pretty(String(row[k])):String(row[k]));if(parts.length>=2)break;}
   return parts.join(" · ")||"—";
 }
 function collectIssues(){
@@ -2513,23 +2530,29 @@ function renderIssues(){
   const it=collectIssues();
   if(!it.length){dest.innerHTML='<p class="hint">Ningún valor de los análisis ejecutados queda marcado como «revisar» o «no cumple», ni con magnitud baja. Esto no certifica la validez del modelo: revise también las hipótesis, el diseño y la potencia.</p>';return;}
   const n={bad:0,warn:0,mag:0};it.forEach(x=>n[x.worst]++);
-  const tag={bad:'<i class="mk mk-bad" title="No cumple">NC</i>',warn:'<i class="mk mk-warn" title="Revisar">R</i>',mag:'<span class="magnitude-tag">Magnitud baja</span>'};
-  dest.innerHTML='<p class="hint"><b>'+it.length+' puntos de atención</b>: '+n.bad+' no cumplen, '+n.warn+' por revisar y '+n.mag+' de magnitud baja. Se ordenan de mayor a menor gravedad; los criterios son orientativos, no veredictos.</p>'+
-    '<div class="datawrap tablewrap issues-table"><table class="res"><thead><tr><th scope="col">Marca</th><th scope="col">Análisis</th><th scope="col">Elemento</th><th scope="col">Valor</th><th scope="col">Criterio</th><th scope="col">Qué revisar</th></tr></thead><tbody>'+
-    it.map(x=>'<tr><td>'+tag[x.worst]+'</td><td>'+esc(x.origin)+' · '+esc(x.table)+'</td><td>'+esc(x.where)+'</td><td>'+esc(x.metrics)+'</td><td>'+esc(x.crit)+'</td><td>'+esc(x.advice)+'</td></tr>').join("")+'</tbody></table></div>';
+  /* Una lista por tema (análisis · tabla), ordenada por gravedad: etiqueta de ancho fijo, elemento, valor y criterio en una línea;
+     la recomendación se da una vez por tema, no repetida en cada fila. */
+  const TAG={bad:["is-bad","No cumple"],warn:["is-warn","Revisar"],mag:["is-mag","Magnitud baja"]},order={bad:0,warn:1,mag:2};
+  const groups=new Map();
+  for(const x of it){const k=x.origin+" · "+x.table;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}
+  const sorted=[...groups].sort((a,b)=>Math.min(...a[1].map(x=>order[x.worst]))-Math.min(...b[1].map(x=>order[x.worst])));
+  const plural=(k,s,p)=>k+" "+(k===1?s:p);
+  dest.innerHTML='<p class="hint"><b>'+plural(it.length,"punto de atención","puntos de atención")+'</b>: '+n.bad+' no cumple'+(n.bad===1?'':'n')+', '+n.warn+' por revisar y '+n.mag+' de magnitud baja. Se agrupan por análisis y se ordenan de mayor a menor gravedad; los criterios son orientativos, no veredictos.</p>'+
+    sorted.map(([theme,list])=>{const advice=[...new Set(list.map(x=>x.advice))];
+      return '<section class="issue-group"><h4>'+esc(theme)+'</h4><ul class="issue-list">'+
+        list.map(x=>'<li class="'+TAG[x.worst][0]+'"><span class="issue-tag">'+TAG[x.worst][1]+'</span><span class="issue-text"><b>'+esc(x.where)+'</b>: '+esc(x.metrics)+(x.crit&&x.crit!=="—"?' <span class="issue-crit">(criterio: '+esc(x.crit)+')</span>':'')+'</span></li>').join("")+
+        '</ul><p class="issue-advice"><b>Qué revisar.</b> '+advice.map(esc).join(" ")+'</p></section>';}).join("");
 }
 function renderMethodTrace(){
   const dest=$("methods-results"); if(!dest)return;
   const rows=methodTrace();
-  dest.innerHTML=rows.length?'<dl class="method-list">'+rows.map(r=>"<div><dt>"+esc(r.name)+"</dt><dd><strong>"+esc(r.software)+"</strong><br>"+esc(r.method)+' <span class="method-cites">'+r.references.map(k=>'<a href="#method-ref-'+k+'">'+esc(METHOD_SHORT[k])+'</a>').join(" · ")+"</span></dd></div>").join("")+"</dl>":
+  dest.innerHTML=rows.length?'<dl class="method-list">'+rows.map(r=>"<div><dt>"+esc(r.name)+"</dt><dd><strong>"+esc(r.software)+"</strong><br>"+esc(r.method)+(r.references.length?' <span class="method-cites">('+r.references.map(k=>'<a href="#method-ref-'+k+'">'+esc(String(METHOD_SHORT[k]).replace(/ \((\d{4}[a-z]?)\)$/,", $1"))+'</a>').join("; ")+')</span>':'')+"</dd></div>").join("")+"</dl>":
     '<p class="hint">Aún no hay resultados. El registro se completará a medida que ejecute los análisis.</p>';
   $("methods-download").disabled=!rows.length;
   $("methods-refs").hidden=!rows.length;
-  $("methods-refs-list").innerHTML=methodRefKeys(rows).map(k=>'<li id="method-ref-'+k+'">'+esc(REFS[k]).replaceAll("*","").replace(/\[([^\]]+)\]\((https:\/\/[^ )]+)\)|(https:\/\/[^ <]+)/g,(_,label,url,bare)=>'<a href="'+(url||bare)+'" target="_blank" rel="noopener noreferrer">'+(label||bare)+'</a>')+"</li>").join("");
+  $("methods-refs-list").innerHTML=[...methodRefKeys(rows)].sort((a,b)=>String(REFS[a]).replace(/^\W+/,"").localeCompare(String(REFS[b]).replace(/^\W+/,""),"es")).map(k=>'<li id="method-ref-'+k+'">'+esc(REFS[k]).replaceAll("*","").replace(/\[([^\]]+)\]\((https:\/\/[^ )]+)\)|(https:\/\/[^ <]+)/g,(_,label,url,bare)=>'<a href="'+(url||bare)+'" target="_blank" rel="noopener noreferrer">'+(label||bare)+'</a>')+"</li>").join("");
 }
-$("methods-results").addEventListener("click",event=>{
-  if(event.target.closest("a"))$("methods-refs").open=true;
-});
+
 $("methods-download").onclick=()=>download("mediaPLS-metodos.md",methodsDocument(methodTrace()),"text/markdown");
 
 
@@ -2872,12 +2895,12 @@ const DATA_FLAG_LEGEND='<div class="legend-line prelim-legend" aria-label="Leyen
   '<span class="lg">'+mark("ok")+' <b>Cumple</b></span><span class="lg">'+mark("warn")+' <b>Revisar</b></span>'+
   '<span class="lg">'+mark("bad")+' <b>No cumple</b></span><span class="legend-tail">Criterios orientativos de esta tabla.</span></div>';
 const FILL={ok:"ok",warn:"warn",bad:"bad"};
-function fillTable(cols,rows,label){
+function fillTable(cols,rows,label,{legend=true}={}){
   const head=cols.map(([k,t,num])=>'<th scope="col"'+(num?' class="result-number"':'')+'>'+esc(t)+'</th>').join("");
   const markCol=rows.some(r=>r._f&&Object.values(r._f).some(Boolean));
   const body=rows.map(r=>'<tr>'+cols.map(([k,,num])=>{const f=r._f?.[k];return '<td'+(num||f?' class="'+(num?'result-number':'')+(f&&f!=="ok"?' fl fl-'+f:'')+'"':'')+'>'+esc(r[k])+'</td>';}).join("")+
     (markCol?'<td class="mk-col">'+mark(worstFlag(Object.values(r._f||{})))+'</td>':'')+'</tr>').join("");
-  return (markCol&&label!=="NCA preliminar"?DATA_FLAG_LEGEND:"")+'<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table class="res"><thead><tr>'+head+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
+  return (markCol&&legend&&label!=="NCA preliminar"?DATA_FLAG_LEGEND:"")+'<div class="datawrap tablewrap result-table" tabindex="0" role="region" aria-label="'+esc(label)+'"><table class="res"><thead><tr>'+head+(markCol?MARK_HEAD:'')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
 }
 function diagSection(title,note,tables,summary){
   return '<details class="result-section"><summary>'+esc(title)+'</summary><p class="hint">'+note+'</p>'+tables+readingBlock(summary)+'</details>';
@@ -3116,7 +3139,7 @@ function linearityHtml(r){
   const figs=data.flatMap(d=>d.from.map((f,j)=>{const svg=linearitySvg(d,j);if(!svg)return "";const key="lin-"+d.to+"-"+f;state.figs[key]=svg;
     return '<figure class="nca-figure">'+chartPreview(svg.replace(/^<svg /,'<svg class="rfig" '),"Linealidad · "+label(f)+" → "+label(d.to))+'<div class="fig-actions"><button type="button" class="btn sm fig-dl" data-fig="'+esc(key)+'">Descargar SVG</button></div></figure>';})).join("");
   return '<details class="result-section"><summary>Linealidad de las trayectorias</summary><p class="hint">Puntuaciones de los constructos del modelo estimado y mínimos cuadrados (enfoque en dos etapas, como en Henseler y Chin, 2010). RESET de Ramsey (1969): añade las potencias 2 y 3 del valor ajustado. Término cuadrático: se añade X² (X centrada) al modelo de cada resultado. Marcado con p &lt; 0,05, criterio orientativo: se realizan varias pruebas sin corrección. La no linealidad es una señal para examinar el dispersograma, no una prueba de que el modelo lineal sea inválido; NCA no asume linealidad.'+(state.result?.contract?.estimator==="plsc"||r.estimator?' '+PLSC_SCORES_NOTE:'')+'</p>'+
-    fillTable([["resultado","Resultado"],["prueba","Prueba"],["estadistico","Estadístico",1],["gl","gl",1],["p","p",1],["delta_R2","Δ R²",1]],rows,"Linealidad")+
+    fillTable([["resultado","Resultado"],["prueba","Prueba"],["estadistico","Estadístico",1],["gl","gl",1],["p","p",1],["delta_R2","Δ R²",1]],rows,"Linealidad",{legend:false})+
     '<div class="nca-figures">'+figs+'</div>'+
     readingBlock([{text:bad?bad+" de "+rows.length+" pruebas sugieren curvilinealidad (p < 0,05).":"Ninguna prueba sugiere curvilinealidad (p < 0,05).",plain:"Si una relación es curva, el coeficiente lineal resume mal el efecto: puede haber un efecto que se debilita o se invierte en niveles altos. Examine el dispersograma antes de modelar un término cuadrático.",worst:bad?"warn":"ok"}])+'</details>';
 }
