@@ -77,14 +77,12 @@ with sync_playwright() as p:
             page.locator("#code").click()
         assert dl.value.suggested_filename in ("analysis_data.csv", "mediaPLS.R")
         for panel, fields in [
-            ("estimate", [("engine", "SEMinR (R) · PLS-SEM clásico, formativos y PLSc"), ("boot", "200 (prueba)")]),
+            ("estimate", [("engine", "SEMinR (R)"), ("boot", "200 (prueba)")]),
             ("advanced", [("mod-path", "Facilidad → Intención"), ("mod-w", "Utilidad"), ("mod-reps", "200 · Prueba"),
                           ("mga-var", "Selecciona una columna de grupos"), ("mga-reps", "199 · Prueba")]),
             ("nca", [("ceiling", "CR-FDH · techo lineal")]),
         ]:
             page.locator(f'[data-tab="{panel}"]').click()
-            if panel == "estimate":
-                page.locator(".adv-engine").evaluate("(el) => { el.open = true; }")
             for field, name in fields:
                 details = page.locator(f"#{field} + details.ssel")
                 summary = details.locator("summary")
@@ -117,10 +115,9 @@ with sync_playwright() as p:
         print(f"PASS viewport {width}: demo, matrix, paths, export, dropdown labels and alignment")
         if os.getenv("ENGINE_TEST") == "python" and width == 1280:
             # Ejecución real del motor local en el navegador (Pyodide en un worker): confirma que la estimación no depende de R nativo.
-            page.locator(".adv-engine").evaluate("(el) => { el.open = true; }")
             details = page.locator("#engine + details.ssel")
             details.locator("summary").click()
-            details.get_by_text("Motor local en Python · solo PLS-SEM clásico con reflectivos", exact=True).last.click()
+            details.get_by_text("Motor local (Python)", exact=True).last.click()
             page.keyboard.press("Escape")
             page.locator("#run").click()
             # status() escribe «Estimación completada · <motor>» al terminar; el texto del motor en #results puede estar

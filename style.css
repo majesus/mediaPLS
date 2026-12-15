@@ -292,12 +292,28 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .method-list>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:.25rem 1rem;border-bottom:1px solid #ddd9d2;padding:.65rem 0}
 .method-list dt{font-weight:800}.method-list dd{margin:0;overflow-wrap:anywhere}
 .method-list .method-cites{display:block;font-size:.81rem;margin-top:.25rem}
-.methods details{margin-bottom:.75rem}
+.method-refs{margin:0 0 .9rem}
+.method-refs h4{margin:.9rem 0 .4rem;font:800 10px/1.4 'Inter',sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--dark)}
+#methods-refs-list{list-style:none;margin:0;padding:0}
+#methods-refs-list li{margin:0 0 .45rem;padding-left:1.6em;text-indent:-1.6em;font-size:12px;line-height:1.5}
+#methods-refs-list li:target{background:rgba(200,16,46,.08)}
 #methods-refs-list a{overflow-wrap:anywhere}
 @media(max-width:600px){.method-list>div{grid-template-columns:minmax(0,1fr)}}
 
 
-.issues{margin-bottom:18px}.issues-table td:last-child{min-width:220px}.issues-table td,.issues-table th{vertical-align:top}
+.issues{margin-bottom:18px}
+/* Incidencias: una lista por tema, etiqueta de ancho fijo a la izquierda y texto alineado. */
+.issue-group{margin:14px 0 0;padding-top:8px;border-top:1px solid #ddd9d2}
+.issue-group h4{margin:0 0 6px;font:800 10px/1.4 'Inter',sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--dark)}
+.issue-list{list-style:none;margin:0;padding:0}
+.issue-list li{display:grid;grid-template-columns:9.5em minmax(0,1fr);column-gap:10px;align-items:baseline;padding:3px 0;font-size:12.5px;line-height:1.5}
+.issue-tag{box-sizing:border-box;width:100%;padding:1px 4px;text-align:center;white-space:nowrap;font:700 10px/1.5 'Inter',sans-serif;letter-spacing:.04em;text-transform:uppercase;border:1px solid}
+.is-bad .issue-tag{background:#C8102E;border-color:#C8102E;color:#fff}
+.is-warn .issue-tag{background:rgba(183,121,31,.14);border-color:rgba(183,121,31,.55);color:#6b4510}
+.is-mag .issue-tag{background:rgba(200,16,46,.10);border-color:rgba(200,16,46,.4);color:var(--dark)}
+.issue-text{overflow-wrap:anywhere}.issue-crit{color:var(--slate)}
+.issue-advice{margin:6px 0 0 calc(9.5em + 10px);font-size:12px;line-height:1.5;color:var(--slate)}
+@media(max-width:560px){.issue-list li{grid-template-columns:1fr;row-gap:2px}.issue-advice{margin-left:0}}
 
 /* ===== Código tipográfico de mediaPLS (una sola jerarquía para todos los bloques) =====
    1. Desplegables: Inter 800, 10 px, mayúsculas, 0,13 em, marcador ▸/▾ en acento tras el texto (como details.panel de consola.css).
@@ -342,3 +358,11 @@ footer.pie .linkbtn:hover{color:var(--accent)}
 .explain p{margin:0}
 .explain>p+p{margin-top:5px}
 .page #x-catalog button.xk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Confirmaciones previas al cálculo (NCA, multigrupo, MICOM): recuadro con rótulo, visible pero sobrio; cambia de estado al marcarse. */
+.page label.chk.gate{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:start;margin:14px 0;padding:10px 12px 11px;border:1px solid rgba(200,16,46,.45);border-left:4px solid var(--accent);background:rgba(200,16,46,.06);font-size:12.5px;line-height:1.45;font-weight:600;color:var(--dark);cursor:pointer;max-width:760px}
+.page label.chk.gate::before{content:"Paso obligatorio antes de calcular";grid-column:1/-1;margin-bottom:6px;font:800 10px/1.4 'Inter',sans-serif;letter-spacing:.13em;text-transform:uppercase;color:var(--accent)}
+.page label.chk.gate input{width:16px;height:16px;margin:1px 0 0;accent-color:var(--accent)}
+.page label.chk.gate:has(input:checked){border-color:#d8d3cb;border-left-color:var(--dark);background:transparent;font-weight:400}
+.page label.chk.gate:has(input:checked)::before{content:"Revisión confirmada";color:var(--dark)}
+.page label.chk.gate:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.method-cites a,#methods-refs-list a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:2px}
